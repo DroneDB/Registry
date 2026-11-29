@@ -2228,6 +2228,7 @@
       ],
       "hubOptions": {
         "appLogo": "AppLogo-text",
+        "appLogoDark": "AppLogoDark-text",
         "appName": "AppName-text",
         "appIcon": "AppIcon-text",
         "showRegistrationLink": true,

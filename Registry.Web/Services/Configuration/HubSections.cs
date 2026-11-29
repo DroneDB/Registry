@@ -34,6 +34,10 @@ public sealed class HubSections : IConfigurationSectionBuilder
                     "URL of the navbar logo. Use /branding/... for user-supplied assets.",
                     ho?.AppLogo, do_.AppLogo),
 
+                StringField("AppLogoDark", "App Logo (dark theme)",
+                    "URL of the navbar logo on the dark theme. When empty, the shipped banner uses its dark version and a custom App Logo is shown on both themes.",
+                    ho?.AppLogoDark, do_.AppLogoDark),
+
                 StringField("AppName", "App Name",
                     "Display name used as document title. Defaults to 'DroneDB' when null.",
                     ho?.AppName, do_.AppName),

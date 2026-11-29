@@ -22,6 +22,14 @@ public class HubOptions
     public string? AppLogo { get; set; }
 
     /// <summary>
+    /// URL of the navbar logo on the dark colour scheme, same forms as <see cref="AppLogo"/>.
+    /// When null, the shipped banner shows its own dark drawing and any other
+    /// <see cref="AppLogo"/> is shown as it is on both schemes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AppLogoDark { get; set; }
+
+    /// <summary>
     /// Display name used as the document title and as fallback when no logo is set.
     /// When null, the frontend defaults to <c>DroneDB</c>.
     /// </summary>

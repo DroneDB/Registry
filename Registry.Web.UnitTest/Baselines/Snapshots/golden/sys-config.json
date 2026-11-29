@@ -874,6 +874,20 @@
             "unit": null
           },
           {
+            "key": "AppLogoDark",
+            "displayName": "App Logo (dark theme)",
+            "currentValue": null,
+            "defaultValue": null,
+            "isSet": false,
+            "description": "URL of the navbar logo on the dark theme. When empty, the shipped banner uses its dark version and a custom App Logo is shown on both themes.",
+            "fieldType": "text",
+            "enumOptions": null,
+            "sensitive": false,
+            "minValue": null,
+            "maxValue": null,
+            "unit": null
+          },
+          {
             "key": "AppName",
             "displayName": "App Name",
             "currentValue": null,

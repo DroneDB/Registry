@@ -1324,7 +1324,7 @@ schema GlobalReportContentDto { extension:string, files:integer(int32), size:int
 schema GlobalReportDatasetDto { name:string, slug:string, creationDate:string(date-time), description:string, isPublic:boolean, owner:string, size:integer(int64), contents:array<GlobalReportContentDto>, error:string }
 schema GlobalReportDto { userName:string, organizations:array<GlobalReportOrganizationDto> }
 schema GlobalReportOrganizationDto { name:string, slug:string, datasets:array<GlobalReportDatasetDto> }
-schema HubOptions { appLogo:string, appName:string, appIcon:string, showRegistrationLink:boolean, disableDatasetCreation:boolean, disableStorageInfo:boolean, disableAccountManagement:boolean, singleOrganization:string, readOnlyOrgs:boolean, favicon:FaviconOptions }
+schema HubOptions { appLogo:string, appLogoDark:string, appName:string, appIcon:string, showRegistrationLink:boolean, disableDatasetCreation:boolean, disableStorageInfo:boolean, disableAccountManagement:boolean, singleOrganization:string, readOnlyOrgs:boolean, favicon:FaviconOptions }
 schema ImportBrowseResultDto { items:array<BrowseItemDto> }
 schema ImportCreateResultDto { taskId:string, orgSlug:string, dsSlug:string, datasetUrl:string }
 schema ImportDatasetRequestDto { sourceRegistryUrl:string, username:string, password:string, sourceOrganization:string, sourceDataset:string, destinationOrganization:string, destinationDataset:string, mode:ImportMode }
