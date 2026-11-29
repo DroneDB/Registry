@@ -83,8 +83,9 @@ public sealed class BuildNotificationValues
     /// <summary>The builds, failures first.</summary>
     public IReadOnlyList<BuildNotificationLine> Lines => _model.Ordered;
 
-    /// <summary>The dataset page of <paramref name="line"/>; null without a public URL.</summary>
-    public Uri? DatasetUrl(BuildNotificationLine line) => HubLinks.Dataset(_branding.BaseUrl, line.OrgSlug, line.DsSlug);
+    /// <summary>The dataset page at the folder that contains the entry of <paramref name="line"/>; null without a public URL.</summary>
+    public Uri? DatasetUrl(BuildNotificationLine line) =>
+        HubLinks.DatasetFolder(_branding.BaseUrl, line.OrgSlug, line.DsSlug, HubLinks.ParentFolder(line.Path));
 
     /// <summary>The address a link placeholder stands for; null for another placeholder or without a public URL.</summary>
     public Uri? LinkOf(string name) => name switch
@@ -111,7 +112,7 @@ public sealed class BuildNotificationValues
         CompletedCount => _model.CompletedCount.ToString(CultureInfo.InvariantCulture),
         Datasets => string.Join(", ", _model.Datasets),
         Builds => BuildList(),
-        Link or PreferencesLink => LinkOf(name)?.ToString(),
+        Link or PreferencesLink => EmailLinks.Address(LinkOf(name)),
         _ => null
     };
 

@@ -356,6 +356,84 @@ public class EmailMessageTests
         HubLinks.NotificationPreferences(null).ShouldBeNull();
     }
 
+    [TestCase("https://hub.example.org/r/acme/site-a/files/flight%201", "https://hub.example.org/r/acme/site-a/files/flight%201")]
+    [TestCase("https://hub.example.org/r/acme/site-a/files/gi%C3%A0", "https://hub.example.org/r/acme/site-a/files/gi%C3%A0")]
+    [TestCase("https://hub.example.org/branding/my logo.png", "https://hub.example.org/branding/my%20logo.png")]
+    [TestCase("https://hub.example.org/files/già", "https://hub.example.org/files/gi%C3%A0")]
+    [TestCase("https://hub.example.org/files/100%25", "https://hub.example.org/files/100%25")]
+    [TestCase("https://hub.example.org/r?preferences=notifications", "https://hub.example.org/r?preferences=notifications")]
+    [TestCase("http://hub.example.org", "http://hub.example.org/")]
+    public void Address_IsTheEscapedForm_OfAWebUrl(string url, string address) =>
+        EmailLinks.Address(new Uri(url)).ShouldBe(address);
+
+    [TestCase("javascript:alert(1)")]
+    [TestCase("data:text/html,x")]
+    [TestCase("ftp://example.org/x")]
+    [TestCase("mailto:jane@example.com")]
+    public void Address_IsNull_ForAnythingButAWebUrl(string url) => EmailLinks.Address(new Uri(url)).ShouldBeNull();
+
+    [Test]
+    public void Address_IsNull_ForARelativeOrMissingAddress()
+    {
+        EmailLinks.Address(new Uri("/r/acme", UriKind.Relative)).ShouldBeNull();
+        EmailLinks.Address(null).ShouldBeNull();
+    }
+
+    [Test]
+    public async Task TheSharedLinkAndLayout_WriteEscapedAddresses()
+    {
+        var hub = new HubOptions { AppName = "Acme", AppLogo = "/branding/my logo.png" };
+        var to = new[] { new EmailAddress("jane@example.com") };
+
+        var update = await Composer(hub).ComposeAsync(UpdateAvailableEmailTemplate.Instance,
+            new UpdateAvailableEmailModel("3.0.0", "3.1.0", false, null, "https://example.org/compare/già 1"), to);
+
+        update.HtmlBody.ShouldNotBeNull().ShouldSatisfyAllConditions(
+            h => h.ShouldContain("<img src=\"https://hub.example.org/branding/my%20logo.png\""),
+            h => h.ShouldContain("<a href=\"https://example.org/compare/gi%C3%A0%201\""),
+            h => h.ShouldNotContain("my logo.png"),
+            h => h.ShouldNotContain("già 1"));
+    }
+
+    [TestCase(null, "")]
+    [TestCase("", "")]
+    [TestCase("/", "")]
+    [TestCase("images", "/files/images")]
+    [TestCase("images/2024 flight", "/files/images/2024%20flight")]
+    [TestCase("reports/2024.05", "/files/reports/2024.05")]
+    [TestCase("files", "/files/files")]
+    [TestCase("views/north", "/files/views/north")]
+    [TestCase("a#b/c?d", "/files/a%23b/c%3Fd")]
+    [TestCase("100%", "/files/100%25")]
+    [TestCase("già/фото", "/files/gi%C3%A0/%D1%84%D0%BE%D1%82%D0%BE")]
+    [TestCase("a+b", "/files/a%2Bb")]
+    [TestCase("/images/2024/", "/files/images/2024")]
+    [TestCase("images//2024", "/files/images/2024")]
+    public void DatasetFolderPath_IsTheFolderAddressOfTheHub_AndTheDatasetPathForTheRoot(string? folder, string after)
+    {
+        HubLinks.DatasetFolderPath("odm", "wietrznia", folder).ShouldBe("/r/odm/wietrznia" + after);
+        HubLinks.DatasetFolder(new Uri("https://hub.example.org"), "odm", "wietrznia", folder)
+            .ShouldBe(new Uri("https://hub.example.org/r/odm/wietrznia" + after));
+    }
+
+    [Test]
+    public void DatasetFolder_FollowsThePublicUrl_AndNeedsBothSlugs()
+    {
+        HubLinks.DatasetFolder(new Uri("https://example.org/hub/"), "acme", "site-a", "images/2024")
+            .ShouldBe(new Uri("https://example.org/hub/r/acme/site-a/files/images/2024"));
+        HubLinks.DatasetFolder(null, "acme", "site-a", "images").ShouldBeNull();
+        Should.Throw<ArgumentException>(() => HubLinks.DatasetFolderPath(" ", "site-a", "images"));
+        Should.Throw<ArgumentException>(() => HubLinks.DatasetFolderPath("acme", "", "images"));
+    }
+
+    [TestCase(null, "")]
+    [TestCase("ortho.tif", "")]
+    [TestCase("survey/2024/ortho.tif", "survey/2024")]
+    [TestCase("survey/2024/", "survey")]
+    [TestCase("survey", "")]
+    public void ParentFolder_IsWhatIsBeforeTheLastSlash(string? entry, string folder) =>
+        HubLinks.ParentFolder(entry).ShouldBe(folder);
+
     [Test]
     public void Text_EndsWithTheSignature()
     {

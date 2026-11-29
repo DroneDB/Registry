@@ -60,7 +60,7 @@ public sealed class UpdateAvailableEmailTemplate : EmailTemplate<UpdateAvailable
             text.Append("\nWhat changed:\n\n").Append(model.ReleaseNotes.Trim()).Append('\n');
 
         if (branding.BaseUrl != null)
-            text.Append("\nOpen ").Append(branding.AppName).Append(": ").Append(branding.BaseUrl).Append('\n');
+            text.Append("\nOpen ").Append(branding.AppName).Append(": ").Append(EmailLinks.Address(branding.BaseUrl)).Append('\n');
 
         text.Append("\nYou get this e-mail because ").Append(OptOutKey).Append(" is \"security\" or \"all\". Set it to \"off\" to stop it.");
         return text.ToString();

@@ -2,9 +2,9 @@
     A link in an e-mail body, in the accent of the instance. Only an http(s) address is written as a link: a template
     never puts a javascript: or data: address in an href.
 *@
-@if (EmailLinks.IsWebUrl(Href))
+@if (EmailLinks.Address(Href) is { } address)
 {
-    <a href="@Href" style="color:@Branding.LinkColor;text-decoration:underline;">@ChildContent</a>
+    <a href="@address" style="color:@Branding.LinkColor;text-decoration:underline;">@ChildContent</a>
 }
 else
 {

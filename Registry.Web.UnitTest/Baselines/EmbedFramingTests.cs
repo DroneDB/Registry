@@ -80,6 +80,8 @@ public class EmbedFramingTests
     [TestCase("/r/acme/site/view/abc/map/extra")]
     [TestCase("/r/acme/site/view/abc/other")]
     [TestCase("/r/acme/site")]
+    [TestCase("/r/o/d/files/views/x")]
+    [TestCase("/r/o/d/files/view/x/map")]
     [TestCase("/users/authenticate")]
     [TestCase("/orgs/acme/ds/site/entries")]
     public async Task AnyOtherPageOrTheApi_StaysSameOriginEvenWithEmbed(string path)
@@ -109,6 +111,8 @@ public class EmbedFramingTests
     [TestCase("/r//site/views/x", false)]
     [TestCase("/x/r/acme/site/views/x", false)]
     [TestCase("/r/acme/site/views/x/y", false)]
+    [TestCase("/r/o/d/files/views/x", false)] // a folder named "views" is a folder, not a saved view
+    [TestCase("/r/o/d/files/view/x/map", false)]
     public void ThePathIsMatchedAsRequested(string rawPath, bool embeddable) =>
         SecurityHeadersMiddleware.IsEmbeddablePath(rawPath).ShouldBe(embeddable);
 }

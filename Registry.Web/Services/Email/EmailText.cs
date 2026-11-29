@@ -15,7 +15,7 @@ public static class EmailText
 
         var signature = branding.BaseUrl == null
             ? branding.AppName
-            : branding.AppName + "\n" + branding.BaseUrl;
+            : branding.AppName + "\n" + EmailLinks.Address(branding.BaseUrl);
 
         return (body ?? string.Empty).TrimEnd() + "\n\n-- \n" + signature + "\n";
     }

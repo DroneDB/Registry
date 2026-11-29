@@ -247,6 +247,50 @@ public class BuildNotificationEmailTests
         html.ShouldNotContain("display:inline-block");
     }
 
+    [TestCase("survey/2024/ortho.tif", "/files/survey/2024")]
+    [TestCase("survey/ortho.tif", "/files/survey")]
+    [TestCase("ortho.tif", "")]
+    [TestCase("flight-1/a%b/ortho.tif", "/files/flight-1/a%25b")]
+    [TestCase("flight 1/ortho.tif", "/files/flight%201")]
+    [TestCase("già/x.tif", "/files/gi%C3%A0")]
+    public async Task TheLinkOfABuildLine_GoesToTheFolderThatContainsTheEntry(string path, string after)
+    {
+        var model = new BuildNotificationModel("jane",
+            [new BuildNotificationLine("acme", "site-a", path, BuildOutcome.Completed, null, Now)]);
+
+        var message = await Compose(model);
+
+        message.HtmlBody.ShouldNotBeNull().ShouldContain($"<a href=\"{BaseUrl}/r/acme/site-a{after}\"");
+        // The button and the plain-text part still open the dataset itself
+        message.HtmlBody.ShouldMatch($"href=\"{BaseUrl}/r/acme/site-a\" style=\"display:inline-block;");
+        message.TextBody.ShouldContain($"\n{BaseUrl}/r/acme/site-a\n");
+    }
+
+    [Test]
+    public async Task EveryLink_IsWrittenEscaped_InTheHtmlAndInThePlainText()
+    {
+        // A legacy slug with a space: the button, the link placeholder and its text are all the escaped address
+        var model = new BuildNotificationModel("jane",
+            [new BuildNotificationLine("acme", "site a", "flight 1/ortho.tif", BuildOutcome.Completed, null, Now)]);
+
+        var message = await Compose(model);
+
+        var html = message.HtmlBody.ShouldNotBeNull();
+        html.ShouldContain($"<a href=\"{BaseUrl}/r/acme/site%20a/files/flight%201\"");
+        html.ShouldMatch($"href=\"{BaseUrl}/r/acme/site%20a\" style=\"display:inline-block;");
+        html.ShouldNotContain("site a/");
+        html.ShouldNotContain("href=\"" + BaseUrl + "/r/acme/site a");
+        message.TextBody.ShouldContain($"\n{BaseUrl}/r/acme/site%20a\n");
+    }
+
+    [Test]
+    public async Task TheLinkOfABuildLine_IsAbsentWithoutAPublicUrl()
+    {
+        var message = await Compose(Model(), externalUrl: null);
+
+        message.HtmlBody.ShouldNotBeNull().ShouldNotContain("href=");
+    }
+
     [Test]
     public async Task Composer_UsesTheSavedText_AndFallsBackToTheBuiltInOne_WhenItIsNoLongerValid()
     {

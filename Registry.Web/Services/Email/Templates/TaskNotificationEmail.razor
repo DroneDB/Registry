@@ -29,7 +29,7 @@
                         }
                         else if (part is TemplateValue { Name: var name } && TaskNotificationValues.IsLink(name))
                         {
-                            <EmailLink Href="@_values.LinkOf(name)" Branding="@Branding">@_values.LinkOf(name)</EmailLink>
+                            <EmailLink Href="@_values.LinkOf(name)" Branding="@Branding">@_values.Text(name)</EmailLink>
                         }
                         else if (part is TemplateValue value)
                         {

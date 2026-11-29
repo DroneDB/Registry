@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Registry.Web.Services.Hub;
 
@@ -26,6 +27,39 @@ public static class HubLinks
 
     /// <summary>The dataset page under <paramref name="baseUrl"/>; null without a public URL.</summary>
     public static Uri? Dataset(Uri? baseUrl, string orgSlug, string dsSlug) => Under(baseUrl, DatasetPath(orgSlug, dsSlug));
+
+    /// <summary>
+    /// The path of the dataset page showing <paramref name="folder"/> (a dataset-relative path such as
+    /// <c>images/2024 flight</c>): <c>/r/{org}/{ds}/files/{segment}/{segment}</c>, one percent-encoded segment each; a
+    /// leading, trailing or doubled <c>/</c> makes no segment. The dataset path for the root (null, empty or <c>/</c>).
+    /// <paramref name="folder"/> is a path the Registry accepted (<c>DatasetPathPolicy</c>: never a <c>.</c> or <c>..</c>
+    /// segment); the segments are not checked again here.
+    /// </summary>
+    public static string DatasetFolderPath(string orgSlug, string dsSlug, string? folder)
+    {
+        var dataset = DatasetPath(orgSlug, dsSlug);
+        var segments = (folder ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        return segments.Length == 0
+            ? dataset
+            : $"{dataset}/files/{string.Join('/', segments.Select(Uri.EscapeDataString))}";
+    }
+
+    /// <summary>The dataset page showing <paramref name="folder"/> under <paramref name="baseUrl"/>; null without a public URL.</summary>
+    public static Uri? DatasetFolder(Uri? baseUrl, string orgSlug, string dsSlug, string? folder) =>
+        Under(baseUrl, DatasetFolderPath(orgSlug, dsSlug, folder));
+
+    /// <summary>
+    /// The folder that contains <paramref name="entryPath"/> (a dataset-relative path of a file or folder): everything
+    /// before its last <c>/</c>; empty for an entry at the root.
+    /// </summary>
+    public static string ParentFolder(string? entryPath)
+    {
+        var path = (entryPath ?? "").TrimEnd('/');
+        var slash = path.LastIndexOf('/');
+
+        return slash < 0 ? "" : path[..slash];
+    }
 
     /// <summary>The page of the datasets of an organization under <paramref name="baseUrl"/> (<c>/r/{org}</c>); null without a public URL.</summary>
     public static Uri? Organization(Uri? baseUrl, string orgSlug)

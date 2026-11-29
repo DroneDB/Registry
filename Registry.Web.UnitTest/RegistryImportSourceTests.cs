@@ -167,6 +167,8 @@ public class RegistryImportSourceUrlTests
     [TestCase("https://hub.dronedb.app/", "https://hub.dronedb.app", null, null)]
     [TestCase("https://hub.dronedb.app/r/odm/brighton-beach", "https://hub.dronedb.app", "odm", "brighton-beach")]
     [TestCase("https://hub.dronedb.app/r/odm/brighton-beach/view/b2R/map?x=1#top", "https://hub.dronedb.app", "odm", "brighton-beach")]
+    [TestCase("https://hub.dronedb.app/r/odm/brighton-beach/files/images/2024", "https://hub.dronedb.app", "odm", "brighton-beach")]
+    [TestCase("https://hub.dronedb.app/r/odm/brighton-beach/files/r/aa/bb", "https://hub.dronedb.app", "odm", "brighton-beach")]
     [TestCase("https://hub.dronedb.app/r/odm", "https://hub.dronedb.app", "odm", null)]
     [TestCase("https://hub.dronedb.app/orgs/odm/ds/brighton-beach/search", "https://hub.dronedb.app", "odm", "brighton-beach")]
     [TestCase("http://example.org:5000/registry/r/acme/site", "http://example.org:5000/registry", "acme", "site")]

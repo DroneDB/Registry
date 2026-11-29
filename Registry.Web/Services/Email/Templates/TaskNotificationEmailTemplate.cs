@@ -106,7 +106,7 @@ public sealed class TaskNotificationValues
             ? $"The dataset this run created, {_model.Dataset}, is removed because the task failed."
             : null,
         Duration => _model.DurationText,
-        Link or PreferencesLink => LinkOf(name)?.ToString(),
+        Link or PreferencesLink => EmailLinks.Address(LinkOf(name)),
         _ => null
     };
 
