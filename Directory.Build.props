@@ -60,8 +60,11 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-11-25): the DroneDB v2.13.1 release (ABI 2.13; the handshake requires ABI 2.13:
-        DdbAbi.Minor 13). 2.13.1 also removes the temporary COGs of earlier versions in the cache cleanup.
+        Pinned now (2026-11-29): the DroneDB v2.13.2 release (ABI 2.13; the handshake requires ABI 2.13:
+        DdbAbi.Minor 13). 2.13.2 reads a Hub address (also of a folder) as a tag and builds the 3D Tiles of models
+        with Obj2Tiles v1.11.0, which refuses a model it cannot tile with exit code 2 and keeps the faces of five corners
+        or more in the decimated levels.
+        2.13.1 also removes the temporary COGs of earlier versions in the cache cleanup.
         2.13.0 keeps no artefact cache: a user GeoTIFF is read in place once the raster helper has
         decoded it whole in its sandbox, any other raster through a copy that lives as long as its reader, and the
         tiles of a photo are drawn from the photo for each request; artefactCacheMb is accepted and has no effect.
@@ -99,9 +102,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.13.1</DdbVersion>
-        <DdbDebSha256>db410fd20a61c151c0bb85cf2171b08a0b78bb72f47a2cc79ea231c369929675</DdbDebSha256>
-        <DdbWindowsZipSha256>2503bd2a38bde6015c416d35774122c6f00ed1d78261d9a52aa72517fe88ca44</DdbWindowsZipSha256>
+        <DdbVersion>2.13.2</DdbVersion>
+        <DdbDebSha256>53aab8a253bc69935ca36216e06a1b6b32fba33b51dc042cb7dfcf72caf8946b</DdbDebSha256>
+        <DdbWindowsZipSha256>1a32b7f454a7888027285b93bbcf63251676374c223281ddc8e61c35f2de16f2</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
