@@ -14,7 +14,7 @@ namespace Registry.Test.Common;
 public static class TestData
 {
     /// <summary>The DroneDB/test_data commit the tests use (same as DroneDB's tests/test-data.sha).</summary>
-    public const string Commit = "aa1db3cc04ee97cb0ccbeedc5c089e300af653c4";
+    public const string Commit = "89342e5152f2242f607867f293ef2847d34d2345";
 
     /// <summary>Download base of the pinned commit, with a trailing slash.</summary>
     public const string BaseUrl = "https://github.com/DroneDB/test_data/raw/" + Commit + "/";

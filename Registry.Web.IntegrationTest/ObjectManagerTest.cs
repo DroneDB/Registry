@@ -593,8 +593,8 @@ public class ObjectManagerTest : TestBase
     }
 
     // Deleting a drawing's .prj re-reads it as local (DroneDB) and drops its
-    // georeferenced artifacts; Registry must rebuild it right away (here the build
-    // runs synchronously) instead of leaving it unbuilt until the nightly sweep.
+    // georeferenced artifacts; Registry must queue its rebuild right away instead of
+    // leaving it unbuilt until the nightly sweep. The test runs the builds queued.
     [Test]
     public async Task Delete_PrjSidecar_RebuildsDrawingAsLocal()
     {
@@ -609,7 +609,9 @@ public class ObjectManagerTest : TestBase
 
         await using var context = GetTest1Context();
         using var test = new TestFS(Test4ArchiveUrl, BaseTestFolder);
-        var objectManager = BuildStreamedUploadObjectsManager(test.TestFolder, context);
+        var queued = new List<QueuedDdbJob>();
+        var objectManager = BuildStreamedUploadObjectsManager(test.TestFolder, context,
+            QueuedDdbJobs.Capture(queued, MockBehavior.Loose).Object);
         // Builds of uploaded buildable files are enqueued on behalf of the current user.
         _authManagerMock.Setup(o => o.GetCurrentUser()).ReturnsAsync(new User { Id = "cad-tester", UserName = "cad" });
         const string org = MagicStrings.PublicOrganizationSlug, ds = MagicStrings.DefaultDatasetSlug;
@@ -621,17 +623,25 @@ public class ObjectManagerTest : TestBase
         var ddb = ddbManager.Get(org, context.Datasets.First(d => d.Slug == ds).InternalRef);
         var hash = ddb.GetEntry("site.dxf").ShouldNotBeNull().Hash.ShouldNotBeNull();
         var build = Path.Combine(ddb.DerivedFolderPaths.Single(), hash);
-        if (!File.Exists(Path.Combine(build, "mvt", "metadata.json")))
-            Assert.Ignore("The loaded native libddb predates CAD coordinate systems");
+        var jobs = TestJobs.DdbJobs(ddbManager);
+        foreach (var job in queued.Where(j => j.Path == "site.dxf").ToArray())
+            jobs.Build(job.OrgSlug, job.InternalRef, job.Path, job.Force, null);
+        File.Exists(Path.Combine(build, "mvt", "metadata.json")).ShouldBeTrue("the drawing has the CRS of its .prj");
 
+        queued.Clear();
         await objectManager.Commands.DeleteAsync(org, ds, ["site.prj"]);
+
+        var rebuild = queued.ShouldHaveSingleItem();
+        rebuild.Path.ShouldBe("site.dxf");
+        jobs.Build(rebuild.OrgSlug, rebuild.InternalRef, rebuild.Path, rebuild.Force, null);
 
         File.Exists(Path.Combine(build, "vec", "local.json")).ShouldBeTrue();
         Directory.Exists(Path.Combine(build, "mvt")).ShouldBeFalse();
         ddb.IsBuildComplete("site.dxf").ShouldBeTrue();
     }
 
-    private ObjectServices BuildStreamedUploadObjectsManager(string datasetsPath, RegistryContext context)
+    private ObjectServices BuildStreamedUploadObjectsManager(string datasetsPath, RegistryContext context,
+        IBackgroundJobsProcessor? jobs = null)
     {
         var settings = TestSettings.Default;
         settings.DatasetsPath = datasetsPath;
@@ -646,7 +656,8 @@ public class ObjectManagerTest : TestBase
 
         var webUtils = TestPorts.All(context, TestSettings.Options<AccountOptions>(_settingsOptions), TestSettings.Options<HttpHostOptions>(_settingsOptions), _httpContextAccessorMock.Object, TestCaches.Summaries(_ddbFactoryMock.Object));
 
-        return ObjectsManagerFor(context, webUtils).Build();
+        var builder = ObjectsManagerFor(context, webUtils);
+        return (jobs == null ? builder : builder.WithBackgroundJobs(jobs)).Build();
     }
 
     // A streamed temp file without the hash computed while streaming (never trusted then)
