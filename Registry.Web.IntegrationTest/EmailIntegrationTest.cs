@@ -289,6 +289,9 @@ public class EmailIntegrationTest : IDisposable
         var settings = HostSettings();
         settings["AppSettings:BuildNotifications:DigestMinutes"] = "1";
         using var factory = new RegistryWebFactory(settings);
+        // The read-access check resolves the dataset visibility from its ddb metadata (native ddb is mocked)
+        factory.DdbWrapper.Setup(d => d.MetaGet(It.IsAny<string>(), "visibility", It.IsAny<string?>()))
+            .Returns("{\"id\":\"visibility\",\"data\":2,\"mtime\":0}");
         var jane = await factory.CreateUserAsync("jane");
         using var client = factory.CreateClient();
         var patch = new HttpRequestMessage(HttpMethod.Patch, "/users/preferences")
@@ -328,6 +331,7 @@ public class EmailIntegrationTest : IDisposable
         html.ShouldContain("href=\"https://hub.example.org/r?preferences=notifications\"");
         html.ShouldNotContain("<broken.tif>");
     }
+
     [Test]
     public async Task TaskNotifications_AFailedPhotogrammetryTask_WithTheFailedPreference_SendsOneEmail_AndASucceededOneSendsNone()
     {

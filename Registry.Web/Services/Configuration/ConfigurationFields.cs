@@ -218,10 +218,11 @@ public static class ConfigurationFields
     }
 
     // The admin view shows a section as the JSON of appsettings.json: member names as written in the file (no policy),
-    // enums by name, indented
+    // enums by name, indented, with the same line ends whatever the system of the server
     private static readonly JsonSerializerOptions DisplayOptions = new()
     {
         WriteIndented = true,
+        NewLine = "\n",
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter() }
     };

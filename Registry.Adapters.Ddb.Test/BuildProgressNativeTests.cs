@@ -46,7 +46,12 @@ public class BuildProgressNativeTests : TestBase
     }
 
     [TearDown]
-    public void DeleteDataset() => Directory.Delete(_folder, true);
+    public void DeleteDataset()
+    {
+        // libddb keeps the index open between calls, which blocks the delete on Windows
+        Wrapper.ReleaseConnections(_folder);
+        Directory.Delete(_folder, true);
+    }
 
     [Test]
     public void TheBuildOfARaster_ReportsItsPhasesAndAFractionThatNeverGoesDown()

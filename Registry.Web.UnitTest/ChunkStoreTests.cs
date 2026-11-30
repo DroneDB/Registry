@@ -233,7 +233,13 @@ public class ChunkStoreTests
             await store.WriteAsync(chunks, "file-0001", i, Chunk(i));
         foreach (var path in Directory.EnumerateFileSystemEntries(Path.Combine(chunks, "file-0001"), "*",
                      SearchOption.AllDirectories).Append(Path.Combine(chunks, "file-0001")))
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+        {
+            // Windows refuses the File call on a folder
+            if (Directory.Exists(path))
+                Directory.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+            else
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+        }
 
         var taken = await store.TakeAsync(chunks, "file-0001");
 
