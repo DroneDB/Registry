@@ -105,6 +105,7 @@ public class HashOnceTests
         var manager = CreatePushManager(db, ds, target);
         var init = await manager.Init("org", "ds", _wrapper.GetStampChecksum(target.DatasetFolderPath),
             new StampDto { Checksum = clientStamp.Checksum, Entries = clientStamp.Entries, Meta = clientStamp.Meta });
+        init.DatasetId.ShouldBe(Registry.Web.Utilities.DatasetId.Of(internalRef));
         var neededFiles = init.NeededFiles.ShouldNotBeNull();
         neededFiles.Length.ShouldBe(Files);
         var token = init.Token.ShouldNotBeNull();

@@ -176,6 +176,25 @@ public sealed class JsonContractTests
     }
 
     [Test]
+    public void TheDatasetId_IsAMemberOfTheStampAndTheInitAnswer_OnlyWhenSet()
+    {
+        var id = new string('a', 64);
+
+        ApiJson.Serialize(new StampDto { Checksum = "c", Entries = [], Meta = [], DatasetId = id })
+            .ShouldBe($$"""{"checksum":"c","entries":[],"meta":[],"datasetId":"{{id}}"}""");
+        ApiJson.Serialize(new StampDto { Checksum = "c", Entries = [], Meta = [] })
+            .ShouldBe("""{"checksum":"c","entries":[],"meta":[]}""");
+
+        ApiJson.Serialize(new PushInitResultDto { NeededFiles = [], NeededMeta = [], PullRequired = false, Token = "t", DatasetId = id })
+            .ShouldBe($$"""{"neededFiles":[],"neededMeta":[],"pullRequired":false,"token":"t","datasetId":"{{id}}"}""");
+        ApiJson.Serialize(new PushInitResultDto { PullRequired = true })
+            .ShouldBe("""{"neededFiles":null,"neededMeta":null,"pullRequired":true,"token":null}""");
+
+        // A client that sends its recorded id with the stamp: read, and ignored by the push
+        ApiJson.Deserialize<StampDto>($$"""{"checksum":"c","entries":[],"meta":[],"datasetId":"{{id}}"}""")!.DatasetId.ShouldBe(id);
+    }
+
+    [Test]
     public void AChunkManifestJsonNetWrote_IsReadAsItIs()
     {
         // Json.NET's default: member names as the type spells them (PascalCase)

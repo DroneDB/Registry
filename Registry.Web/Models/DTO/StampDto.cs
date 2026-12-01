@@ -14,4 +14,12 @@ public class StampDto
     [JsonPropertyName("meta")]
     public List<string>? Meta { get; set; }
 
+    /// <summary>
+    /// Which dataset the stamp is of (see <c>DatasetId</c>): the same after a rename or a move, another after the dataset
+    /// is deleted and created again. Set in the answer of a stamp request; absent in the stamp a client pushes (it is
+    /// ignored there) and in the answers of an older Registry.
+    /// </summary>
+    [JsonPropertyName("datasetId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DatasetId { get; set; }
 }

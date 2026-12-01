@@ -194,6 +194,9 @@ after the scheme's own challenge: production's JWT scheme adds `WWW-Authenticate
 
 ## Additions (goldens updated on purpose)
 
+* `ds-stamp`: `datasetId`, the lowercase hex SHA-256 of the dataset's `InternalRef` (the golden dataset has a fixed one),
+  additive: the same after a rename or a move, another after the dataset is deleted and created again; the push init
+  answer has it too when the push is accepted (`DatasetIdTests`, `PushPipelineTests.Init_*`).
 * `sys-config`: a `Smtp` section (outgoing e-mail, off by default). Its password is a sensitive field: only
   whether it is set is shown (`EmailEndpointTests.ConfigView_ShowsTheSmtpSection_WithoutThePassword`).
 * `sys-features`: `emailEnabled`, whether the server sends e-mail (`AppSettings:Smtp:Enabled`), so clients can hide

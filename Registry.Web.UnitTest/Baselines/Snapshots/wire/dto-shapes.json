@@ -3677,7 +3677,8 @@
         "NeededMeta-text"
       ],
       "pullRequired": true,
-      "token": "Token-text"
+      "token": "Token-text",
+      "datasetId": "DatasetId-text"
     },
     "sparse": {
       "neededFiles": null,
@@ -4269,7 +4270,8 @@
       ],
       "meta": [
         "Meta-text"
-      ]
+      ],
+      "datasetId": "DatasetId-text"
     },
     "sparse": {
       "checksum": null,

@@ -196,6 +196,9 @@ public sealed class DatasetQueries
     {
         var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
 
-        return access.Ddb.GetStamp().ToDto();
+        // The id is the dataset's, not the stamp's: the stamp comes from libddb, which does not know InternalRef
+        var stamp = access.Ddb.GetStamp().ToDto();
+        stamp.DatasetId = DatasetId.Of(access.Dataset.InternalRef);
+        return stamp;
     }
 }

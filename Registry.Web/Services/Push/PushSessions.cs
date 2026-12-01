@@ -12,6 +12,7 @@ using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities;
 using Stamp = Registry.Ports.DroneDB.Stamp;
 
 namespace Registry.Web.Services.Push;
@@ -127,7 +128,8 @@ public sealed class PushSessions
                     .Select(item => item.Path)
             ],
             NeededMeta = [.. delta.MetaAdds],
-            PullRequired = false
+            PullRequired = false,
+            DatasetId = DatasetId.Of(ds.InternalRef)
         };
     }
 }

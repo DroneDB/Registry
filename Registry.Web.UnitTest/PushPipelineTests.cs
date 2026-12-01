@@ -460,6 +460,54 @@ public class PushPipelineTests : TestBase
         _wrapper.Verify(w => w.Delta(It.IsAny<Stamp>(), It.IsAny<Stamp>()), Times.Never);
     }
 
+    [Test]
+    public async Task Init_OfAnAcceptedPush_AnswersTheIdOfTheDataset_NotItsInternalRef()
+    {
+        var res = await CreateManager().Init("org", "ds", "c1", ClientStamp());
+
+        res.PullRequired.ShouldBeFalse();
+        res.DatasetId.ShouldBe(DatasetId.Of(_ds.InternalRef));
+        ApiJson.Serialize(res).ShouldNotContain(_ds.InternalRef.ToString());
+    }
+
+    [Test]
+    public async Task Init_OfAFirstPush_AnswersTheIdOfTheDatasetItCreated()
+    {
+        // The dataset is not there on the lookup, then it is (the manager created it)
+        _utils.SetupSequence(u => u.GetDatasetAsync("org", "ds", It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Dataset?)null)
+            .ReturnsAsync(_ds);
+
+        var res = await CreateManager().Init("org", "ds", "", ClientStamp());
+
+        res.PullRequired.ShouldBeFalse();
+        res.DatasetId.ShouldBe(DatasetId.Of(_ds.InternalRef));
+    }
+
+    [Test]
+    public async Task Init_IgnoresTheDatasetIdTheClientSends()
+    {
+        var stamp = ClientStamp();
+        stamp.DatasetId = "deadbeef";
+
+        var res = await CreateManager().Init("org", "ds", "c1", stamp);
+
+        res.DatasetId.ShouldBe(DatasetId.Of(_ds.InternalRef));
+    }
+
+    [Test]
+    public async Task Init_WhenAPullIsRequired_HasNoDatasetId_AndTheAnswerHasNoSuchMember()
+    {
+        // A dataset deleted and created again has another checksum than the one the client last synced: the push is not
+        // accepted, so the client learns no id from it (it pulls and reads the stamp)
+        var res = await CreateManager().Init("org", "ds", "checksum-of-the-deleted-dataset", ClientStamp());
+
+        res.PullRequired.ShouldBeTrue();
+        res.DatasetId.ShouldBeNull();
+        ApiJson.Serialize(res).ShouldNotContain("datasetId");
+        ApiJson.Serialize(res).ShouldNotContain(_ds.InternalRef.ToString());
+    }
+
     private static string Sha256(string text) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 

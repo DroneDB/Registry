@@ -1374,7 +1374,7 @@ schema PendingBuildInfoDto { path:string, hash:string, missingDependencies:array
 schema ProblemDetails { type:string, title:string, status:integer(int32), detail:string, instance:string }
 schema ProcessingNodeDto { id:string, title:string }
 schema ProcessingNodeStatusDto { id:string, reachable:boolean, version:string, engine:string, engineVersion:string, taskQueueCount:integer(int32), maxParallelTasks:integer(int32), errorMessage:string }
-schema PushInitResultDto { neededFiles:array<string>, neededMeta:array<string>, pullRequired:boolean, token:string }
+schema PushInitResultDto { neededFiles:array<string>, neededMeta:array<string>, pullRequired:boolean, token:string, datasetId:string }
 schema RasterProfileRequestDto { path:string, lineString:string, samples:integer(int32), nodata:number(double), formula:string }
 schema RemoteImportJobDto { jobId:string, statusUrl:string }
 schema RemoteImportStatusDto { jobId:string, state:string, result:ImportResultDto, error:string }
@@ -1398,7 +1398,7 @@ schema StacCollectionsDto { collections:array<any>, links:array<StacLinkDto>, nu
 schema StacConformanceDto { conformsTo:array<string> }
 schema StacLinkDto { href:string, rel:string, type:string, title:string, method:string }
 schema StacSearchRequestDto { bbox:array<number(double)>, intersects:any, datetime:string, limit:integer(int32), collections:array<string>, ids:array<string>, token:string }
-schema StampDto { checksum:string, entries:array<map<string>>, meta:array<string> }
+schema StampDto { checksum:string, entries:array<map<string>>, meta:array<string>, datasetId:string }
 schema StockpileBatchDetectionRequestDto { path:string, sensitivity:number(float), minAreaM2:number(double), maxResults:integer(int32) }
 schema StockpileDetectionRequestDto { path:string, lat:number(double), lon:number(double), radius:number(double), sensitivity:number(float) }
 schema SubmitTaskRequestDto { toolId:string, version:string, path:string, params:any, force:boolean }

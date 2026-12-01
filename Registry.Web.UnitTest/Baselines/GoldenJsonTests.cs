@@ -60,6 +60,7 @@ public sealed class GoldenJsonTests : IDisposable
 
     private const string Org = "golden-org";
     private const string Ds = "golden-ds";
+    private static readonly Guid GoldenInternalRef = Guid.Parse("6f1c2a54-9b3e-4d07-8a15-c2e7d0b94f31");
     private const string WriteOrg = "golden-write";
     private const string BusyDs = "golden-importing";
     private const string MissingDs = "golden-missing";
@@ -431,7 +432,8 @@ public sealed class GoldenJsonTests : IDisposable
             var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
             var org = Seed.Organization(context, Org, "Golden organization", ownerId: owner.Id,
                 description: "Golden JSON contract tests");
-            var dataset = Seed.Dataset(context, org, Ds);
+            // A fixed InternalRef: the stamp's datasetId is its hash, so the golden is the same on every run
+            var dataset = Seed.Dataset(context, org, Ds, GoldenInternalRef);
             var writeOrg = Seed.Organization(context, WriteOrg, "Golden write organization", ownerId: writer.Id);
             Seed.Dataset(context, writeOrg, BusyDs);
             context.JobIndices.Add(new Registry.Web.Data.Models.JobIndex
