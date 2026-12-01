@@ -118,14 +118,20 @@ public sealed class EntryCommandService : IEntryCommandService
         var updatedEntry = ddb.GetEntry(dest) ?? throw new DdbException($"Cannot find destination '{dest}' after move");
 
         // A file with another extension may be another type: built again when it is buildable
-        if (!string.Equals(Path.GetExtension(source), Path.GetExtension(dest), StringComparison.OrdinalIgnoreCase) &&
-            await _jobs.RebuildIfBuildableAsync(access, orgSlug, dsSlug, updatedEntry))
+        string? queuedBuild = null;
+        if (!string.Equals(Path.GetExtension(source), Path.GetExtension(dest), StringComparison.OrdinalIgnoreCase))
+            queuedBuild = await _jobs.RebuildIfBuildableAsync(access, orgSlug, dsSlug, updatedEntry);
+        if (queuedBuild != null)
             _logger.LogInformation("Extension changed and file is buildable, triggered a build of '{Path}'", dest);
 
         // The entry left its old path; a companion renamed to the name its main file expects unblocks the build that
         // waited for it
         await _changes.EntriesLeftAsync(orgSlug, dsSlug, [source]);
         await _changes.EntriesArrivedAsync(access, orgSlug, dsSlug, [dest]);
+
+        // A moved .prj changes the drawings it was next to and those it is next to now; a moved folder takes both along
+        if (!isFolder)
+            await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, [source, dest], queuedBuild);
 
         return updatedEntry.ToDto();
     }
@@ -157,7 +163,7 @@ public sealed class EntryCommandService : IEntryCommandService
             RemoveEntry(ddb, path);
 
         await _changes.EntriesLeftAsync(orgSlug, dsSlug, paths);
-        await _jobs.RebuildAfterSidecarRemovalAsync(access, orgSlug, dsSlug, paths);
+        await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, paths);
     }
 
     public async Task<DeleteBatchResponse> DeleteBatchAsync(string orgSlug, string dsSlug, string[] paths,
@@ -204,7 +210,7 @@ public sealed class EntryCommandService : IEntryCommandService
         if (deleted.Count > 0)
             await _changes.EntriesLeftAsync(orgSlug, dsSlug, deleted);
 
-        await _jobs.RebuildAfterSidecarRemovalAsync(access, orgSlug, dsSlug, deleted);
+        await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, deleted);
 
         _logger.LogInformation("DeleteBatch complete: {DeletedCount} deleted, {FailedCount} failed",
             deleted.Count, failed.Count);

@@ -19,7 +19,7 @@ namespace Registry.Web.Services.Objects;
 
 /// <summary>
 /// The background jobs of a dataset entry started by an object request: the rebuilds an entry needs after a move
-/// or after a sidecar was removed (queued by <see cref="BuildScheduler"/>), and the mask-borders job.
+/// or after a sidecar was removed or moved (queued by <see cref="BuildScheduler"/>), and the mask-borders job.
 /// Buildability and the live-build check come from libddb's build manifest; the jobs run as the current
 /// user.
 /// </summary>
@@ -48,28 +48,37 @@ public sealed class EntryJobs
     }
 
     /// <summary>Queues a build of <paramref name="entry"/> when it is buildable and no build of it runs.</summary>
-    /// <returns>Whether a build was queued.</returns>
-    public async Task<bool> RebuildIfBuildableAsync(DatasetAccess access, string orgSlug, string dsSlug, Entry entry)
+    /// <returns>
+    /// The path the queued build is of (the main file when the entry is a sidecar), or null when none was queued.
+    /// </returns>
+    public async Task<string?> RebuildIfBuildableAsync(DatasetAccess access, string orgSlug, string dsSlug, Entry entry)
     {
         var build = _artifacts.GetBuild(access.Ddb, entry.Path);
         if (!build.CanBeBuilt() || build.HasLiveBuild())
-            return false;
+            return null;
 
         await _builds.QueueAsync(BuildTarget.Of(access, orgSlug, dsSlug), entry.Path, entry.Hash);
-        return true;
+        return build.Build?.Source ?? entry.Path;
     }
 
     /// <summary>
-    /// A .prj gives its shapefile or CAD drawing a coordinate system. Removing it makes DroneDB re-read the
-    /// main file (local, without a CRS) and drop its stale vector artifacts, so the main file needs a rebuild
-    /// now rather than at the next nightly completeness sweep. Failures are logged, never thrown.
+    /// A .prj gives its shapefile or CAD drawing a coordinate system. Removing or moving it makes DroneDB re-read
+    /// the main file (with the CRS it has now, or local without one) and drop its stale vector artifacts, so the main
+    /// file needs a rebuild now rather than at the next nightly completeness sweep. Failures are logged, never thrown.
     /// </summary>
-    public async Task RebuildAfterSidecarRemovalAsync(DatasetAccess access, string orgSlug, string dsSlug,
-        IEnumerable<string> deletedPaths)
+    /// <param name="changedPaths">The removed paths, or the old and the new path of a moved file; only a .prj counts.</param>
+    /// <param name="alreadyQueued">A main file whose build the caller has queued, which is not queued again.</param>
+    public async Task RebuildAfterSidecarChangeAsync(DatasetAccess access, string orgSlug, string dsSlug,
+        IEnumerable<string> changedPaths, string? alreadyQueued = null)
     {
         var ddb = access.Ddb;
-        var prjs = deletedPaths.Where(p => p.EndsWith(".prj", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var prjs = changedPaths.Where(p => p.EndsWith(".prj", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (prjs.Length == 0) return;
+
+        // One build per main file: a .prj renamed in letter case has the same one at both paths
+        var queued = new HashSet<string>(StringComparer.Ordinal);
+        if (alreadyQueued != null)
+            queued.Add(alreadyQueued);
 
         foreach (var prj in prjs)
         {
@@ -99,16 +108,16 @@ public sealed class EntryJobs
                 var mainPath = mains[i].Path;
                 try
                 {
-                    if (!builds[i].CanBeBuilt()) continue;
+                    if (!builds[i].CanBeBuilt() || !queued.Add(mainPath)) continue;
 
                     var jobId = await _builds.QueueAsync(BuildTarget.Of(access, orgSlug, dsSlug), mainPath,
                         mains[i].Hash);
-                    _logger.LogInformation("Rebuilding {MainPath} after removing {Prj} (job {JobId})",
+                    _logger.LogInformation("Rebuilding {MainPath} after a change to {Prj} (job {JobId})",
                         mainPath, prj, jobId);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Cannot enqueue the rebuild of {MainPath} after removing {Prj}",
+                    _logger.LogWarning(ex, "Cannot enqueue the rebuild of {MainPath} after a change to {Prj}",
                         mainPath, prj);
                 }
             }

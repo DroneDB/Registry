@@ -15,6 +15,7 @@ using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models.DTO;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
@@ -32,6 +33,7 @@ namespace Registry.Web.Test;
 ///   - keepSource semantics in Transfer
 ///   - build folder copy semantics (always copy, never move)
 ///   - the pending-build retry an entry that arrives starts (copy, transfer, move)
+///   - the rebuild of the drawings a removed or moved .prj belongs to
 /// </summary>
 [TestFixture]
 public class ObjectsManagerCopyTransferTest : TestBase
@@ -752,5 +754,129 @@ public class ObjectsManagerCopyTransferTest : TestBase
         await Should.NotThrowAsync(() => CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["model.obj"]));
 
         _ddbMock.Verify(x => x.Remove("model.obj"), Times.Once);
+    }
+
+    // ---------------------------------------------------------------------
+    // The drawings of a .prj that is removed or moved
+    // ---------------------------------------------------------------------
+
+    /// <summary>Indexes the entries (a path that ends with '/' is a folder), the drawings among them buildable, and
+    /// records the paths whose build is queued.</summary>
+    private List<QueuedDdbJob> SetupDrawings(params string[] entries)
+    {
+        var paths = entries.Select(p => p.TrimEnd('/')).ToArray();
+        // The destination is free (EntryExists is false); the entry is read back after the move
+        foreach (var entry in entries)
+        {
+            var path = entry.TrimEnd('/');
+            var type = entry.EndsWith('/') ? EntryType.Directory : EntryType.Generic;
+            _ddbMock.Setup(x => x.GetEntry(path)).Returns(new Entry { Path = path, Type = type, Hash = "hh" });
+        }
+
+        // The listing of one folder: its files whose name has the stem of the pattern
+        _ddbMock.Setup(x => x.FindSummaries(It.IsAny<EntryQuery>())).Returns((EntryQuery query) => paths
+            .Where(p => (Path.GetDirectoryName(p) ?? "") == (query.Path ?? "") && Path.GetExtension(p).Length > 0 &&
+                        Path.GetFileNameWithoutExtension(p) + ".*" == query.NamePattern)
+            .Select(p => new EntrySummary { Path = p, Type = EntryType.Vector, Hash = "hash-of-" + p })
+            .ToArray());
+
+        _ddbMock.SetupBuilds([.. paths.Where(p => Path.GetExtension(p).ToLowerInvariant() is ".shp" or ".dxf" or ".dwg")
+            .Select(p => TestBuilds.Build(DatasetFolder, p, EntryType.Vector, "hash-of-" + p, BuildState.Complete))]);
+
+        var queued = new List<QueuedDdbJob>();
+        _backgroundJobMock = QueuedDdbJobs.Capture(queued);
+        return queued;
+    }
+
+    private Task<EntryDto> MoveAsync(string source, string dest) =>
+        CreateServices().Commands.MoveAsync(OrgSlug, DsSlug, source, dest);
+
+    /// <summary>
+    /// The drawing that lost the .prj and the one that got it are built now (red before: libddb had dropped their
+    /// artifacts and they had no layer until the nightly sweep). Other files of the folders are not.
+    /// </summary>
+    [Test]
+    public async Task Move_OfAPrj_RebuildsTheDrawingsOfItsOldAndOfItsNewFolder()
+    {
+        var queued = SetupDrawings("old/site.prj", "old/site.dxf", "old/site.dbf", "old/other.dxf",
+            "new/site.prj", "new/site.SHP", "new/other.shp", "site.dwg");
+
+        await MoveAsync("old/site.prj", "new/site.prj");
+
+        queued.Select(j => (j.Method, j.Path, j.Meta.Hash)).ShouldBe([
+            (nameof(Registry.Web.Services.Jobs.DdbJobs.Build), "old/site.dxf", "hash-of-old/site.dxf"),
+            (nameof(Registry.Web.Services.Jobs.DdbJobs.Build), "new/site.SHP", "hash-of-new/site.SHP")
+        ]);
+    }
+
+    [TestCase("old/site.dxf", "new/site.dxf", TestName = "Move_OfADrawing_RebuildsNoDrawing")]
+    [TestCase("old/site.dbf", "new/site.dbf", TestName = "Move_OfAnotherFile_RebuildsNoDrawing")]
+    public async Task Move_OfAFileThatIsNoPrj_RebuildsNoDrawing(string source, string dest)
+    {
+        var queued = SetupDrawings("old/site.dxf", "old/site.dbf", "new/site.dxf", "new/site.dbf");
+
+        await MoveAsync(source, dest);
+
+        queued.ShouldBeEmpty();
+    }
+
+    /// <summary>The drawing and its .prj move together, also in a folder that is named like a .prj.</summary>
+    [TestCase("old", "new")]
+    [TestCase("site.prj", "other.prj")]
+    public async Task Move_OfAFolder_RebuildsNoDrawing(string source, string dest)
+    {
+        var queued = SetupDrawings(source + "/", dest + "/", "site.dxf", "other.dxf",
+            source + "/a.prj", source + "/a.dxf", dest + "/a.prj", dest + "/a.dxf");
+
+        await MoveAsync(source, dest);
+
+        queued.ShouldBeEmpty();
+    }
+
+    /// <summary>The drawing is at both paths of a .prj renamed in letter case: one build.</summary>
+    [Test]
+    public async Task Move_OfAPrjThatChangesOnlyTheCaseOfItsExtension_RebuildsItsDrawingOnce()
+    {
+        var queued = SetupDrawings("site.prj", "site.PRJ", "site.dxf");
+
+        await MoveAsync("site.prj", "site.PRJ");
+
+        queued.Select(j => j.Path).ShouldBe(["site.dxf"]);
+    }
+
+    /// <summary>A .prj renamed to a drawing is built as one: it is not also built as the drawing of the old .prj.</summary>
+    [Test]
+    public async Task Move_OfAPrjThatBecomesADrawing_BuildsItOnce()
+    {
+        var queued = SetupDrawings("site.prj", "site.shp", "site.dxf");
+
+        await MoveAsync("site.prj", "site.shp");
+
+        queued.Select(j => j.Path).ShouldBe(["site.shp", "site.dxf"]);
+    }
+
+    /// <summary>A file renamed to a .prj is built as the sidecar of its drawing: the drawing is not queued again.</summary>
+    [Test]
+    public async Task Move_OfAFileThatBecomesAPrj_BuildsItsDrawingOnce()
+    {
+        var queued = SetupDrawings("site.txt", "site.prj", "site.dxf");
+        var drawing = TestBuilds.Build(DatasetFolder, "site.dxf", EntryType.Vector, "hash-of-site.dxf", BuildState.Complete);
+        _ddbMock.SetupBuilds(drawing,
+            new EntryBuildArtifacts { Path = "site.prj", Exists = true, Hash = "hh", Build = drawing.Build });
+
+        await MoveAsync("site.txt", "site.prj");
+
+        queued.Select(j => j.Path).ShouldBe(["site.prj"]);
+    }
+
+    [Test]
+    public async Task Delete_OfAPrj_RebuildsItsDrawing()
+    {
+        var queued = SetupDrawings("old/site.prj", "old/site.dxf", "site.dxf");
+        _ddbMock.Setup(x => x.EntryExists("old/site.prj")).Returns(true);
+
+        await CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["old/site.prj"]);
+
+        queued.Select(j => j.Path).ShouldBe(["old/site.dxf"]);
     }
 }
