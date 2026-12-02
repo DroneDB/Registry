@@ -246,6 +246,9 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   footprint (the ground the four corners of the image see) and orientation, and the extent of a dataset has the point
   of an entry that has no footprint; `Contract/README.md` has the 2.13.3, 2.13.4 and 2.14.0 entries (the 3D Tiles of
   models are built by Obj2Tiles v1.12.0). No vector changed.
+* 2026-12-02: DroneDB `55d8852cf0f15eac63b828d896e8cd7e255711ee` (the v2.15.1 release, libddb 2.15.1, ABI 2.15, the
+  pinned build): `Contract/README.md` has the 2.15.1 entry (Obj2Tiles' libktx is in the folder `obj2tiles-ktx` next
+  to Obj2Tiles, which libddb passes with `--ktx-path`). No fixture, schema or vector changed.
 * 2026-12-02: DroneDB `f165c1de73e4c7a79f224695c3937d494f6f9dfe` (the v2.15.0 release, libddb 2.15.0, ABI 2.15, the
   pinned build; it has the changes of 2.14.0): `capabilities` has `abi.minor` 15 with the same `symbols`;
   `Contract/README.md` has the 2.15.0 entry (a model build reports the phase `model` with a fraction that never goes
