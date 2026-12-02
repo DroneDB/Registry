@@ -24,7 +24,7 @@ public sealed class DatasetLocationProvider : IDatasetLocationProvider
 {
     private static readonly RecordCacheOptions CacheOptions = RecordCacheOptions.For(TimeSpan.FromDays(7));
 
-    // The entries that have a position: libddb's extent leaves out those with a position and no footprint
+    // The entries that have a position. libddb's extent has those without a footprint from 2.14, an earlier one leaves them out
     private static readonly EntryType[] PositionedTypes = [EntryType.GeoImage, EntryType.GeoPanorama, EntryType.Geovideo];
 
     private readonly IDdbManager _ddbManager;

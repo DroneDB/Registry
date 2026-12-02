@@ -959,3 +959,38 @@ Registry has to adopt first.
   not there, a number that is not finite) is refused before anything is written, with exit code 2 and one line that
   names the file and the line (in the build log). The entry gets the `3dtiles-not-generated` warning, as for any
   other failure of Obj2Tiles, and keeps its bm3d build. The tiles of triangle and quad models are unchanged.
+* 2.13.3 (ABI 2.13, a patch: no export is added or removed, `capabilities` is unchanged and no schema or fixture
+  changed): `sync.json` records the last sync for each dataset of each Registry, and a first pull takes what the
+  index and the Registry have in common as its baseline, so it deletes nothing. `DDBApplyDelta(Ex)`: a folder the
+  delta removes stays, in the index and on the disk, while the index has an entry in it that is not removed; an entry
+  the delta removes leaves the index also when the disk does not have it; a file the delta adds where a folder is on
+  the disk is a conflict, or an error with `KeepTheirs` (the file was copied into the folder). Files that are not in
+  the index are kept only by the pull, not by these exports. `DDBComputeDeltaLocals`: a file that is in the index and
+  not on the disk is not available (it was an error), so a push asks the client for it.
+* 2.13.4 (ABI 2.13, a patch: no export is added or removed, `capabilities` is unchanged and no schema or fixture
+  changed): a nested dataset (an entry of type `DroneDB`, a folder with a `.ddb` of its own) is a folder of the index:
+  `DDBList`, `DDBListEntries(Ex)`, `DDBRemove`, `DDBRescanEx2` and `DDBMoveEntry` act on the entries below it too, so
+  a host that removes the files of the entries it lists removes the files of a nested dataset. `DDBMoveEntry` also makes
+  the folder entries of a moved file, refuses an empty destination, one inside the source and one below a file
+  (`DDBERR_INVALIDARGS`), and re-reads the shapefile or CAD drawing that a moved `.prj` was next to and is next to,
+  whose vector layers have to be built again. `DDBApplyDelta(Ex)`: only the files the delta added get the modified time
+  of the index, and an entry whose file the disk does not have does not fail the call; an edited file is protected
+  only by the pull, not by these exports. A pull reads the optional `datasetId` of the stamp and of the answer of push
+  init, and `sync.json` records it. The metadata of a moved entry, whose id stays, survives a push (a second round
+  sends it) and a pull.
+* 2.14.0 (ABI 2.14: no export is added or removed, `capabilities` has `abi.minor` 14): a photo entry has the optional
+  properties `cameraRollAxis` (`"forward"` for a camera fixed to the airframe, whose roll turns it about the flight
+  axis; absent for a gimbal), `bandName` (the name of its one band, as the camera wrote it) and `centralWavelength`
+  (nanometres). `cameraPitch` is -90 at nadir for every make: the pitch of `Xmp.Camera.*` is reduced by 90 and its roll
+  has the opposite sign, unless the make is DJI or Hasselblad. `polygon_geom` is the ground that the four corners of
+  the image see, upper left, lower left, lower right, upper right (it was a rectangle, and a pitch above -30 was
+  nadir); it is empty when a corner looks less than 10 degrees below the horizon, or the height above the ground is not
+  positive, and then geoproject and the photo tiles say why they refuse the photo. `captureTime` reads more sources
+  (a compact GPS date, `UTCAtExposure`, the zone of `CreateDate`, UTC for MicaSense) and no date of 1970-01-01 or
+  before. The extent of a dataset has the point of an entry that has no polygon. Entries that are in the index keep
+  what they have until they are rescanned. The `entry` schema has the three properties; the drone image and STAC
+  fixtures changed.
+  The 3D Tiles of models are built by Obj2Tiles v1.12.0: the tile positions of a model with projected coordinates
+  (OBJ, and PLY with double positions) are relative to the `translation` of their glTF node, so they have no steps of
+  up to 0.5 m; the root transform, the bounding volumes and the tiles of models near the zero point are the same. A
+  model built before keeps its tiles until it is built again.

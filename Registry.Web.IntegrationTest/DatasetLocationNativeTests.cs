@@ -17,9 +17,8 @@ using Shouldly;
 namespace Registry.Web.Test;
 
 /// <summary>
-/// On the real libddb: where a dataset is. libddb's extent leaves out the entries that have a position and no footprint,
-/// so a dataset of such photos has an all-zero extent and its location comes from the positions; a raster has its
-/// extent.
+/// On the real libddb: where a dataset is. libddb's extent has the positions of the entries that have no footprint, so
+/// the location of a dataset of such photos is the box of their positions; a raster has its extent.
 /// Run: dotnet test Registry.Web.IntegrationTest --filter "FullyQualifiedName~DatasetLocationNativeTests"
 /// </summary>
 [TestFixture]
@@ -68,25 +67,26 @@ public class DatasetLocationNativeTests
     }
 
     [Test]
-    public async Task APointsOnlyDataset_HasNoExtent_AndItsLocationIsTheBoxOfItsPositions()
+    public async Task APointsOnlyDataset_HasTheBoxOfItsPositionsAsExtentAndLocation()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root, "points")).FullName;
         var index = Directory.CreateDirectory(Path.Combine(folder, ".ddb")).FullName;
         File.Copy(TestDownloadCache.GetOrDownload(PointsOnlyIndexUrl, _downloads), Path.Combine(index, "dbase.sqlite"));
         var (provider, ddb) = ProviderOver(folder);
 
-        // The premise: three geo-images with a position and no footprint, and an extent of zeros
+        // The premise: three geo-images with a position and no footprint
         var entries = ddb.Find(EntryQuery.OfTypes(null, EntryType.GeoImage));
         entries.Count.ShouldBe(3);
         entries.ShouldAllBe(e => e.PointGeometry != null && e.PolygonGeometry == null);
-        Registry.Web.Services.Stac.StacDocuments.SpatialBbox(ddb.GetStacData()).ShouldBe([0, 0, 0, 0]);
+        var extent = Registry.Web.Services.Stac.StacDocuments.SpatialBbox(ddb.GetStacData()).ShouldNotBeNull();
+        extent.Any(v => v != 0).ShouldBeTrue("the extent has the positions");
 
         var bbox = (await provider.GetAsync(Org, _ref)).ShouldNotBeNull().Bbox;
 
+        bbox.ShouldBe(extent);
         bbox.Length.ShouldBe(4);
         bbox[0].ShouldBeLessThanOrEqualTo(bbox[2]);
         bbox[1].ShouldBeLessThanOrEqualTo(bbox[3]);
-        bbox.Any(v => v != 0).ShouldBeTrue("not the all-zero extent");
         foreach (var point in entries.Select(e => GeoJsonBbox.Of(e.PointGeometry).ShouldNotBeNull()))
         {
             point[0].ShouldBeInRange(bbox[0], bbox[2]);

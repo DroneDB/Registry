@@ -239,6 +239,13 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   vector changed.
 * 2026-11-24: DroneDB `7b98c904670f93ede6b081b8b8f98575038d287b` (the v2.11.0 release, libddb 2.11.0, ABI 2.11, the
   pinned build): vendor/ddb-tilers at its release v0.14.0. No fixture, schema or vector changed.
+* 2026-12-02: DroneDB `dcc0b0aaa39debf8b2431d6ce78bab88ba88218b` (the v2.14.0 release, libddb 2.14.0, ABI 2.14, the
+  pinned build; it has the changes of 2.13.3 and 2.13.4, which the Registry did not pin): `capabilities` has
+  `abi.minor` 14 with the same `symbols`; `entry.schema.json` has the optional photo properties `cameraRollAxis`,
+  `bandName` and `centralWavelength`; `get-drone-image`, `info-drone-image` and the STAC fixtures have the new
+  footprint (the ground the four corners of the image see) and orientation, and the extent of a dataset has the point
+  of an entry that has no footprint; `Contract/README.md` has the 2.13.3, 2.13.4 and 2.14.0 entries (the 3D Tiles of
+  models are built by Obj2Tiles v1.12.0). No vector changed.
 * 2026-11-29: DroneDB `f725f51553a6875648d168b538daf8998ee9068c` (the v2.13.2 release, libddb 2.13.2, ABI 2.13, the
   pinned build): `Contract/README.md` has the 2.13.2 entry (a tag can be a Hub address, also of a folder; the 3D Tiles
   of models are built by Obj2Tiles v1.11.0). No fixture, schema or vector changed.
