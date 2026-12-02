@@ -246,6 +246,10 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   footprint (the ground the four corners of the image see) and orientation, and the extent of a dataset has the point
   of an entry that has no footprint; `Contract/README.md` has the 2.13.3, 2.13.4 and 2.14.0 entries (the 3D Tiles of
   models are built by Obj2Tiles v1.12.0). No vector changed.
+* 2026-12-02: DroneDB `f165c1de73e4c7a79f224695c3937d494f6f9dfe` (the v2.15.0 release, libddb 2.15.0, ABI 2.15, the
+  pinned build; it has the changes of 2.14.0): `capabilities` has `abi.minor` 15 with the same `symbols`;
+  `Contract/README.md` has the 2.15.0 entry (a model build reports the phase `model` with a fraction that never goes
+  down; the bm3d files are built by bm3d 1.4.0). No other fixture, schema or vector changed.
 * 2026-11-29: DroneDB `f725f51553a6875648d168b538daf8998ee9068c` (the v2.13.2 release, libddb 2.13.2, ABI 2.13, the
   pinned build): `Contract/README.md` has the 2.13.2 entry (a tag can be a Hub address, also of a folder; the 3D Tiles
   of models are built by Obj2Tiles v1.11.0). No fixture, schema or vector changed.
