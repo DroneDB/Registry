@@ -60,8 +60,14 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-02): the DroneDB v2.14.0 release (ABI 2.14; the handshake requires ABI 2.13:
-        DdbAbi.Minor 13, as 2.14 adds no export). 2.14.0 takes the footprint of a photo from the ground its four
+        Pinned now (2026-12-02): the DroneDB v2.15.0 release (ABI 2.15; the handshake requires ABI 2.13:
+        DdbAbi.Minor 13, as 2.14 and 2.15 add no export). 2.15.0 reports the progress of a model build through
+        DDBBuildEx2 with the phase model and a fraction that never goes down (0 to 0.3 the bm3d file, 0.3 to 1 the 3D
+        Tiles, then publishing), which the task progress of a model build shows; it builds the bm3d files of models
+        with bm3d 1.4.0 (models far from the zero point for their size, such as projected coordinates, and models whose
+        textures repeat; the texture of a node follows its node in the file) and its helpers gdal-util and
+        metadata-util are 2.15.0.
+        2.14.0 takes the footprint of a photo from the ground its four
         corners see, reads more capture times and the band of a single-band photo, and puts the photos without a
         footprint in the extent of a dataset; it builds the 3D Tiles of models with Obj2Tiles v1.12.0, whose tiles of
         models with projected coordinates have no steps. 2.13.4 lists, removes, rescans and moves the entries of a
@@ -108,9 +114,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.14.0</DdbVersion>
-        <DdbDebSha256>0e392df0e03a634ca1824d84e152570ec0e651db48c1e065614dc57239acb29f</DdbDebSha256>
-        <DdbWindowsZipSha256>94a5c943a387d8ed0e61aa85dddde555669d6e2ee1bcbaa1a6e68a96cc7a28c2</DdbWindowsZipSha256>
+        <DdbVersion>2.15.0</DdbVersion>
+        <DdbDebSha256>419bf29f172341caea5886d93018ebd55bc60fa132ccd61f1d2598f421d7c6b8</DdbDebSha256>
+        <DdbWindowsZipSha256>eb7490a458f62ed4e3a7321b7182bc9ca8d3c38b51fe7df67354c850a20ea337</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
