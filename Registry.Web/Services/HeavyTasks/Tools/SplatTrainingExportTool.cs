@@ -166,7 +166,6 @@ public sealed class SplatTrainingExportTool : HeavyToolBase<SplatTrainingExportT
     private static string FileName(HeavyToolRequest request, Parameters p)
     {
         var folder = IsRoot(request.Path) ? request.DsSlug : Path.GetFileName(request.Path!.TrimEnd('/'));
-        var name = ToolFileNames.Safe(p.FileName, $"{folder}-training-data.zip");
-        return name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? name : name + ".zip";
+        return ToolFileNames.Safe(p.FileName, $"{folder}-training-data.zip", ".zip");
     }
 }

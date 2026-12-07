@@ -171,24 +171,12 @@ public sealed class BulkDownloadTool : HeavyToolBase<BulkDownloadTool.Parameters
         return total;
     }
 
-    private static string ResolveArchiveName(HeavyToolRequest request, Parameters args)
-    {
-        var name = args.ArchiveName;
-        if (string.IsNullOrWhiteSpace(name))
-            return $"{request.DsSlug}.zip";
-
-        name = Path.GetFileName(name.Trim());
-        if (string.IsNullOrWhiteSpace(name))
-            return $"{request.DsSlug}.zip";
-
-        if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            name += ".zip";
-
-        return name;
-    }
-
-
-
+    /// <summary>
+    /// The file name of the archive: the one the request gives (a folder's name, a selection's), made a safe file name
+    /// ending in <c>.zip</c> (<see cref="ToolFileNames"/>); the dataset's slug when it gives none.
+    /// </summary>
+    private static string ResolveArchiveName(HeavyToolRequest request, Parameters args) =>
+        ToolFileNames.Safe(args.ArchiveName, $"{request.DsSlug}.zip", ".zip");
 
     /// <summary>
     /// Synchronous <see cref="IProgress{T}"/> that invokes the handler on the
