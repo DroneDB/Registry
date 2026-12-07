@@ -19,10 +19,10 @@ namespace Registry.Web.Services.Adapters;
 /// The cleanup of a deleted dataset, in a background job: it stops the dataset's queued and running jobs
 /// (<see cref="TaskCanceller"/>), removes their rows and deletes the dataset's folder.
 /// <para>
-/// The folder is deleted only when no worker of the dataset is still running: a task stopped while it runs (a native
-/// rescan cannot be interrupted, an import keeps copying until it sees the cancel) may still write there. A row that names
-/// a live job server (<see cref="TaskWorkerMarker"/>, <see cref="ILiveJobServers"/>) is kept with the folder, and that
-/// worker queues this cleanup again when it stops. A mark left by a server that crashed does not count: the job store drops
+/// The folder is deleted only when no worker of the dataset is still running: a task stopped while it runs (a native call
+/// stops at its next checkpoint, an import keeps copying until it sees the cancel) may still write there. A row that names
+/// a live job server (<see cref="TaskWorkerMarker.RunningWorkers"/>) is kept with the folder, and that worker queues
+/// this cleanup again when it stops. A mark left by a server that crashed does not count: the job store drops
 /// the server from the live list after its heartbeat timeout.
 /// </para>
 /// </summary>
@@ -103,9 +103,8 @@ public class DatasetCleanupService
 
         // 2. The rows whose worker is still running stay (the worker queues this cleanup again when it stops); the
         //    others are removed
-        var live = rows.Any(j => j.WorkerServerId != null) ? _servers.Ids() : null;
-        var running = rows.Where(j => j.WorkerServerId != null && live!.Contains(j.WorkerServerId))
-            .Select(j => j.JobId).ToArray();
+        var runs = TaskWorkerMarker.RunningWorkers(_servers, rows.Select(j => j.WorkerServerId));
+        var running = rows.Where(j => runs(j.WorkerServerId)).Select(j => j.JobId).ToArray();
         var removedCount = await _context.JobIndices
             .Where(j => j.OrgSlug == orgSlug && j.DsSlug == dsSlug && !running.Contains(j.JobId))
             .ExecuteDeleteAsync();

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -52,6 +54,22 @@ public sealed class TaskWorkerMarker
             _log.LogWarning(ex, "Cannot read the server that runs task {TaskId}", ctx.BackgroundJob.Id);
             return null;
         });
+
+    /// <summary>
+    /// The one rule of a worker that still runs, for the marks <paramref name="marks"/> of some task rows: a row whose mark
+    /// names a server that <paramref name="servers"/> lists as alive. A mark of a server that crashed does not count (the
+    /// job store drops it from the live list after its heartbeat timeout), so a mark never holds anything for ever. The
+    /// live servers are read once, and only when a mark is set. The cleanup of a deleted dataset keeps its folder, and a
+    /// dataset stays busy (<see cref="Datasets.IDatasetActivity"/>), while a worker of it runs by this rule.
+    /// </summary>
+    public static Func<string?, bool> RunningWorkers(ILiveJobServers servers, IEnumerable<string?> marks)
+    {
+        if (!marks.Any(m => m != null))
+            return _ => false;
+
+        var live = servers.Ids();
+        return mark => mark != null && live.Contains(mark);
+    }
 
     /// <summary>Marks task <paramref name="jobId"/> as run by a worker of server <paramref name="serverId"/>.</summary>
     public Task SetAsync(string jobId, string serverId, CancellationToken ct) =>

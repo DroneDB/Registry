@@ -25,7 +25,7 @@ public static class TestDatasets
             Removal(context, jobs, listings), NullLogger<DatasetCommands>.Instance);
         return new DatasetsManager(
             new DatasetQueries(access, authManager, context,
-                new DatasetListState(TestCaches.Summaries(ddbManager), new DatasetActivity(context)), ddbManager,
+                new DatasetListState(TestCaches.Summaries(ddbManager), Activity(context)), ddbManager,
                 ports.Urls, thumbnails),
             commands,
             new DatasetMover(context, ports.Datasets, commands, ddbManager, fileSystem, listings,
@@ -33,12 +33,19 @@ public static class TestDatasets
     }
 
     /// <summary>
+    /// Which datasets are busy (<see cref="DatasetActivity"/>) on the test's database; <paramref name="servers"/> are the live
+    /// job servers (none by default: a stopped task whose row names a worker holds nothing).
+    /// </summary>
+    public static DatasetActivity Activity(RegistryContext context, ILiveJobServers? servers = null) =>
+        new(context, servers ?? new FakeLiveJobServers());
+
+    /// <summary>
     /// The removal of a dataset (<see cref="DatasetRemoval"/>) on the test's database: <paramref name="jobs"/> gets the
     /// cleanup job and the cancels of the tasks that hold the dataset.
     /// </summary>
     public static DatasetRemoval Removal(RegistryContext context, IBackgroundJobsProcessor jobs,
         IDatasetListingInvalidator? listings = null) =>
-        new(context, listings ?? Mock.Of<IDatasetListingInvalidator>(), jobs, new DatasetActivity(context),
+        new(context, listings ?? Mock.Of<IDatasetListingInvalidator>(), jobs, Activity(context),
             TestJobs.Canceller(context, jobs), NullLogger<DatasetRemoval>.Instance);
 
     /// <summary>

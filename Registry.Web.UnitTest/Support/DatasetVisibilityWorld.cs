@@ -145,7 +145,7 @@ public sealed class DatasetVisibilityWorld : IDisposable
         var summaries = new Mock<IDatasetSummaryProvider>();
         summaries.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<Guid>())).Returns(new DatasetSummary(0, null, null));
         return new DatasetQueries(Access(auth), auth, Context,
-            new DatasetListState(summaries.Object, new Registry.Web.Services.Datasets.DatasetActivity(Context)),
+            new DatasetListState(summaries.Object, TestDatasets.Activity(Context)),
             DdbManager.Object, Mock.Of<IUrlBuilder>(), Microsoft.Extensions.Options.Options.Create(new ThumbnailOptions()));
     }
 
