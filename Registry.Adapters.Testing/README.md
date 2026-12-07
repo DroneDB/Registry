@@ -246,6 +246,11 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   footprint (the ground the four corners of the image see) and orientation, and the extent of a dataset has the point
   of an entry that has no footprint; `Contract/README.md` has the 2.13.3, 2.13.4 and 2.14.0 entries (the 3D Tiles of
   models are built by Obj2Tiles v1.12.0). No vector changed.
+* 2026-12-07: DroneDB `83623dc0da5a59f5ef84d98daded03c0529c5656` (the v2.16.0 release, libddb 2.16.0, ABI 2.16, the
+  pinned build): `capabilities` has `abi.minor` 16 and lists `DDBRescan`, `DDBRescanEx` and `DDBRescanEx2` as
+  cancellable, with the same `symbols`; `Contract/README.md` has the 2.16.0 entries (the statistics of a raster count
+  only the pixels it shows fully opaque, statistics files of an earlier version are counted again without a build, and
+  the rescans stop on a cancel). No schema or vector changed.
 * 2026-12-02: DroneDB `55d8852cf0f15eac63b828d896e8cd7e255711ee` (the v2.15.1 release, libddb 2.15.1, ABI 2.15, the
   pinned build): `Contract/README.md` has the 2.15.1 entry (Obj2Tiles' libktx is in the folder `obj2tiles-ktx` next
   to Obj2Tiles, which libddb passes with `--ktx-path`). No fixture, schema or vector changed.
