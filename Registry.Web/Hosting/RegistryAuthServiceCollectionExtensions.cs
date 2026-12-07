@@ -89,6 +89,7 @@ public static class RegistryAuthServiceCollectionExtensions
         services.AddTransient<UserEnrichmentMiddleware>();
         services.AddTransient<ITokenManager, TokenManager>();
         services.AddSingleton<SignInThrottle>();
+        services.AddSingleton<UnknownAccountLockout>();
         services.AddScoped<BasicAuthFilter>();
         services.AddScoped<SignInAttemptFilter>();
 

@@ -10,7 +10,9 @@ using Registry.Web.Identity.Models;
 using Registry.Web.Test.Support;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Registry.Web.Models.DTO;
@@ -121,7 +123,7 @@ public sealed class LoginAttemptsHttpTests
     {
         for (var i = 0; i < SignInThrottle.PermitsPerMinute; i++)
         {
-            using var attempt = await SignInAsync("nobody", "a-password");
+            using var attempt = await SignInAsync($"nobody{i}", "a-password");
             attempt.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         }
 
@@ -131,7 +133,8 @@ public sealed class LoginAttemptsHttpTests
         over.Headers.RetryAfter.ShouldNotBeNull().Delta.ShouldNotBeNull().ShouldBeGreaterThan(TimeSpan.Zero);
         using var body = JsonDocument.Parse(await over.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("status").GetInt32().ShouldBe(429);
-        body.RootElement.GetProperty("detail").GetString().ShouldNotBeNullOrWhiteSpace();
+        body.RootElement.GetProperty("detail").GetString().ShouldBe("Too many sign-in attempts, try again in 1 minute");
+        over.Headers.RetryAfter!.Delta.ShouldBe(TimeSpan.FromSeconds(60));
     }
 
     [Test]
@@ -141,9 +144,10 @@ public sealed class LoginAttemptsHttpTests
         using var factory = CountingFactory(logins);
         using var client = factory.CreateClient();
 
+        // Another name each time: five wrong passwords of one name would lock it before the address is spent
         for (var i = 0; i < SignInThrottle.PermitsPerMinute; i++)
         {
-            using var wrong = await client.SendAsync(WmsRequest("qgis", "not-the-password"));
+            using var wrong = await client.SendAsync(WmsRequest($"qgis{i}", "not-the-password"));
             wrong.StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
         }
         logins.Calls.ShouldBe(SignInThrottle.PermitsPerMinute);
@@ -179,6 +183,125 @@ public sealed class LoginAttemptsHttpTests
         // ... and they did not use up the attempts of wrong ones
         using var wrong = await client.SendAsync(WmsRequest("qgis", "not-the-password"));
         wrong.StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
+    }
+
+    /// <summary>
+    /// The answers to <see cref="LockoutAttempts"/> sign-ins of <paramref name="userName"/> in an application of their
+    /// own (a fresh window of attempts for the address): the first five with a wrong password, the last with
+    /// <see cref="Password"/>. With <paramref name="accountExists"/> the account is made first.
+    /// </summary>
+    private static async Task<List<Answer>> LockoutAnswersAsync(string userName, bool accountExists,
+        Func<HttpClient, string, string, Task<HttpResponseMessage>> send)
+    {
+        using var factory = new RegistryWebFactory();
+        if (accountExists)
+            await factory.CreateUserAsync(userName, password: Password);
+        using var client = factory.CreateClient();
+
+        var answers = new List<Answer>();
+        for (var i = 1; i <= LockoutAttempts; i++)
+        {
+            using var response = await send(client, userName, i < LockoutAttempts ? "not-the-password" : Password);
+            answers.Add(await Answer.OfAsync(response));
+        }
+        return answers;
+    }
+
+    /// <summary>Five wrong passwords and then the right one.</summary>
+    private const int LockoutAttempts = 6;
+
+    private static Task<HttpResponseMessage> SignInWith(HttpClient client, string userName, string password) =>
+        client.PostAsync("/users/authenticate", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["username"] = userName, ["password"] = password }));
+
+    private static Task<HttpResponseMessage> BasicWith(HttpClient client, string userName, string password) =>
+        client.SendAsync(WmsRequest(userName, password));
+
+    [Test]
+    public async Task ANameThatIsNoAccount_IsLockedOut_ExactlyAsAnAccountIs()
+    {
+        var account = await LockoutAnswersAsync("someone", accountExists: true, SignInWith);
+        var nobody = await LockoutAnswersAsync("someone", accountExists: false, SignInWith);
+
+        account.Select(a => a.Status).ShouldBe([
+            HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized,
+            HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests
+        ]);
+        // Status, Retry-After and body (but its trace id) are the same, attempt by attempt: the answer does not tell
+        // whether the account exists
+        nobody.ShouldBe(account);
+        account[4].RetryAfterSeconds.ShouldBe(300);
+        account[4].Detail.ShouldBe("Too many sign-in attempts, try again in 5 minutes");
+    }
+
+    [Test]
+    public async Task ANameThatIsNoAccount_IsLockedOut_ExactlyAsAnAccountIs_WithHttpBasic()
+    {
+        var account = await LockoutAnswersAsync("someone", accountExists: true, BasicWith);
+        var nobody = await LockoutAnswersAsync("someone", accountExists: false, BasicWith);
+
+        account.Take(4).ShouldAllBe(a => a.Status != HttpStatusCode.TooManyRequests);
+        account.Skip(4).ShouldAllBe(a => a.Status == HttpStatusCode.TooManyRequests);
+        nobody.ShouldBe(account);
+        account[5].Detail.ShouldBe("Too many sign-in attempts, try again in 5 minutes");
+    }
+
+    [Test]
+    public async Task ANameThatIsNoAccount_IsOneName_WhateverItsCase_AsAnAccountIs()
+    {
+        for (var i = 1; i < 5; i++)
+        {
+            using var wrong = await SignInAsync(i % 2 == 0 ? "Ghost" : "GHOST", "a-password");
+            wrong.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        }
+
+        using var fifth = await SignInAsync("ghost", "a-password");
+        fifth.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+    }
+
+    [Test]
+    public async Task TheLockoutAndTheLimitOfTheAddress_SayTheSame_ButForTheWait()
+    {
+        var lockout = (await LockoutAnswersAsync("someone", accountExists: true, SignInWith))[4];
+
+        for (var i = 0; i < SignInThrottle.PermitsPerMinute; i++)
+        {
+            using var attempt = await SignInAsync($"nobody{i}", "a-password");
+            attempt.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        }
+        using var over = await SignInAsync("nobody-else", "a-password");
+        var limit = await Answer.OfAsync(over);
+
+        lockout.Status.ShouldBe(HttpStatusCode.TooManyRequests);
+        lockout.RetryAfterSeconds.ShouldBe(300);
+        lockout.Detail.ShouldBe("Too many sign-in attempts, try again in 5 minutes");
+        limit.Status.ShouldBe(HttpStatusCode.TooManyRequests);
+        limit.RetryAfterSeconds.ShouldBe(60);
+        limit.Detail.ShouldBe("Too many sign-in attempts, try again in 1 minute");
+    }
+
+    /// <summary>
+    /// What a client can tell of an answer: status, Retry-After, the message and the rest of the ProblemDetails body
+    /// (without its trace id, which is another for every request).
+    /// </summary>
+    private sealed record Answer(HttpStatusCode Status, int? RetryAfterSeconds, string? Detail, string Body)
+    {
+        public static async Task<Answer> OfAsync(HttpResponseMessage response)
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            string? detail = null;
+            var body = text;
+            if (response.Content.Headers.ContentType?.MediaType == "application/problem+json")
+            {
+                var json = JsonNode.Parse(text)!.AsObject();
+                json.Remove("traceId");
+                detail = json["detail"]?.GetValue<string>();
+                json.Remove("detail");
+                body = json.ToJsonString();
+            }
+            var retryAfter = response.Headers.RetryAfter?.Delta is { } delta ? (int)delta.TotalSeconds : (int?)null;
+            return new Answer(response.StatusCode, retryAfter, detail, body);
+        }
     }
 
     private static RegistryWebFactory CountingFactory(CountingLoginManager logins) =>

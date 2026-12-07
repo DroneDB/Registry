@@ -12,13 +12,12 @@ namespace Registry.Web.Services.Users;
 /// of each account counts its own). Every way of presenting a password goes through it, so none is a way around it:
 /// <c>POST /users/authenticate</c> counts every attempt (<see cref="CountAttempt"/>); HTTP Basic, which OGC clients send
 /// with every request, asks first (<see cref="EnsureAllowed"/>) and counts only the credentials that fail, so a client
-/// with the right password is never limited.
+/// with the right password is never limited. Its refusal reads as the lockout of a user name does
+/// (<see cref="TooManyRequestsException.SignInAttempts"/>): one message, with the wait.
 /// </summary>
 public sealed class SignInThrottle : IDisposable
 {
     public const int PermitsPerMinute = 10;
-
-    private const string TooManyAttemptsMessage = "Too many sign-in attempts, try again later";
 
     private readonly ClientIpResolver _clientIps;
     private readonly PartitionedRateLimiter<string> _limiter;
@@ -52,7 +51,7 @@ public sealed class SignInThrottle : IDisposable
         var retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait)
             ? Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))
             : 60;
-        throw new TooManyRequestsException(TooManyAttemptsMessage, retryAfter);
+        throw TooManyRequestsException.SignInAttempts(retryAfter);
     }
 
     public void Dispose() => _limiter.Dispose();

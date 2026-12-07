@@ -200,14 +200,14 @@ public sealed class UserPasswords
     private async Task<IdentityResult> ChangeOwnPasswordAsync(User user, string currentPassword, string newPassword)
     {
         if (await _userManager.IsLockedOutAsync(user))
-            throw TooManyRequestsException.AccountLockedOut(await _userManager.GetLockoutEndDateAsync(user));
+            throw TooManyRequestsException.WrongPasswordsUntil(await _userManager.GetLockoutEndDateAsync(user));
 
         var res = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
         if (res.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.PasswordMismatch)))
         {
             await _userManager.AccessFailedAsync(user);
             if (await _userManager.IsLockedOutAsync(user))
-                throw TooManyRequestsException.AccountLockedOut(await _userManager.GetLockoutEndDateAsync(user));
+                throw TooManyRequestsException.WrongPasswordsUntil(await _userManager.GetLockoutEndDateAsync(user));
         }
         else if (await _userManager.GetAccessFailedCountAsync(user) > 0)
             await _userManager.ResetAccessFailedCountAsync(user);
