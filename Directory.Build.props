@@ -60,8 +60,12 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-02): the DroneDB v2.15.1 release (ABI 2.15; the handshake requires ABI 2.13:
-        DdbAbi.Minor 13, as 2.14 and 2.15 add no export). 2.15.1 puts the libktx of Obj2Tiles in the folder
+        Pinned now (2026-12-07): the DroneDB v2.16.0 release (ABI 2.16; the handshake requires ABI 2.13:
+        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.0 counts the statistics of a raster (band, area,
+        value info, formulas) only on the pixels it shows fully opaque, with an alpha band of any type, and masks the
+        overviews of a COG with any alpha band (ddb-tilers 0.16.0); statistics files of an earlier version are counted
+        again by the completeness sweep, without building the COG again. Its rescans stop when their task is canceled
+        or their dataset deleted (capabilities lists them as cancellable). 2.15.1 puts the libktx of Obj2Tiles in the folder
         obj2tiles-ktx next to Obj2Tiles and passes that folder to Obj2Tiles: on Windows the ktx.dll of Obj2Tiles and the one
         libddb links had the same name in one folder, so one of the two ran with the other's library.
         2.15.0 reports the progress of a model build through
@@ -117,9 +121,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.15.1</DdbVersion>
-        <DdbDebSha256>7deda6ceab4891ca2599a8273fc027ede7c416e861c1cb4bb8c1d00a0aeddd49</DdbDebSha256>
-        <DdbWindowsZipSha256>f417f97284d343b94ca2361d2b088e994510c3b68e0968f2cd3fd4853ac50e02</DdbWindowsZipSha256>
+        <DdbVersion>2.16.0</DdbVersion>
+        <DdbDebSha256>9147ac51157420cf0eb619a69e91a9172b2e9b36da2267ccd73f7ba250c458cb</DdbDebSha256>
+        <DdbWindowsZipSha256>09f76959de0978ef03c16aba737588e2db4f445c49760b55ab7374034d7c7115</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
