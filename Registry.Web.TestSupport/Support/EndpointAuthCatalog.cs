@@ -225,7 +225,9 @@ public static class EndpointAuthCatalog
             endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
             endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>());
 
-        if (policy == null)
+        // The fallback policy of an endpoint that declares none only refuses a token the client sends and the
+        // authentication refused: the gate stays open to every caller, the manager decides
+        if (policy == null || ReferenceEquals(policy, await policyProvider.GetFallbackPolicyAsync()))
             return EndpointGate.Open;
 
         // The middleware passes the HttpContext as resource (RequireAdminOrMonitorToken reads it)

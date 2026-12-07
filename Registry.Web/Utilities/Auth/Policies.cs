@@ -40,12 +40,18 @@ public static class Policies
         user.Claims.Any(c => string.Equals(c.Type, AdminClaimType, StringComparison.OrdinalIgnoreCase) &&
                              string.Equals(c.Value, bool.TrueString, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Registers the Registry authorization policies.</summary>
+    /// <summary>
+    /// Registers the Registry authorization policies, and the fallback policy of the endpoints that declare none: the
+    /// token the client sends there must be one the authentication accepts (<see cref="PresentedTokenRequirement"/>).
+    /// </summary>
     public static AuthorizationOptions AddRegistryPolicies(this AuthorizationOptions options)
     {
         options.AddPolicy(Admin, policy => policy
             .RequireAuthenticatedUser()
             .AddRequirements(new AdminRequirement()));
+        options.FallbackPolicy = new AuthorizationPolicyBuilder()
+            .AddRequirements(new PresentedTokenRequirement())
+            .Build();
         return options;
     }
 }

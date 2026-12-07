@@ -81,6 +81,7 @@ public static class RegistryAuthServiceCollectionExtensions
         services.AddAuthorization(options => options.AddRegistryPolicies());
         services.AddScoped<SecurityStampJwtEvents>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationHandler, PresentedTokenAuthorizationHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, RegistryAuthorizationResultHandler>();
 
         services.AddTransient<TokenManagerMiddleware>();
