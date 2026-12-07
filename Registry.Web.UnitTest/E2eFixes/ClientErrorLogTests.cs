@@ -119,6 +119,29 @@ public sealed class ClientErrorLogTests
     }
 
     [Test]
+    public void ApiErrorResponder_UploadDroppedMidRequest_IsOneInformationLine_No500_NoBody()
+    {
+        var log = new CapturingLogger<ApiErrorResponder>();
+        var http = Request();
+        http.Request.Method = "POST";
+        http.Request.Path = "/orgs/org/ds/private/obj";
+        // Kestrel aborts the request when it finds the body cut short, before it throws
+        var aborted = new System.Threading.CancellationTokenSource();
+        aborted.Cancel();
+        http.RequestAborted = aborted.Token;
+
+        var (descriptor, problem) = new ApiErrorResponder(Problems(), log).Describe(http,
+            new BadHttpRequestException("Unexpected end of request content.", StatusCodes.Status400BadRequest));
+
+        descriptor.StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest, "the client is gone: not a server error");
+        problem.ShouldBeNull("nobody reads a body");
+        var record = log.Records.ShouldHaveSingleItem();
+        record.Level.ShouldBe(LogLevel.Information);
+        record.Exception.ShouldBeNull("a client that goes away is normal: no stack");
+        record.Message.ShouldContain("/orgs/org/ds/private/obj");
+    }
+
+    [Test]
     public void OgcFilter_ClientError_IsOneLineWithoutAStack_AndServerFaultKeepsIt()
     {
         var log = new CapturingLogger<OgcExceptionFilter>();

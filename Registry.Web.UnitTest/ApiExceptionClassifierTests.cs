@@ -106,6 +106,43 @@ public class ApiExceptionClassifierTests
         ApiExceptionClassifier.IsClientGone(d).ShouldBeFalse();
     }
 
+    // Kestrel's error when the client closes the connection before the whole body is sent (an upload dropped
+    // mid-request), and the reset of a connection under a read
+    private static Exception[] CutBodies() =>
+    [
+        new BadHttpRequestException("Unexpected end of request content.", StatusCodes.Status400BadRequest),
+        new System.IO.IOException("Connection reset by peer")
+    ];
+
+    [TestCaseSource(nameof(CutBodies))]
+    public void ABodyCutShort_ClientGone_Is499Information_WithoutMessage(Exception cut)
+    {
+        var d = ApiExceptionClassifier.Classify(cut, authenticated: true, clientGone: true);
+
+        d.StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        d.Message.ShouldBeEmpty();
+        d.Level.ShouldBe(LogLevel.Information);
+        ApiExceptionClassifier.IsClientGone(d).ShouldBeTrue();
+        ApiExceptionClassifier.IsClientAbort(cut).ShouldBeTrue();
+    }
+
+    [Test]
+    public void AnIOException_ClientStillThere_StaysAServerFault()
+    {
+        // A disk that fails while the client waits is the server's
+        ApiExceptionClassifier.Classify(new System.IO.IOException("No space left on device"), authenticated: true)
+            .StatusCode.ShouldBe(StatusCodes.Status500InternalServerError);
+    }
+
+    [Test]
+    public void AServerFault_ClientGone_StaysAServerFault()
+    {
+        // The client went away, but what broke is a bug
+        ApiExceptionClassifier.Classify(new InvalidOperationException("boom"), authenticated: true, clientGone: true)
+            .StatusCode.ShouldBe(StatusCodes.Status500InternalServerError);
+        ApiExceptionClassifier.IsClientAbort(new InvalidOperationException("boom")).ShouldBeFalse();
+    }
+
     [Test]
     public void FromTheRequest_ReadsWhetherTheClientIsGone()
     {

@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Registry.Common;
 using Registry.Web.Exceptions;
@@ -76,7 +74,7 @@ public sealed class UploadReceiptTracker
         await BestEffort.RunAsync(async () =>
         {
             // A client that went away sends the file again: forget the attempt
-            if (cause is OperationCanceledException or IOException or BadHttpRequestException)
+            if (ApiExceptionClassifier.IsClientAbort(cause))
             {
                 await receipts.RemoveAsync(ctx.OrgSlug, ctx.DsSlug, uploadId);
                 return;
