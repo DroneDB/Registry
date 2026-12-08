@@ -39,22 +39,27 @@ internal static class TileRenders
         {
             return render();
         }
-        catch (Exception ex) when (NativeMessage(ex)?.Contains(OutOfBounds, StringComparison.OrdinalIgnoreCase) == true)
+        // libddb's generic failure, which the index adapter wraps with the context of the call
+        catch (InvalidOperationException ex) when (ex.InnerException is DdbException native &&
+                                                   Answer(native, ex) is { } answer)
         {
-            throw new TileOutsideDataException(ex);
+            throw answer;
         }
-        catch (Exception ex) when (NativeMessage(ex)?.StartsWith(NoCoordinateSystem, StringComparison.Ordinal) == true)
+        // A typed failure, which the index adapter passes through
+        catch (DdbException ex) when (Answer(ex, ex) is { } answer)
         {
-            throw new NotFoundException(NoCoordinateSystemMessage, ex) { NoRetry = true };
+            throw answer;
         }
     }
 
-    // The message libddb set: of its generic failure, which the index adapter wraps with the context of the call, or of
-    // a typed one, which it passes through
-    private static string? NativeMessage(Exception ex) => ex switch
+    // The answer to the request that `native`, the message libddb set, is (`failure` is what the render threw), or null
+    // when it is a failure of the render
+    private static NotFoundException? Answer(DdbException native, Exception failure)
     {
-        InvalidOperationException { InnerException: DdbException inner } => inner.Message,
-        DdbException ddb => ddb.Message,
-        _ => null
-    };
+        if (native.Message.Contains(OutOfBounds, StringComparison.OrdinalIgnoreCase))
+            return new TileOutsideDataException(failure);
+        if (native.Message.StartsWith(NoCoordinateSystem, StringComparison.Ordinal))
+            return new NotFoundException(NoCoordinateSystemMessage, failure) { NoRetry = true };
+        return null;
+    }
 }

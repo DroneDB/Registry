@@ -113,7 +113,8 @@ public sealed class TileRefusalHttpTests : IDisposable
         return (response.StatusCode, JsonNode.Parse(text)!.AsObject());
     }
 
-    // What was logged at Information or above about the refusal: a line that names it, or one with its exception
+    // What was logged at Information or above about the refusal: a line that names it, or one with its exception (the
+    // host logs its startup work meanwhile, which is not the request's)
     private IReadOnlyList<LogRecord> LoggedAbout(string what) =>
         [.. _logs.AtLeast(LogLevel.Information).Where(r =>
             r.Message.Contains(what, StringComparison.OrdinalIgnoreCase) ||
@@ -129,7 +130,6 @@ public sealed class TileRefusalHttpTests : IDisposable
         status.ShouldBe(HttpStatusCode.NotFound);
         body["detail"]!.GetValue<string>().ShouldBe("Tile out of bounds");
         LoggedAbout("out of bounds").ShouldBeEmpty();
-        _logs.AtLeast(LogLevel.Error).ShouldBeEmpty();
     }
 
     [Test]
@@ -142,7 +142,6 @@ public sealed class TileRefusalHttpTests : IDisposable
         status.ShouldBe(HttpStatusCode.NotFound);
         body["detail"]!.GetValue<string>().ShouldBe("Tile out of bounds");
         LoggedAbout("out of bounds").ShouldBeEmpty();
-        _logs.AtLeast(LogLevel.Error).ShouldBeEmpty();
     }
 
     // A point cloud tile beyond its footprint says so with the range of the tiles it has
@@ -170,7 +169,11 @@ public sealed class TileRefusalHttpTests : IDisposable
         body["detail"]!.GetValue<string>()
             .ShouldBe("The point cloud has no coordinate system, so it cannot be placed on the map");
         body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
-        _logs.AtLeast(LogLevel.Warning).ShouldBeEmpty();
+        LoggedAbout("WKT SRS").ShouldBeEmpty();
+        // One line of the API, without a stack
+        _logs.AtLeast(LogLevel.Information).ShouldContain(r => r.Level == LogLevel.Information &&
+            r.Exception == null &&
+            r.Message.Contains("The point cloud has no coordinate system", StringComparison.Ordinal));
         _factory.DdbWrapper.Verify(d => d.GenerateMemoryTile(
             It.Is<string>(p => p.EndsWith("cloud.copc.laz", StringComparison.Ordinal)), It.IsAny<int>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(),
@@ -190,7 +193,11 @@ public sealed class TileRefusalHttpTests : IDisposable
         body["detail"]!.GetValue<string>()
             .ShouldBe("The point cloud has no coordinate system, so it cannot be placed on the map");
         body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
-        _logs.AtLeast(LogLevel.Warning).ShouldBeEmpty();
+        LoggedAbout("WKT SRS").ShouldBeEmpty();
+        // One line of the API, without a stack
+        _logs.AtLeast(LogLevel.Information).ShouldContain(r => r.Level == LogLevel.Information &&
+            r.Exception == null &&
+            r.Message.Contains("The point cloud has no coordinate system", StringComparison.Ordinal));
     }
 
     // Any other refusal of a point cloud tile keeps its answer: a footprint the tiler cannot compute is an invalid
