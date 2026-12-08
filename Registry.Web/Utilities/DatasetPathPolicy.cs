@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
@@ -67,6 +68,19 @@ public sealed class DatasetPathPolicy
     /// itself (a walk of the dataset folder); a received path goes through <see cref="Normalize"/>.
     /// </summary>
     public bool IsReserved(string path) => Check(path).Rejected == EntryPathRejection.Reserved;
+
+    /// <summary>
+    /// Whether a normalized <paramref name="path"/> has a segment that names a folder the Registry or libddb owns in any
+    /// letter case: ".ddb" at any depth, or a name of <see cref="RootReservedNames"/> as the first segment. For a path
+    /// found on the disk for a request in another spelling: the path rule checked the request, not what it found (a
+    /// request for ".Uploads" finds the uploads folder ".uploads").
+    /// </summary>
+    public static bool HasReservedSegmentInAnyCase(string path)
+    {
+        var segments = path.Split('/');
+        return segments.Any(s => string.Equals(s, IDDB.DatabaseFolderName, StringComparison.OrdinalIgnoreCase)) ||
+               RootReservedNames.Contains(segments[0], StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Whether <paramref name="name"/> is the name of one entry in the normalized folder <paramref name="folder"/>

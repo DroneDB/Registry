@@ -17,13 +17,20 @@ public sealed record ExistingEntry(string Path, bool IsFolder);
 /// <param name="Existing">The entry that already holds the name, or null when it is free.</param>
 public sealed record EntryLocation(string Path, ExistingEntry? Existing);
 
+/// <summary>Where a new folder goes (<see cref="DatasetEntryLookup.LocateNewFolder"/>).</summary>
+/// <param name="Path">The dataset path of the folder.</param>
+/// <param name="AdoptsFolderOnDisk">True when an empty directory that the index does not list is at that path: it
+/// becomes the folder as it is, so the caller indexes it and deletes or moves nothing of it.</param>
+public sealed record NewFolderLocation(string Path, bool AdoptsFolderOnDisk);
+
 /// <summary>
 /// The one lookup of "does this name already exist" for what the Registry writes into a dataset (D-040,
 /// <see cref="InputRules.NamesClashIgnoringCase"/>): names in a folder clash without regard to letter case, so
 /// <c>Images/A.tif</c> finds <c>images/a.tif</c>. Each folder level is one index query for that name (libddb's
 /// name pattern ignores the case of ASCII letters), then the disk for a file the index does not list: never a listing
 /// of the folder. A tool output, an import, an extraction and a rename ask it,
-/// and refuse a clash with <see cref="NameClashException"/> (409 with <c>conflictPath</c>).
+/// and refuse a clash with <see cref="NameClashException"/> (409 with <c>conflictPath</c>). It reads the index and the
+/// disk and never changes either.
 /// </summary>
 public static class DatasetEntryLookup
 {
@@ -37,13 +44,66 @@ public static class DatasetEntryLookup
     public static ExistingEntry? FindExisting(IDDB ddb, string path) => Locate(ddb, path).Existing;
 
     /// <summary>
-    /// Refuses <paramref name="path"/> when a folder it is in is a file: the placement rule of <see cref="Locate"/> for a
-    /// writer that decides on the existing entry itself (a copy, a transfer).
+    /// Refuses <paramref name="path"/> when a folder it is in is a file, or when a file or folder on the disk that the
+    /// index does not list holds the name: the placement rule of <see cref="Locate"/> for a writer that decides on the
+    /// indexed entry itself (a copy, a transfer). Such a writer places its copy beside the name and renames it there,
+    /// which cannot go over what the disk has, so the name is refused before anything is written.
     /// </summary>
     /// <param name="ddb">The dataset.</param>
     /// <param name="path">A normalized dataset path.</param>
     /// <exception cref="ConflictException">A folder the path is in is a file (409, noRetry).</exception>
-    public static void RequirePlaceable(IDDB ddb, string path) => _ = Locate(ddb, path);
+    /// <exception cref="NameClashException">An entry that only the disk has holds the name (409).</exception>
+    public static void RequirePlaceable(IDDB ddb, string path)
+    {
+        if (Locate(ddb, path).Existing is { } existing && !ddb.EntryExists(existing.Path))
+            throw new NameClashException(existing.Path);
+    }
+
+    /// <summary>
+    /// Where a new folder named <paramref name="path"/> is created: the path of <see cref="Locate"/> when the name is
+    /// free, or the path of the directory that holds it when that is an empty directory left on the disk (one that the
+    /// index does not list and whose tree holds no file and no link, as a delete of an earlier build left them). That
+    /// directory becomes the new folder as it is, in its own letter case. Only a writer that creates a folder takes such
+    /// a name: a file, or a move, a copy or a transfer of an entry, at that name would need the directory removed first,
+    /// and that is not safe while another request may be writing into it (the requests that write into a dataset are not
+    /// run one at a time), so they get the 409 of any name that is held.
+    /// </summary>
+    /// <param name="ddb">The dataset.</param>
+    /// <param name="path">A normalized dataset path.</param>
+    /// <returns>The path of the folder, and whether the directory that is there becomes it.</returns>
+    /// <exception cref="ConflictException">A folder the path is in is a file (409, noRetry).</exception>
+    /// <exception cref="NameClashException">Any other entry holds the name (409).</exception>
+    public static NewFolderLocation LocateNewFolder(IDDB ddb, string path)
+    {
+        var location = Locate(ddb, path);
+        if (location.Existing is not { } existing)
+            return new NewFolderLocation(location.Path, AdoptsFolderOnDisk: false);
+
+        return IsEmptyFolderLeftOnDisk(ddb, existing)
+            ? new NewFolderLocation(existing.Path, AdoptsFolderOnDisk: true)
+            : throw new NameClashException(existing.Path);
+    }
+
+    // Whether the entry that holds a name is an empty directory left on the disk: a folder that the index does not list
+    // at its own spelling (the index and the disk may not fold letter case by one rule, so an indexed folder can be found
+    // on the disk only, as an indexed "été" is for "Été" by an index that folds ASCII letters only, and must not be
+    // taken for an unlisted one), not a name that the Registry or libddb reserves in any letter case, with no link from
+    // the dataset folder down to it, and whose tree holds no file and no link. Reads only
+    private static bool IsEmptyFolderLeftOnDisk(IDDB ddb, ExistingEntry existing) =>
+        existing.IsFolder &&
+        !ddb.EntryExists(existing.Path) &&
+        !DatasetPathPolicy.HasReservedSegmentInAnyCase(existing.Path) &&
+        !HasLinkAbove(ddb, existing.Path) &&
+        EmptyFolderTree.HoldsNothing(ddb.GetLocalPath(existing.Path));
+
+    // Whether a folder above `path` (below the dataset folder) is a link on the disk
+    private static bool HasLinkAbove(IDDB ddb, string path)
+    {
+        for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
+            if (EmptyFolderTree.IsLink(ddb.GetLocalPath(path[..slash])))
+                return true;
+        return false;
+    }
 
     /// <summary>The indexed entry at <paramref name="path"/>: the one "the entry must exist" check of the requests that act on an entry.</summary>
     /// <param name="ddb">The dataset.</param>

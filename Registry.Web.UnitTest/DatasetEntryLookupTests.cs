@@ -155,6 +155,203 @@ public class DatasetEntryLookupTests
         Directory.CreateDirectory(Path.Combine(_folder, "Loose"));
 
         DatasetEntryLookup.FindExisting(Dataset().Object, "loose").ShouldBe(new ExistingEntry("Loose", true));
+        Directory.Exists(Path.Combine(_folder, "Loose")).ShouldBeTrue();
+    }
+
+    // What a delete of an earlier build left: the entries of a folder were removed, the directory stayed on the disk
+    private string LeftOnTheDisk(params string[] folders)
+    {
+        foreach (var folder in folders)
+            Directory.CreateDirectory(Local(folder));
+        return Local(folders[0].Split('/')[0]);
+    }
+
+    private string Local(string path) => Path.Combine(_folder, path.Replace('/', Path.DirectorySeparatorChar));
+
+    // Every lookup that is not the creation of a folder, as its callers ask it: the name is held, by a folder
+    private static IEnumerable<TestCaseData> LookupsThatDoNotCreateAFolder() =>
+    [
+        new TestCaseData((Action<IDDB>)(ddb => DatasetEntryLookup.FindExisting(ddb, "left")
+            .ShouldBe(new ExistingEntry("Left", true)))).SetArgDisplayNames("find"),
+        new TestCaseData((Action<IDDB>)(ddb => DatasetEntryLookup.Locate(ddb, "left")
+            .ShouldBe(new EntryLocation("Left", new ExistingEntry("Left", true))))).SetArgDisplayNames("locate"),
+        new TestCaseData((Action<IDDB>)(ddb => Should.Throw<NameClashException>(() =>
+            DatasetEntryLookup.ResolveOutput(ddb, "left", overwrite: true)).ConflictPath.ShouldBe("Left")))
+            .SetArgDisplayNames("output of a tool, an upload"),
+        new TestCaseData((Action<IDDB>)(ddb => Should.Throw<NameClashException>(() =>
+            DatasetEntryLookup.RequirePlaceable(ddb, "left")).ConflictPath.ShouldBe("Left")))
+            .SetArgDisplayNames("copy, transfer"),
+        new TestCaseData((Action<IDDB>)(ddb => new DatasetEntryLookup.Resolver(ddb).Locate("left").Existing
+            .ShouldBe(new ExistingEntry("Left", true)))).SetArgDisplayNames("extraction and its estimate")
+    ];
+
+    [TestCaseSource(nameof(LookupsThatDoNotCreateAFolder))]
+    public void AnEmptyFolderLeftOnTheDisk_HoldsTheName_ForAnythingButANewFolder_AndStaysOnTheDisk(Action<IDDB> lookup)
+    {
+        LeftOnTheDisk("Left/a/b", "Left/c");
+
+        lookup(Dataset().Object);
+
+        Directory.Exists(Local("Left/a/b")).ShouldBeTrue();
+        Directory.Exists(Local("Left/c")).ShouldBeTrue();
+    }
+
+    [TestCase("Left")]
+    [TestCase("Left", "Left/a/b", "Left/c", "Left/.hidden")]
+    public void ANewFolder_TakesAnEmptyFolderLeftOnTheDisk_InItsLetterCase_AndChangesNothing(params string[] left)
+    {
+        LeftOnTheDisk(left);
+
+        DatasetEntryLookup.LocateNewFolder(Dataset().Object, "left")
+            .ShouldBe(new NewFolderLocation("Left", AdoptsFolderOnDisk: true));
+
+        foreach (var folder in left)
+            Directory.Exists(Local(folder)).ShouldBeTrue();
+    }
+
+    [Test]
+    public void ANewFolder_AtAFreeName_IsCreatedThere()
+    {
+        DatasetEntryLookup.LocateNewFolder(Dataset("Out/").Object, "OUT/new")
+            .ShouldBe(new NewFolderLocation("Out/new", AdoptsFolderOnDisk: false));
+    }
+
+    [Test]
+    public void ANewFolder_BelowAnEmptyFolderLeftOnTheDisk_IsCreatedInIt()
+    {
+        LeftOnTheDisk("Left");
+
+        DatasetEntryLookup.LocateNewFolder(Dataset().Object, "left/new")
+            .ShouldBe(new NewFolderLocation("Left/new", AdoptsFolderOnDisk: false));
+        Directory.Exists(Local("Left")).ShouldBeTrue();
+    }
+
+    private void RefusedForANewFolder(string name, string held)
+    {
+        Should.Throw<NameClashException>(() => DatasetEntryLookup.LocateNewFolder(Dataset().Object, name))
+            .ConflictPath.ShouldBe(held);
+    }
+
+    [TestCase("left/a/b/kept.txt")]
+    [TestCase("left/.kept")]
+    public void AFolderLeftOnTheDiskWithAFileAnywhereInIt_HoldsTheName_AndNothingOfItChanges(string file)
+    {
+        LeftOnTheDisk("left/a/b", "left/empty");
+        File.WriteAllText(Local(file), "kept");
+
+        RefusedForANewFolder("left", "left");
+
+        File.ReadAllText(Local(file)).ShouldBe("kept");
+        Directory.Exists(Local("left/empty")).ShouldBeTrue();
+    }
+
+    // A folder of its own index is a dataset, not an empty folder
+    [Test]
+    public void AFolderLeftOnTheDiskWithAnIndexFolderInIt_HoldsTheName()
+    {
+        LeftOnTheDisk("left/.DDB");
+
+        RefusedForANewFolder("left", "left");
+
+        Directory.Exists(Local("left/.DDB")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void AnIndexedEmptyFolder_StillHoldsTheName()
+    {
+        var ddb = Dataset("out/").Object;
+
+        Should.Throw<NameClashException>(() => DatasetEntryLookup.ResolveOutput(ddb, "out", overwrite: false))
+            .ConflictPath.ShouldBe("out");
+        Should.Throw<NameClashException>(() => DatasetEntryLookup.LocateNewFolder(ddb, "OUT"))
+            .ConflictPath.ShouldBe("out");
+        Directory.Exists(Local("out")).ShouldBeTrue();
+    }
+
+    // An index whose name query folds ASCII letters only (libddb 1.12 and earlier) does not find the indexed "été" for
+    // "Été"; the disk does. The folder is indexed at the spelling the disk has, so it is not one left on the disk
+    [Test]
+    public void AnIndexedEmptyFolderThatOnlyTheDiskFindsInAnotherLetterCase_StillHoldsTheName()
+    {
+        var ddb = Dataset("été/");
+        ddb.Setup(d => d.FindSummaries(It.IsAny<EntryQuery>())).Returns<EntryQuery>(q =>
+            q.NamePattern is { } name && string.Equals(name, "été", StringComparison.Ordinal)
+                ? [new EntrySummary { Path = name, Type = EntryType.Directory }]
+                : []);
+
+        Should.Throw<NameClashException>(() => DatasetEntryLookup.LocateNewFolder(ddb.Object, "Été"))
+            .ConflictPath.ShouldBe("été");
+        DatasetEntryLookup.Locate(ddb.Object, "Été").Existing
+            .ShouldBe(new ExistingEntry("été", true));
+        Directory.Exists(Local("été")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void AFileThatTheIndexDoesNotList_StillHoldsTheName()
+    {
+        File.WriteAllText(Local("loose"), "x");
+
+        Should.Throw<NameClashException>(() =>
+            DatasetEntryLookup.ResolveOutput(Dataset().Object, "loose", overwrite: false)).ConflictPath.ShouldBe("loose");
+        RefusedForANewFolder("loose", "loose");
+        Should.Throw<NameClashException>(() => DatasetEntryLookup.RequirePlaceable(Dataset().Object, "LOOSE"))
+            .ConflictPath.ShouldBe("loose");
+        File.ReadAllText(Local("loose")).ShouldBe("x");
+    }
+
+    [Test]
+    public void ACopyOrATransfer_OverAnIndexedEntry_IsLeftToTheirOwnRule()
+    {
+        Should.NotThrow(() => DatasetEntryLookup.RequirePlaceable(Dataset("a.tif").Object, "a.tif"));
+        Should.NotThrow(() => DatasetEntryLookup.RequirePlaceable(Dataset("Out/").Object, "out"));
+    }
+
+    // The staging folder of the uploads and the index folder are no folder of the dataset, whatever the letter case
+    [TestCase(".uploads", ".Uploads", ".uploads")]
+    [TestCase("a/.ddb", "a/.DDB", "a/.ddb")]
+    public void AReservedFolderLeftOnTheDisk_HoldsTheName_InAnyLetterCase(string left, string name, string held)
+    {
+        LeftOnTheDisk(left);
+
+        RefusedForANewFolder(name, held);
+
+        Directory.Exists(Local(left)).ShouldBeTrue();
+    }
+
+    // A link is never followed and is never an empty folder: at the name, anywhere in the tree, or above the name
+    [TestCase("link", "link")]
+    [TestCase("left/link", "left")]
+    [TestCase("link", "link/inside")]
+    public void ALinkToAnEmptyFolder_HoldsTheName_AndNothingChanges(string link, string name)
+    {
+        var target = _folder + "-target";
+        Directory.CreateDirectory(Path.Combine(target, "inside"));
+        try
+        {
+            var local = Local(link);
+            Directory.CreateDirectory(Path.GetDirectoryName(local)!);
+            Directory.CreateSymbolicLink(local, target);
+
+            RefusedForANewFolder(name, name);
+
+            new DirectoryInfo(local).LinkTarget.ShouldBe(target);
+            Directory.Exists(Path.Combine(target, "inside")).ShouldBeTrue();
+        }
+        finally
+        {
+            Directory.Delete(target, true);
+        }
+    }
+
+    [Test]
+    public void AnExtraction_WritesBelowAnEmptyFolderLeftOnTheDisk_InItsLetterCase()
+    {
+        LeftOnTheDisk("Left/a");
+        var names = new DatasetEntryLookup.Resolver(Dataset().Object);
+
+        names.Locate("LEFT/x.jpg").ShouldBe(new EntryLocation("Left/x.jpg", null));
+        names.Locate("left/a").Existing.ShouldBe(new ExistingEntry("Left/a", true));
+        Directory.Exists(Local("Left/a")).ShouldBeTrue();
     }
 
     [Test]

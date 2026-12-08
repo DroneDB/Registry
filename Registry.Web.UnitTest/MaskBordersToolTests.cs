@@ -142,6 +142,21 @@ public class MaskBordersToolTests
         _h.Calls.ShouldBeEmpty();
     }
 
+    // What a delete of an earlier build left at the name of the copy: an empty directory that the index does not list.
+    // A file is never written over it, and checking the request leaves it on the disk
+    [Test]
+    public async Task AnEmptyFolderLeftOnTheDiskAtTheNameOfTheCopy_Is409_AndStaysOnTheDisk([Values] bool overwrite)
+    {
+        Directory.CreateDirectory(_h.Local("ortho/black_masked.tif/empty"));
+
+        var ex = await Should.ThrowAsync<NameClashException>(() => _tool.ValidateAsync(
+            overwrite ? Overwrite() : Request(), _h.Ctx.Object, CancellationToken.None));
+
+        ex.ConflictPath.ShouldBe("ortho/black_masked.tif");
+        Directory.Exists(_h.Local("ortho/black_masked.tif/empty")).ShouldBeTrue();
+        _h.Calls.ShouldBeEmpty();
+    }
+
     [Test]
     public async Task Overwrite_ReplacesTheCopy_MarksIt_IndexesIt_ThenQueuesItsBuild()
     {

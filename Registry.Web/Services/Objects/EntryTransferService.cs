@@ -87,7 +87,8 @@ public sealed class EntryTransferService : IEntryTransferService
 
         await _writePolicy.EnsureAllowedAsync(destAccess.Dataset.Organization?.OwnerId, destPath, isFolder, await GetEntrySizeAsync(sourceDdb, sourceEntry));
 
-        // A folder of the destination that is a file cannot hold it: refused before anything is written
+        // A folder of the destination that is a file cannot hold it, and what the disk has at the name without the
+        // index listing it is not replaced: refused before anything is written
         DatasetEntryLookup.RequirePlaceable(destDdb, destPath);
         var destEntry = destDdb.GetEntry(destPath);
         if (destEntry != null)
@@ -195,7 +196,8 @@ public sealed class EntryTransferService : IEntryTransferService
         var isFolder = sourceEntry.Type == EntryType.Directory;
         EnsureNoLiveBuild(ddb, sourceEntry, source, FilesOf(ddb, sourceEntry, source));
 
-        // A folder of the destination that is a file cannot hold it: refused before anything is written
+        // A folder of the destination that is a file cannot hold it, and what the disk has at the name without the
+        // index listing it is not replaced: refused before anything is written
         DatasetEntryLookup.RequirePlaceable(ddb, dest);
         var destEntry = ddb.GetEntry(dest);
         if (destEntry != null)

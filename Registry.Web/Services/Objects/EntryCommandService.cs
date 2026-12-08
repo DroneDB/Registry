@@ -46,14 +46,16 @@ public sealed class EntryCommandService : IEntryCommandService
         var folder = _paths.Normalize(path);
 
         // An entry of any type with that name (letter case ignored, D-040): the one "already exists" answer, before
-        // anything is written. A name in a folder that differs in case from the indexed one is created in that folder
-        var location = DatasetEntryLookup.Locate(ddb, folder);
-        if (location.Existing is { } existing)
-            throw new NameClashException(existing.Path);
+        // anything is written. A name in a folder that differs in case from the indexed one is created in that folder;
+        // an empty directory that the index does not list becomes the folder
+        var location = DatasetEntryLookup.LocateNewFolder(ddb, folder);
         folder = location.Path;
 
         _logger.LogInformation("Adding folder '{Path}' to '{OrgSlug}/{DsSlug}'", folder, orgSlug, dsSlug);
-        ddb.Add(folder);
+        if (location.AdoptsFolderOnDisk)
+            IndexFolderOnDisk(ddb, folder);
+        else
+            ddb.Add(folder);
 
         // The entry as indexed, with its real mtime (FR-DEV-13); now when the index cannot give it back. The folder
         // exists by now: a failed read must not turn the creation into an error (a retry would be a 409). Any
@@ -67,6 +69,21 @@ public sealed class EntryCommandService : IEntryCommandService
 
         return indexed.ToDto() ??
                new EntryDto { Path = folder, Type = EntryType.Directory, Size = 0, ModifiedTime = WholeSecondsNow() };
+    }
+
+    // The empty directory at `folder` becomes the folder as it is: the folder alone is indexed (with the folders above
+    // it), not what is in it, and nothing of it is deleted. Add is not used: it indexes the whole tree and then removes
+    // the directory with all it holds (a new folder lives in the index only), which would take whatever another request
+    // has put into it since the lookup. The directories in it stay on the disk, not indexed, and each becomes a folder
+    // the same way when one is created at its name. A directory that went since the lookup is made again, so the index
+    // entry and the disk agree
+    private void IndexFolderOnDisk(IDDB ddb, string folder)
+    {
+        _fs.FolderCreate(ddb.GetLocalPath(folder));
+        var added = ddb.AddRawBatchWithOptions([folder], stopOnError: true);
+        if (added.Errors.Count > 0)
+            throw new DdbException(
+                $"Cannot add folder '{folder}': {string.Join("; ", added.Errors.Select(e => e.Message))}");
     }
 
     // mtime is whole Unix seconds, like the index's
