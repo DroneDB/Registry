@@ -28,7 +28,7 @@ Web files importing Registry.Adapters	3
 RequestAccess + throw blocks	0
 IsUserAdmin() guard + throw blocks	1
 Sync _utils.GetDataset/GetOrganization calls	0
-RequestAccess + throw blocks (any form)	2
+RequestAccess + throw blocks (any form)	0
 RequestAccess calls in controllers	0
 IsUserAdmin() + throw (any form)	2
 Sync IUtils lookups (any receiver)	0
