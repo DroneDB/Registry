@@ -32,8 +32,8 @@ public readonly record struct ApiErrorDescriptor(
 /// level: a new client error is a subclass or a throw site, never a new arm here.</item>
 /// <item>A <see cref="ForbiddenException"/> answers 403 to an authenticated request and 401 to an
 /// anonymous one; <see cref="UnauthorizedException"/> (no valid credentials) is always 401.</item>
-/// <item>The client went away (its <c>RequestAborted</c> is canceled) while a read was canceled or its body was cut
-/// short: 499 without a body; a cancellation the client did not ask for is 503 + Retry-After.</item>
+/// <item>The client went away (its <c>RequestAborted</c> is canceled, or its body ended before its declared length)
+/// while a read was canceled or its body was cut short: 499 without a body; a cancellation the client did not ask for is 503 + Retry-After.</item>
 /// <item>The other arms are types the Registry does not own: the DDB port's typed
 /// errors (transient: 503; invalid arguments and a file its reader refused: 400; not found: 404), Kestrel's request errors (413 body too large) and <see cref="ArgumentException"/> from the
 /// lower layers' validators (<c>Registry.Common</c>, <c>Registry.Ports</c>), which have no
@@ -110,19 +110,17 @@ public static class ApiExceptionClassifier
         Classify(ex, request.User.Identity?.IsAuthenticated == true, request.RequestAborted.IsCancellationRequested);
 
     /// <summary>
-    /// The log level of <paramref name="ex"/> when it is how a request whose client went away ends, or null when it is
-    /// not: a client that goes away is normal traffic, not a server fault, and reads nothing (499). A read the client
-    /// gave up (the token of the request canceled, as a map that moves on does with its tiles) is routine: Debug. A body
-    /// the client stopped sending (an upload dropped mid-request: Kestrel's "Unexpected end of request content", the
-    /// connection reset under the read) lost what it meant to send: one Information line, without the stack. Any other
-    /// exception of such a request is what it is (a bug stays a 500).
-    /// </summary>
-    /// <summary>
     /// Whether <paramref name="ex"/> is one with which a request ends when its client goes away (a canceled read, a
     /// body cut short): <see cref="Classify(Exception, bool, bool)"/> answers it 499 when the client is gone.
     /// </summary>
     public static bool IsClientAbort(Exception ex) => ClientAbortLevel(ex) != null;
 
+    // The log level of `ex` when it is how a request whose client went away ends, or null when it is not: a client that
+    // goes away is normal traffic, not a server fault, and reads nothing (499). A read the client gave up (the token of
+    // the request canceled, as a map that moves on does with its tiles) is routine: Debug. A body the client stopped
+    // sending (an upload or a chunk dropped mid-request: Kestrel's "Unexpected end of request content", the connection
+    // reset under the read) lost what it meant to send: one Information line, without the stack. Any other exception of
+    // such a request is what it is (a bug stays a 500)
     private static LogLevel? ClientAbortLevel(Exception ex) => ex switch
     {
         OperationCanceledException => LogLevel.Debug,
@@ -130,15 +128,26 @@ public static class ApiExceptionClassifier
         _ => null
     };
 
+    // Kestrel's message of a body that ended before its declared length (the client closed the connection mid-body)
+    private const string UnexpectedEndOfRequestContent = "Unexpected end of request content";
+
+    // A body that ended before its declared length tells by itself that the client went away: Kestrel aborts the
+    // request before it throws, but it cancels RequestAborted on a thread-pool work item, so the token may not be
+    // canceled yet when the exception reaches the API (whether it is depends on the thread pool, not on the endpoint)
+    private static bool IsBodyCutShort(Exception ex) =>
+        ex is BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } bad &&
+        bad.Message.StartsWith(UnexpectedEndOfRequestContent, StringComparison.Ordinal);
+
     /// <summary>
     /// Classifies <paramref name="ex"/> into the HTTP outcome of the request.
     /// </summary>
     /// <param name="ex">The exception that ended the request.</param>
     /// <param name="authenticated">Whether the request carries an authenticated identity.</param>
-    /// <param name="clientGone">Whether the request's client went away (its <c>RequestAborted</c> is canceled).</param>
+    /// <param name="clientGone">Whether the request's client went away (its <c>RequestAborted</c> is canceled). A body
+    /// cut short (Kestrel's "Unexpected end of request content") is a client that went away in any case.</param>
     public static ApiErrorDescriptor Classify(Exception ex, bool authenticated, bool clientGone = false)
     {
-        if (clientGone && ClientAbortLevel(ex) is { } level)
+        if ((clientGone || IsBodyCutShort(ex)) && ClientAbortLevel(ex) is { } level)
             return new ApiErrorDescriptor(StatusCodes.Status499ClientClosedRequest, null, false, string.Empty, level);
 
         // A cancellation the client did not ask for (the host is stopping, a job's or a timeout's token) is not a

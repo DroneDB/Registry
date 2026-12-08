@@ -127,6 +127,28 @@ public class ApiExceptionClassifierTests
     }
 
     [Test]
+    public void ABodyThatEndedBeforeItsLength_IsAClientGone_BeforeRequestAbortedIsCanceled()
+    {
+        // Kestrel cancels RequestAborted on the thread pool after it aborts the request for a body cut short
+        var d = ApiExceptionClassifier.Classify(
+            new BadHttpRequestException("Unexpected end of request content.", StatusCodes.Status400BadRequest),
+            authenticated: true);
+
+        d.StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        d.Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Test]
+    public void AnotherBadRequestOfKestrel_ClientStillThere_IsNoClientGone()
+    {
+        // A body read that timed out is not a client that closed the connection
+        ApiExceptionClassifier.Classify(
+                new BadHttpRequestException("Reading the request body timed out due to data arriving too slowly.",
+                    StatusCodes.Status408RequestTimeout), authenticated: true)
+            .StatusCode.ShouldNotBe(StatusCodes.Status499ClientClosedRequest);
+    }
+
+    [Test]
     public void AnIOException_ClientStillThere_StaysAServerFault()
     {
         // A disk that fails while the client waits is the server's

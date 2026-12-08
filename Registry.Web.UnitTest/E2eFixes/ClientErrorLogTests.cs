@@ -119,15 +119,22 @@ public sealed class ClientErrorLogTests
     }
 
     [Test]
-    public void ApiErrorResponder_UploadDroppedMidRequest_IsOneInformationLine_No500_NoBody()
+    // Kestrel aborts the request when it finds the body cut short, before it throws, but it cancels RequestAborted on a
+    // thread-pool work item: the exception may reach the API before the token is canceled, on any upload endpoint
+    [TestCase("/orgs/org/ds/private/obj", true)]
+    [TestCase("/orgs/org/ds/private/obj", false)]
+    [TestCase("/orgs/org/ds/private/obj/chunk", true)]
+    [TestCase("/orgs/org/ds/private/obj/chunk", false)]
+    public void ApiErrorResponder_UploadOrChunkDroppedMidRequest_IsOneInformationLine_No500_NoBody(string path,
+        bool tokenCanceledYet)
     {
         var log = new CapturingLogger<ApiErrorResponder>();
         var http = Request();
         http.Request.Method = "POST";
-        http.Request.Path = "/orgs/org/ds/private/obj";
-        // Kestrel aborts the request when it finds the body cut short, before it throws
+        http.Request.Path = path;
         var aborted = new System.Threading.CancellationTokenSource();
-        aborted.Cancel();
+        if (tokenCanceledYet)
+            aborted.Cancel();
         http.RequestAborted = aborted.Token;
 
         var (descriptor, problem) = new ApiErrorResponder(Problems(), log).Describe(http,
@@ -138,7 +145,8 @@ public sealed class ClientErrorLogTests
         var record = log.Records.ShouldHaveSingleItem();
         record.Level.ShouldBe(LogLevel.Information);
         record.Exception.ShouldBeNull("a client that goes away is normal: no stack");
-        record.Message.ShouldContain("/orgs/org/ds/private/obj");
+        record.Message.ShouldContain(path);
+        record.Message.ShouldContain("the client closed the request");
     }
 
     [Test]
