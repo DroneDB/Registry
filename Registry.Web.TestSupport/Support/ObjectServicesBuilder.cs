@@ -130,7 +130,7 @@ public sealed class ObjectServicesBuilder
         services.AddSingleton(buildPendingService);
         services.AddSingleton(TestPaths.Policy);
         services.AddSingleton(TestScratch.Provider);
-        services.AddSingleton<IZipArchiveBuilder>(new ZipArchiveBuilder());
+        services.AddSingleton<IZipArchiveBuilder>(TestScratch.ZipBuilder());
         services.AddSingleton(Mock.Of<IOgcLayerCatalog>());
         services.AddSingleton(Mock.Of<IBuildStatusService>());
         services.AddSingleton(_nativeGate ?? NativeWorkGate.Default);

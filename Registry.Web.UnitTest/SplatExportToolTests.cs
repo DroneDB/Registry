@@ -17,6 +17,7 @@ using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Tools;
 using Registry.Web.Utilities;
+using Registry.Web.Test.Support;
 using Shouldly;
 
 namespace Registry.Web.Test;
@@ -97,7 +98,7 @@ public sealed class SplatExportToolTests
         return ddb;
     }
 
-    private static SplatTrainingExportTool TrainingTool() => new(new ZipArchiveBuilder(), new FileSystem());
+    private static SplatTrainingExportTool TrainingTool() => new(TestScratch.ZipBuilder(), new FileSystem());
 
     [Test]
     public async Task Training_ArchivesWhatLibddbWrote_AsOneZipOfTheFolderName()

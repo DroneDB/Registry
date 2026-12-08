@@ -61,7 +61,7 @@ public sealed class DownloadHttpTests : IDisposable
         _ddb = scope.ServiceProvider.GetRequiredService<IDdbManager>().Get(Org, ds.InternalRef);
         var index = Path.Combine(_ddb.DatasetFolderPath, IDDB.DatabaseFolderName);
         Directory.CreateDirectory(index);
-        await File.WriteAllTextAsync(Path.Combine(index, IDDB.DatabaseFileName), "the index");
+        TestIndexFiles.Write(Path.Combine(index, IDDB.DatabaseFileName), "a.txt");
     }
 
     public void Dispose()
@@ -78,7 +78,7 @@ public sealed class DownloadHttpTests : IDisposable
         var body = await response.Content.ReadAsByteArrayAsync();
 
         using var expected = new MemoryStream();
-        await new ZipArchiveBuilder().WriteZipAsync(_ddb, [], [], includeDdb: true, expected);
+        await TestScratch.ZipBuilder().WriteZipAsync(_ddb, [], [], includeDdb: true, expected);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.ToString().ShouldBe("application/zip");
@@ -129,7 +129,7 @@ public sealed class AnonymousBulkDownloadHttpTests : IDisposable
         var ddb = scope.ServiceProvider.GetRequiredService<IDdbManager>().Get(Org, ds.InternalRef);
         var index = Path.Combine(ddb.DatasetFolderPath, IDDB.DatabaseFolderName);
         Directory.CreateDirectory(index);
-        await File.WriteAllTextAsync(Path.Combine(index, IDDB.DatabaseFileName), "the index");
+        TestIndexFiles.Write(Path.Combine(index, IDDB.DatabaseFileName), "a.txt");
     }
 
     public void Dispose()

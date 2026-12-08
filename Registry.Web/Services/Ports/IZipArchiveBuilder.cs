@@ -27,8 +27,8 @@ public interface IZipArchiveBuilder
     /// Writes a ZIP archive to <paramref name="output"/>. Files are added with the
     /// per-extension compression level; empty folders are added as directory entries;
     /// when <paramref name="includeDdb"/> is true the dataset <c>.ddb</c> database
-    /// folder is embedded (excluding the build folder), reproducing the legacy
-    /// whole-dataset archive exactly.
+    /// folder is embedded (excluding the build folder), with the index as one consistent
+    /// database file and no write-ahead log, so <c>ddb</c> opens the unzipped folder as it is.
     /// </summary>
     /// <param name="progress">Reports cumulative bytes written, for progress mapping.</param>
     Task WriteZipAsync(IDDB ddb, string[] files, string[] folders, bool includeDdb,

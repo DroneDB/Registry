@@ -32,6 +32,7 @@ public static class ProcessingPlatformServiceCollectionExtensions
         // ZIP archive builder shared by the legacy download streaming path and the
         // bulk-download heavy tool. Must be registered here so both the web host and
         // the processing-node host get the dependency (BulkDownloadTool ctor requires it).
+        services.AddSingleton<DatasetIndexCopier>();
         services.AddSingleton<IZipArchiveBuilder, ZipArchiveBuilder>();
 
         // NodeODX (OpenDroneMap) integration: config-based node registry + HTTP client.

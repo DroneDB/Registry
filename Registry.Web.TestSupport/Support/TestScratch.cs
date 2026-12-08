@@ -14,6 +14,9 @@ public static class TestScratch
 {
     public static ScratchFileProvider Provider { get; } = For(Path.Combine(Path.GetTempPath(), "registry-test-scratch"));
 
+    /// <summary>The ZIP archive builder over <see cref="Provider"/> and the real file system.</summary>
+    public static ZipArchiveBuilder ZipBuilder() => new(new DatasetIndexCopier(Provider, new FileSystem()));
+
     /// <summary>A provider whose temp folder is <paramref name="tempPath"/>.</summary>
     public static ScratchFileProvider For(string tempPath) =>
         new ScratchFileProvider(Microsoft.Extensions.Options.Options.Create(new StorageOptions { TempPath = tempPath }), new FileSystem(),

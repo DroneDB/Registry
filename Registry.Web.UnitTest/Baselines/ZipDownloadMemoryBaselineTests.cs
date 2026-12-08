@@ -10,6 +10,7 @@ using Registry.Ports.DroneDB;
 using Registry.Test.Common;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Test.Support;
 using Shouldly;
 
 namespace Registry.Web.Test.Baselines;
@@ -82,7 +83,7 @@ public class ZipDownloadMemoryBaselineTests : TestBase
             rnd.NextBytes(bytes);                                      // incompressible, like JPEGs
             File.WriteAllBytes(Path.Combine(_root, $"IMG_{i}.jpg"), bytes);
         }
-        File.WriteAllText(Path.Combine(_root, IDDB.DatabaseFolderName, IDDB.DatabaseFileName), "index");
+        TestIndexFiles.Write(Path.Combine(_root, IDDB.DatabaseFolderName, IDDB.DatabaseFileName), "IMG_0.jpg");
 
         _filesOpened = 0;
         var ddb = new Mock<IDDB>();
@@ -105,7 +106,7 @@ public class ZipDownloadMemoryBaselineTests : TestBase
         new("sel.zip", "application/zip", _ddbManager.Object.Get("org", Guid.NewGuid()),
             Enumerable.Range(0, Files).Select(i => $"IMG_{i}.jpg").ToArray(), [],
             type, CreateTestLogger<FileStreamDescriptor>(Serilog.Events.LogEventLevel.Warning),
-            new ZipArchiveBuilder());
+            TestScratch.ZipBuilder());
 
     [Test]
     public async Task Target_64MBSelection_StreamsWithBoundedMemory()

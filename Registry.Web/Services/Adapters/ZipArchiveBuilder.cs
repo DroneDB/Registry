@@ -20,6 +20,13 @@ namespace Registry.Web.Services.Adapters;
 /// </summary>
 public sealed class ZipArchiveBuilder : IZipArchiveBuilder
 {
+    private readonly DatasetIndexCopier _indexCopier;
+
+    public ZipArchiveBuilder(DatasetIndexCopier indexCopier)
+    {
+        _indexCopier = indexCopier;
+    }
+
     public (string[] files, string[] folders, bool includeDdb) ExpandPaths(IDDB ddb, string[]? paths)
     {
         string[] files;
@@ -116,9 +123,14 @@ public sealed class ZipArchiveBuilder : IZipArchiveBuilder
         await sink.FlushAsync(ct);
     }
 
-    private static async Task WriteEntriesAsync(ZipArchive archive, IDDB ddb, string[] files, string[] folders,
+    private async Task WriteEntriesAsync(ZipArchive archive, IDDB ddb, string[] files, string[] folders,
         bool includeDdb, IProgress<long>? progress, CancellationToken ct)
     {
+        // The .ddb database folder when archiving the whole dataset, first: a copy of the index that cannot be made
+        // (it was written meanwhile) fails the archive before any file is read
+        if (includeDdb)
+            await WriteDatabaseFolderAsync(archive, ddb, ct);
+
         long written = 0;
         var buffer = new byte[81920];
 
@@ -150,18 +162,27 @@ public sealed class ZipArchiveBuilder : IZipArchiveBuilder
                 archive.CreateEntry(folder + "/");
         }
 
-        // Include the .ddb database folder when archiving the whole dataset (without the folders of
-        // derived data, the builds), reproducing the legacy whole-dataset archive.
-        if (includeDdb)
-        {
-            // Index writes leave their changes in the WAL: they go into the database file first.
-            // The WAL is archived with it, so a checkpoint that another connection kept from
-            // completing loses nothing. The WAL's shared-memory index (-shm) is local to the
-            // connections of this machine and is rebuilt on open.
-            ddb.Checkpoint();
-            var database = Path.Combine(ddb.DatasetFolderPath, IDDB.DatabaseFolderName);
-            await archive.CreateEntryFromAnyAsync(database, string.Empty,
-                [.. ddb.DerivedFolderPaths, Path.Combine(database, IDDB.DatabaseFileName + "-shm")], ct);
-        }
+    }
+
+    // The .ddb database folder without the folders of derived data (the builds), and the index as one database file
+    // (DatasetIndexCopier) instead of the live file and its write-ahead log, which could be copied at different moments
+    // and which ddb would have to recover: the unzipped folder opens as it is
+    private async Task WriteDatabaseFolderAsync(ZipArchive archive, IDDB ddb, CancellationToken ct)
+    {
+        var index = DatasetIndexCopier.IndexPath(ddb);
+        using var copy = _indexCopier.Copy(ddb);
+
+        var database = Path.Combine(ddb.DatasetFolderPath, IDDB.DatabaseFolderName);
+        await archive.CreateEntryFromAnyAsync(database, string.Empty,
+            [.. ddb.DerivedFolderPaths, index, index + "-wal", index + "-shm", index + "-journal"], ct);
+
+        // Dated as the index it copies, so two archives of an unchanged dataset are the same
+        var entryName = IDDB.DatabaseFolderName + "/" + IDDB.DatabaseFileName;
+        var entry = archive.CreateEntry(entryName, CommonUtils.GetCompressionLevel(entryName));
+        entry.LastWriteTime = copy.IndexWrittenUtc.ToLocalTime();
+        await using var entryStream = await entry.OpenAsync(ct);
+        await using var source = new FileStream(copy.Scratch.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await source.CopyToAsync(entryStream, ct);
     }
 }
