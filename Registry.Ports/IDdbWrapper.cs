@@ -63,6 +63,9 @@ public interface IDdbWrapper
     /// </summary>
     public List<EntrySummary> ListEntrySummaries(string ddbPath, EntryQuery query);
 
+    /// <summary>The thumbnail of the file at <paramref name="filePath"/>, <paramref name="size"/> pixels wide.</summary>
+    /// <exception cref="DdbInvalidContentException">The file is there but its reader cannot open it (an image
+    /// extension on other content): the file's content, not a failure of the server.</exception>
     public byte[] GenerateThumbnail(string filePath, int size);
 
     public byte[] GenerateMemoryTile(string inputPath, int tz, int tx, int ty, int tileSize, bool tms,

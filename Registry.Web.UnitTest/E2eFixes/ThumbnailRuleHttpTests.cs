@@ -168,6 +168,27 @@ public sealed class ThumbnailRuleHttpTests : IDisposable
         _factory.DdbWrapper.Verify(d => d.GenerateThumbnail(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
     }
 
+    [Test]
+    public async Task ImageWhoseReaderRefusesItsContent_Is400_ThatTellsTheClientNotToRetry_WithoutAnErrorLog()
+    {
+        // An image extension on other content: libddb's reader cannot open it (the index adapter reports the content)
+        const string corrupt = "corrupt.jpg";
+        await File.WriteAllTextAsync(Path.Combine(_datasetFolder, corrupt), "not an image");
+        _factory.DdbWrapper.Setup(d => d.GetEntry(_datasetFolder, corrupt))
+            .Returns(new Entry { Path = corrupt, Hash = "corrupt-image-hash", Type = EntryType.Image, Size = 12 });
+        _factory.DdbWrapper.Setup(d => d.GenerateThumbnail(It.Is<string>(p => p.EndsWith(corrupt)), It.IsAny<int>()))
+            .Throws(new DdbInvalidContentException("'corrupt.jpg' cannot be read as its file type"));
+
+        using var response = await GetThumbnailAsync(corrupt);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("'corrupt.jpg' cannot be read as its file type");
+        NoRetryOf(body).ShouldBeTrue();
+        _logs.AtLeast(LogLevel.Error).ShouldBeEmpty("a file whose content its reader refuses is not a server fault");
+        _logs.AtLeast(LogLevel.Information).ShouldContain(r => r.Message.Contains("-> 400"));
+    }
+
     private static bool NoRetryOf(string problem)
     {
         using var json = System.Text.Json.JsonDocument.Parse(problem);

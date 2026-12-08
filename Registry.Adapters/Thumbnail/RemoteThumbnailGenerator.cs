@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Registry.Ports;
+using Registry.Ports.DroneDB;
 
 namespace Registry.Adapters.Thumbnail;
 
@@ -61,6 +62,10 @@ public class RemoteThumbnailGenerator : IThumbnailGenerator
             _logger.LogDebug("Sending POST request to remote thumbnail generator: {Url}", _settings.Url);
             using var response = await SharedHttpClient.SendAsync(request, ct);
 
+            // The file is the error (its reader refused its content): the host's answer, raised as a local render does
+            if ((int)response.StatusCode == ThumbnailHostContract.RefusedFileStatus)
+                throw new DdbInvalidContentException(await response.Content.ReadAsStringAsync(ct));
+
             if (!response.IsSuccessStatusCode)
             {
                 stopwatch.Stop();
@@ -75,6 +80,12 @@ public class RemoteThumbnailGenerator : IThumbnailGenerator
             var contentLength = response.Content.Headers.ContentLength ?? output.Length;
             _logger.LogInformation("Successfully generated remote thumbnail for '{FilePath}', size: {Size}, data: ~{DataSize} bytes, elapsed: {ElapsedMs}ms",
                 filePath, size, contentLength, stopwatch.ElapsedMilliseconds);
+        }
+        catch (DdbInvalidContentException ex)
+        {
+            // The caller answers it as the client error it is: passed on as it is, no error
+            _logger.LogDebug("No remote thumbnail of '{FilePath}': {Reason}", filePath, ex.Message);
+            throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

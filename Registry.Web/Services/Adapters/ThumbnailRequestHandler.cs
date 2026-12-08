@@ -11,6 +11,7 @@ using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Adapters;
@@ -133,6 +134,15 @@ internal sealed class ThumbnailRequestHandler
         {
             // Nobody reads the answer: not an error
             _logger.LogDebug("Thumbnail request for {FilePath} canceled by the client", filePath);
+        }
+        catch (Exception e) when (ApiExceptionClassifier.IsClientError(e))
+        {
+            // The path and the size are checked above: what is left is the file (its reader refused its content). An
+            // answer, not a failure of the host: the client adapter raises it again for the API to answer
+            _logger.LogInformation("No thumbnail of {FilePath}: {Reason}", filePath, e.Message);
+            context.Response.StatusCode = ThumbnailHostContract.RefusedFileStatus;
+            context.Response.ContentType = "text/plain; charset=utf-8";
+            await context.Response.WriteAsync(e.Message, context.RequestAborted);
         }
         catch (Exception e)
         {

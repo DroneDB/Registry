@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -234,6 +235,54 @@ public class ThumbnailHostTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsByteArrayAsync()).ShouldBe(ThumbnailBytes);
+    }
+
+    // --- A file its reader refuses ---
+
+    [Test]
+    public async Task FileWhoseReaderRefusesItsContent_Is422WithTheMessage_WithoutAnError()
+    {
+        var file = CreateFile("temp", "corrupt.jpg");
+        _ddb.Setup(d => d.GenerateThumbnail(file, 64))
+            .Throws(new Registry.Ports.DroneDB.DdbInvalidContentException("'corrupt.jpg' cannot be read as its file type"));
+        var log = new CapturingLogger<ThumbnailRequestHandler>();
+
+        var context = await SendAsync(new ThumbnailRequestHandler(Token, [_datasets, _temp], _ddb.Object, log), file,
+            Token);
+
+        context.Response.StatusCode.ShouldBe(ThumbnailHostContract.RefusedFileStatus);
+        Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray())
+            .ShouldBe("'corrupt.jpg' cannot be read as its file type");
+        log.Entries.ShouldNotContain(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
+    [Test]
+    public async Task Client_FileTheHostRefuses_RaisesTheRefusalAgain()
+    {
+        var file = CreateFile("temp", "corrupt.jpg");
+        _ddb.Setup(d => d.GenerateThumbnail(file, 64))
+            .Throws(new Registry.Ports.DroneDB.DdbInvalidContentException("'corrupt.jpg' cannot be read as its file type"));
+        var handler = CreateHandler();
+
+        // The client adapter has its own HTTP client: a host on a local port
+        using var host = await new HostBuilder()
+            .ConfigureWebHost(web => web.UseKestrel().UseUrls("http://127.0.0.1:0")
+                .Configure(app => app.Run(handler.HandleAsync)))
+            .StartAsync();
+        var address = host.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features
+            .Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses.Single();
+        var client = new RemoteThumbnailGenerator(NullLogger<RemoteThumbnailGenerator>.Instance,
+            Microsoft.Extensions.Options.Options.Create(new RemoteThumbnailGeneratorSettings
+            {
+                Url = address + ThumbnailRequestHandler.Route, Token = Token
+            }));
+
+        using var output = new MemoryStream();
+        var refused = await Should.ThrowAsync<Registry.Ports.DroneDB.DdbInvalidContentException>(
+            () => client.GenerateThumbnailAsync(file, 64, output));
+
+        refused.Message.ShouldBe("'corrupt.jpg' cannot be read as its file type");
+        ApiExceptionClassifier.IsClientError(refused).ShouldBeTrue();
     }
 
     // --- Shared containment helper ---

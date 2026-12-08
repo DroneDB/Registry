@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Registry.Ports;
+using Registry.Ports.DroneDB;
 
 namespace Registry.Adapters.Thumbnail;
 
@@ -45,6 +46,12 @@ public class LocalThumbnailGenerator : IThumbnailGenerator
 
             _logger.LogInformation("Successfully generated local thumbnail for '{FilePath}', size: {Size}, data: {DataSize} bytes",
                 filePath, size, data.Length);
+        }
+        catch (DdbInvalidContentException ex)
+        {
+            // The file's content, which the caller answers as the client error it is: passed on as it is, no error
+            _logger.LogDebug("No thumbnail of '{FilePath}': {Reason}", filePath, ex.Message);
+            throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

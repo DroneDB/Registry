@@ -499,10 +499,41 @@ public class NativeDdbWrapper : IDdbWrapper
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
         RequireFile(filePath);
 
-        return NativeCall.InvokeBuffer(nameof(NativeDdb.DDBGenerateMemoryThumbnail),
-            (out IntPtr buffer, out int length) =>
-                NativeDdb.DDBGenerateMemoryThumbnail(filePath, size, out buffer, out length),
-            $"file: '{filePath}', size: {size}");
+        try
+        {
+            return NativeCall.InvokeBuffer(nameof(NativeDdb.DDBGenerateMemoryThumbnail),
+                (out IntPtr buffer, out int length) =>
+                    NativeDdb.DDBGenerateMemoryThumbnail(filePath, size, out buffer, out length),
+                $"file: '{filePath}', size: {size}");
+        }
+        // libddb reports a file its readers cannot open (an image extension on other content) as its generic failure,
+        // with no reason ("Cannot open <path> for reading"), so its message is all that tells it apart. The file is
+        // there and the process reads it: what is refused is its content, the port's DdbInvalidContentException. The
+        // message names the file only: the native one holds the local path
+        catch (DdbException ex) when (ex.GetType() == typeof(DdbException) &&
+                                      ex.Message.StartsWith(UnreadableFilePrefix, StringComparison.Ordinal) &&
+                                      IsReadable(filePath))
+        {
+            throw new DdbInvalidContentException($"'{Path.GetFileName(filePath)}' cannot be read as its file type", ex);
+        }
+    }
+
+    // The start of libddb's message for a file that its readers cannot open
+    private const string UnreadableFilePrefix = "Cannot open ";
+
+    // Whether the process opens and reads the file: when it does not, a failure is the server's (I/O, permissions)
+    private static bool IsReadable(string filePath)
+    {
+        try
+        {
+            using var stream = File.OpenRead(filePath);
+            stream.ReadByte();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     public byte[] GenerateThumbnailEx(string filePath, int size, string? preset = null,
