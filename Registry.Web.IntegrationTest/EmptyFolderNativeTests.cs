@@ -118,7 +118,7 @@ public class EmptyFolderNativeTests
         _source.AddRaw(path);
     }
 
-    private string Local(DDB ddb, string path) => Path.Combine(ddb.DatasetFolderPath, path);
+    private static string Local(DDB ddb, string path) => Path.Combine(ddb.DatasetFolderPath, path);
 
     [Test]
     public async Task Rename_OfAnEmptyFolder_KeepsItInTheIndexUnderTheNewPath()

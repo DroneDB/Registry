@@ -42,6 +42,8 @@ public sealed class TaskDeleteAccessHttpTests : IDisposable
     private const string Org = "taskdelete-org";
     private const string Ds = "taskdelete-ds";
 
+    private static readonly string[] Bands = ["b1.tif", "b2.tif"];
+
     private RegistryWebFactory _factory = null!;
     private HttpClient _client = null!;
 
@@ -154,7 +156,7 @@ public sealed class TaskDeleteAccessHttpTests : IDisposable
         var before = QueuedTasks();
 
         var (status, _) = await SubmitAsync(Writer, "merge-multispectral",
-            new { paths = new[] { "b1.tif", "b2.tif" }, outputPath = "merged.tif", deleteSources = true });
+            new { paths = Bands, outputPath = "merged.tif", deleteSources = true });
 
         status.ShouldBe(HttpStatusCode.Forbidden);
         QueuedTasks().ShouldBe(before);
@@ -167,7 +169,7 @@ public sealed class TaskDeleteAccessHttpTests : IDisposable
     public async Task MergeMultispectral_IsNotRefusedForItsPermission_WhenTheMemberMayDoWhatItAsks(string user, bool deleteSources)
     {
         var (status, _) = await SubmitAsync(user, "merge-multispectral",
-            new { paths = new[] { "b1.tif", "b2.tif" }, outputPath = "merged.tif", deleteSources });
+            new { paths = Bands, outputPath = "merged.tif", deleteSources });
 
         status.ShouldNotBe(HttpStatusCode.Forbidden);
     }

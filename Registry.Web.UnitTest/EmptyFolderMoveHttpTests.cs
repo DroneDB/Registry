@@ -73,7 +73,7 @@ public sealed class EmptyFolderMoveHttpTests : IDisposable
                     throw new DdbException("The index is damaged");
 
                 _moves.Add($"{source}>{dest}");
-                foreach (var path in _index.Keys.Where(p => p == source || p.StartsWith(source + "/")).ToArray())
+                foreach (var path in _index.Keys.Where(p => p == source || p.StartsWith(source + "/", StringComparison.Ordinal)).ToArray())
                 {
                     var type = _index[path];
                     _index.Remove(path);
