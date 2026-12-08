@@ -6,13 +6,11 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Registry.Ports;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
-using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
@@ -30,26 +28,35 @@ public sealed class AdminTasksManager
     private readonly IJobIndexWriter _writer;
     private readonly UserManager<User> _userManager;
     private readonly int _artifactTtlHours;
-    private readonly string _tempPath;
-    private readonly IFileSystem _fs;
+    private readonly TaskArtifactStore _artifacts;
     private readonly BuildTaskWaits _waits;
+    private readonly TaskAuthorizer _authorizer;
 
+    /// <summary>Initializes a new instance of the <see cref="AdminTasksManager"/> class.</summary>
+    /// <param name="query">Reads the job index.</param>
+    /// <param name="writer">Deletes the ended tasks of the job index.</param>
+    /// <param name="userManager">Resolves the names of the users of the tasks.</param>
+    /// <param name="platformSettings">The time the result of a task is kept.</param>
+    /// <param name="artifacts">The files the tasks produced, deleted with a task.</param>
+    /// <param name="waits">The build tasks whose entry waits for files.</param>
+    /// <param name="authorizer">The actions of a task row (<see cref="TaskCaller.ActionsOn"/>), with the tools whose
+    /// failed tasks are retried after their commit, as in the task lists of a dataset.</param>
     public AdminTasksManager(
         IJobIndexQuery query,
         IJobIndexWriter writer,
         UserManager<User> userManager,
         IOptions<ProcessingPlatformSettings> platformSettings,
-        ScratchFileProvider scratch,
-        IFileSystem fs,
-        BuildTaskWaits waits)
+        TaskArtifactStore artifacts,
+        BuildTaskWaits waits,
+        TaskAuthorizer authorizer)
     {
         _query = query;
         _writer = writer;
         _userManager = userManager;
         _artifactTtlHours = platformSettings.Value.ArtifactTtlHours;
-        _tempPath = scratch.Root;
-        _fs = fs;
+        _artifacts = artifacts;
         _waits = waits;
+        _authorizer = authorizer;
     }
 
     /// <summary>
@@ -64,7 +71,7 @@ public sealed class AdminTasksManager
             return false;
 
         // Best-effort artifact cleanup
-        TaskJobHelpers.DeleteArtifacts(_fs, jobId, _tempPath);
+        _artifacts.Delete(jobId);
 
         return true;
     }
@@ -100,7 +107,13 @@ public sealed class AdminTasksManager
         var ownerNames = await ResolveOwnerNamesAsync(rows, ct);
         var waits = await _waits.FindAsync(rows, ct);
 
-        var items = rows.Select(j => ToSummary(j, ownerNames, waits.MissingFilesOf(j.JobId))).ToArray();
+        // An admin may do with every task what its state allows: the caller of the task lists of a dataset who owns
+        // the dataset and may write to it, so a row offers the actions of the same rule (a failed rescan whose scan
+        // was committed is retried, as there)
+        var admin = new TaskCaller(UserId: null, OwnsDataset: true, CanWrite: true,
+            ToolsRunningAgainAfterCommit: _authorizer.ToolsRunningAgainAfterCommit);
+
+        var items = rows.Select(j => ToSummary(j, admin, ownerNames, waits.MissingFilesOf(j.JobId))).ToArray();
         return new AdminTaskListDto(items, total, skip, take);
     }
 
@@ -157,7 +170,7 @@ public sealed class AdminTasksManager
         return map;
     }
 
-    private AdminTaskSummaryDto ToSummary(JobIndex j, Dictionary<string, string> ownerNames,
+    private AdminTaskSummaryDto ToSummary(JobIndex j, TaskCaller admin, Dictionary<string, string> ownerNames,
         IReadOnlyList<string>? missingFiles)
     {
         string? owner = null;
@@ -168,13 +181,12 @@ public sealed class AdminTasksManager
         if (j.CancelledBy is not null)
             cancelledBy = ownerNames.GetValueOrDefault(j.CancelledBy, j.CancelledBy);
 
-        // An admin may do with every task what its state allows (D-024)
         return new AdminTaskSummaryDto(
             j.JobId, j.OrgSlug, j.DsSlug, j.ToolId, j.ToolVersion, j.CurrentState,
             j.ProgressPercent, j.PhaseMessage, j.CreatedAtUtc, j.ProcessingAtUtc, TaskJobHelpers.FinishedAt(j),
             j.Path, j.UserId, owner, j.ErrorType, j.ErrorMessage, TaskJobHelpers.ArtifactExpiresAt(j, _artifactTtlHours),
             missingFiles != null, missingFiles, j.TargetLabel,
-            TaskActions.For(j.CurrentState, mayTouch: true, canWrite: true, TaskWriteRecord.IsCommitted(j.WriteRecordJson)),
+            admin.ActionsOn(j.CurrentState, j.UserId, TaskWriteRecord.IsCommitted(j.WriteRecordJson), j.ToolId),
             j.WaitingForNode, cancelledBy);
     }
 }
