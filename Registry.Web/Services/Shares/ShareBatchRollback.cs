@@ -120,7 +120,10 @@ public sealed class ShareBatchRollback
         }
     }
 
-    /// <summary>Rolls back the running batches of <paramref name="dataset"/> (a new batch replaces them).</summary>
+    /// <summary>
+    /// Rolls back the running batches of <paramref name="dataset"/> (a new batch replaces them). A batch of another user
+    /// is replaced only by who may delete files of the dataset (<see cref="ShareBatchStore.EnsureMayReplaceAsync"/>).
+    /// </summary>
     public async Task RollbackRunningAsync(Dataset dataset)
     {
         // A new batch replaces the running ones: only who may upload to the dataset may do that, and not while a task
@@ -132,6 +135,9 @@ public sealed class ShareBatchRollback
         await _context.Entry(dataset).Collection(item => item.Batches).LoadAsync();
 
         var runningBatches = dataset.Batches.Where(item => item.End == null).ToArray();
+
+        // Replacing a batch of another user deletes the files it added: refused before any batch is touched
+        await _batches.EnsureMayReplaceAsync(dataset, runningBatches);
 
         if (runningBatches.Length != 0)
         {

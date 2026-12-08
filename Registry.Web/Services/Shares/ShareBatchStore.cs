@@ -14,6 +14,7 @@ using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Entry = Registry.Web.Data.Models.Entry;
 using Registry.Web.Models;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Shares;
 
@@ -63,11 +64,38 @@ public sealed class ShareBatchStore
 
         var currentUserName = await _authManager.SafeGetCurrentUserName();
 
-        if (!(await _authManager.IsUserAdmin() || batch.UserName == currentUserName))
+        if (!(await _authManager.IsUserAdmin() || StartedBy(batch, currentUserName)))
             throw new BadRequestException("This batch does not belong to you");
 
         return batch;
     }
+
+    /// <summary>
+    /// Refuses a new share on <paramref name="dataset"/> that would replace <paramref name="running"/>, its running
+    /// batches, when one of them is another user's and the current user may not delete files of the dataset
+    /// (<see cref="PermissionMatrix.EntryDelete"/>): the replace rolls that batch back, which deletes the files it
+    /// added, and that user could not delete them by hand. The caller's own batches need only the right to upload,
+    /// which the caller checked. Nothing is touched before the refusal.
+    /// </summary>
+    /// <exception cref="ForbiddenException">A running batch is another user's, and the current user may not delete
+    /// files of the dataset.</exception>
+    public async Task EnsureMayReplaceAsync(Dataset dataset, IReadOnlyCollection<Batch> running)
+    {
+        var currentUserName = await _authManager.SafeGetCurrentUserName();
+        var others = running.Count(b => !StartedBy(b, currentUserName));
+        if (others == 0 || await _authManager.RequestAccess(dataset, PermissionMatrix.EntryDelete))
+            return;
+
+        _logger.LogInformation(
+            "Refused to user {User} a share on {OrgSlug}/{DsSlug} that would replace {Count} running batch(es) of " +
+            "other users: it needs {Access} access", currentUserName, dataset.Organization?.Slug, dataset.Slug, others,
+            PermissionMatrix.EntryDelete.Capability);
+        throw await _authManager.RefusalAsync(AccessDeniedMessages.RunningShareOfAnotherUser);
+    }
+
+    // A batch is the user's whose name it records
+    private static bool StartedBy(Batch batch, string userName) =>
+        string.Equals(batch.UserName, userName, StringComparison.Ordinal);
 
     /// <summary>
     /// Refuses a share on <paramref name="dataset"/> while a task imports it or rescans its index

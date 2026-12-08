@@ -27,6 +27,14 @@ public static class AccessDeniedMessages
     public const string OrganizationMemberRequired = "Only members of the organization can perform this operation";
 
     /// <summary>
+    /// Message of the refusal of a share that would replace the running share of another user on the same dataset: the
+    /// replace rolls that share back, which deletes the files it added, and only who may delete files there may do that.
+    /// </summary>
+    public const string RunningShareOfAnotherUser =
+        "Another user's upload to this dataset is still running: replacing it would delete the files it added, which " +
+        "needs the right to delete files in this dataset";
+
+    /// <summary>
     /// Message of the refusal of a user whose account is deactivated, on any rule: it says only that the session has
     /// ended, never why, and names no dataset or organization.
     /// </summary>

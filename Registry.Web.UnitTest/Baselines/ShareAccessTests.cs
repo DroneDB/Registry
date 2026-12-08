@@ -23,6 +23,7 @@ using Registry.Web.Services.Ports;
 using Shouldly;
 using Registry.Web.Test.Support;
 using Registry.Test.Common;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Test.Baselines;
 
@@ -95,6 +96,8 @@ public class ShareAccessTests
             .ReturnsAsync((Organization org, AccessType access) => BobCan(org, access));
         _auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
             .ReturnsAsync((Organization org, PermissionAction action) => BobCan(org, action));
+        _auth.Setup(a => a.RequestAccess(It.IsAny<Dataset>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync((Dataset ds, PermissionAction action) => BobCan(ds.Organization, action));
 
         // The datasets manager adds the dataset where asked, and deletes it only with delete access, as the
         // real one does
@@ -175,11 +178,27 @@ public class ShareAccessTests
         _context.Batches.Count().ShouldBe(1, "no batch may be created for a denied user");
     }
 
+    /// <summary>
+    /// Replacing the running batch of another user rolls it back, which deletes the files it created: a writer who may not
+    /// delete files of the dataset (entry.delete) is refused, with a detail that says why, and nothing is touched.
+    /// </summary>
     [Test]
-    public async Task Initialize_ExistingDatasetWithWriteAccess_SupersedesTheRunningBatch()
+    public async Task Initialize_ExistingDatasetWithWriteAccess_DoesNotReplaceTheRunningBatchOfAnotherUser()
     {
-        // Unchanged semantics: a writer starting a new batch replaces the running one
         _bobOnAliceOrg = OrganizationPermissions.ReadWrite;
+
+        var ex = await Should.ThrowAsync<ForbiddenException>(() =>
+            _manager.Initialize(new ShareInitDto { Tag = $"{AliceOrg}/{SharedSlug}" }));
+
+        ex.Message.ShouldBe(AccessDeniedMessages.RunningShareOfAnotherUser);
+        AliceBatchStatus().ShouldBe(BatchStatus.Running);
+        _context.Batches.Count().ShouldBe(1, "no batch is started when the running one stays");
+    }
+
+    [Test]
+    public async Task Initialize_ExistingDatasetWithDeleteAccess_SupersedesTheRunningBatchOfAnotherUser()
+    {
+        _bobOnAliceOrg = OrganizationPermissions.ReadWriteDelete;
 
         var result = await _manager.Initialize(new ShareInitDto { Tag = $"{AliceOrg}/{SharedSlug}" });
 
@@ -187,6 +206,21 @@ public class ShareAccessTests
         var batch = BatchOf(result.Token);
         batch.Dataset.Organization.Slug.ShouldBe(AliceOrg);
         batch.Status.ShouldBe(BatchStatus.Running);
+    }
+
+    /// <summary>The caller's own running batch is replaced with the right to upload alone, as before.</summary>
+    [Test]
+    public async Task Initialize_ExistingDatasetWithWriteAccess_SupersedesTheCallersOwnRunningBatch()
+    {
+        _bobOnAliceOrg = OrganizationPermissions.ReadWrite;
+        var own = _context.Batches.Single(b => b.Token == AliceToken);
+        own.UserName = "bob";
+        _context.SaveChanges();
+
+        var result = await _manager.Initialize(new ShareInitDto { Tag = $"{AliceOrg}/{SharedSlug}" });
+
+        AliceBatchStatus().ShouldBe(BatchStatus.Rolledback);
+        BatchOf(result.Token).Status.ShouldBe(BatchStatus.Running);
     }
 
     // The batch start is UTC from the injected clock (it was DateTime.Now, the server's local
