@@ -1,25 +1,41 @@
 using System;
 using System.ComponentModel.DataAnnotations;
 using Registry.Common;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Models.DTO;
 
+/// <summary>
+/// What the current user may do in an organization: one boolean for each capability of the permission matrix
+/// (<see cref="Capability"/>), which the Hub reads with the rows of the matrix to decide every guarded action.
+/// </summary>
 public class OrganizationPermissionsDto
 {
+    /// <summary>The user holds the Read capability (any level).</summary>
     public bool CanRead { get; set; }
+
+    /// <summary>The user holds the Write capability (Read/Write and above).</summary>
     public bool CanWrite { get; set; }
+
+    /// <summary>The user holds the Delete capability (Read/Write/Delete and above).</summary>
     public bool CanDelete { get; set; }
+
+    /// <summary>The user holds the Admin capability (Admin, the owner, a server administrator).</summary>
+    public bool CanAdmin { get; set; }
+
+    /// <summary>The user may manage the members: the same level as <see cref="CanAdmin"/>.</summary>
     public bool CanManageMembers { get; set; }
 
     public static OrganizationPermissionsDto FromPermissions(OrganizationPermissions permissions)
     {
         return new OrganizationPermissionsDto
         {
-            CanRead = permissions.HasAccess(AccessType.Read),
-            CanWrite = permissions.HasAccess(AccessType.Write),
-            CanDelete = permissions.HasAccess(AccessType.Delete),
+            CanRead = Capability.Read.IsGrantedBy(permissions),
+            CanWrite = Capability.Write.IsGrantedBy(permissions),
+            CanDelete = Capability.Delete.IsGrantedBy(permissions),
+            CanAdmin = Capability.Admin.IsGrantedBy(permissions),
             CanManageMembers = permissions.CanManageMembers()
         };
     }
@@ -29,6 +45,7 @@ public class OrganizationPermissionsDto
         CanRead = true,
         CanWrite = false,
         CanDelete = false,
+        CanAdmin = false,
         CanManageMembers = false
     };
 }

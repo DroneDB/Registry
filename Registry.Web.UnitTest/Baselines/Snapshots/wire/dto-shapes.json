@@ -3448,6 +3448,7 @@
         "canRead": true,
         "canWrite": true,
         "canDelete": true,
+        "canAdmin": true,
         "canManageMembers": true
       }
     },
@@ -3493,12 +3494,14 @@
       "canRead": true,
       "canWrite": true,
       "canDelete": true,
+      "canAdmin": true,
       "canManageMembers": true
     },
     "sparse": {
       "canRead": false,
       "canWrite": false,
       "canDelete": false,
+      "canAdmin": false,
       "canManageMembers": false
     }
   },

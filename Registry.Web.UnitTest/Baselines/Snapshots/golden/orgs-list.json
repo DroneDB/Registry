@@ -19,6 +19,7 @@
         "canRead": true,
         "canWrite": true,
         "canDelete": true,
+        "canAdmin": true,
         "canManageMembers": true
       }
     },
@@ -36,6 +37,7 @@
         "canRead": true,
         "canWrite": false,
         "canDelete": false,
+        "canAdmin": false,
         "canManageMembers": false
       }
     }

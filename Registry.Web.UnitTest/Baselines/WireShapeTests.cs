@@ -41,6 +41,8 @@ public sealed class WireShapeTests : IDisposable
         "Registry.Web.Models.DTO.TagConverter", "Registry.Web.Models.ControllerBaseEx",
         "Registry.Web.Models.JwtDescriptor", "Registry.Web.Models.DatasetScope", "Registry.Web.Models.ReadableObject",
         "Registry.Web.Models.DatasetListQuery", "Registry.Web.Models.IndexPayload", "Registry.Web.Models.RescanFilter",
+        // The rows of the permission matrix and the names of the levels: read by the generator of the Hub module, never served
+        "Registry.Web.Models.PermissionAction", "Registry.Web.Models.PermissionLevelInfo",
         "Registry.Ports.DroneDB.DdbProcessSettings", "Registry.Ports.DroneDB.EntryQuery",
         "Registry.Ports.DroneDB.RescanOptions", "Registry.Ports.DroneDB.BuildOptions", "Registry.Ports.DroneDB.FileHashHint", "Registry.Ports.DroneDB.NormalizedEntryPath",
         "Registry.Ports.DroneDB.ResolvedBuildFile", "Registry.Ports.DroneDB.IndexFileState",
