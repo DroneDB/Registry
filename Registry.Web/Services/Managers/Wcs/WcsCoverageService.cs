@@ -187,13 +187,18 @@ public class WcsCoverageService : OgcManagerBase
         var bandCount = Int(j, "bandCount");
         var nativeCrs = j.Member("crs").Text() ?? string.Empty;
         var bandNames = new List<string>();
+        var colorInterpretations = new List<string>();
 
         if (j.Member("bands") is not { ValueKind: JsonValueKind.Array } ba)
-            return new WcsRasterInfo(width, height, bandCount, bandNames, nativeCrs);
+            return new WcsRasterInfo(width, height, bandCount, bandNames, nativeCrs, colorInterpretations);
 
         foreach (var b in ba.Items())
+        {
             bandNames.Add(b.Member("name").Text() ?? $"band{bandNames.Count + 1}");
-        return new WcsRasterInfo(width, height, bandCount, bandNames, nativeCrs);
+            // What the band is, whatever the name a sensor profile gives it ("Alpha" for the alpha band)
+            colorInterpretations.Add(b.Member("colorInterpretation").Text() ?? string.Empty);
+        }
+        return new WcsRasterInfo(width, height, bandCount, bandNames, nativeCrs, colorInterpretations);
     }
 
     private static int Int(JsonElement parent, string name) =>

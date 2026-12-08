@@ -42,8 +42,15 @@ public class WcsDescribeBandsTests
     }
 
     private static string InfoOf(int bandCount, params string[] names) =>
+        InfoOf(bandCount, names.Select(n => $"{{\"name\":\"{n}\"}}"));
+
+    // The bands with the colour interpretation libddb writes beside each name
+    private static string InfoWithColours(int bandCount, params (string Name, string Colour)[] bands) =>
+        InfoOf(bandCount, bands.Select(b => $"{{\"name\":\"{b.Name}\",\"colorInterpretation\":\"{b.Colour}\"}}"));
+
+    private static string InfoOf(int bandCount, IEnumerable<string> bands) =>
         $"{{\"width\":{OgcContractWorld.NativeWidth},\"height\":{OgcContractWorld.NativeHeight},\"bandCount\":{bandCount}," +
-        "\"crs\":\"EPSG:32615\",\"bands\":[" + string.Join(",", names.Select(n => $"{{\"name\":\"{n}\"}}")) + "]}";
+        "\"crs\":\"EPSG:32615\",\"bands\":[" + string.Join(",", bands) + "]}";
 
     // The rasters of a dataset: what the raster info of each says, and what its GeoTIFF has
     private static IEnumerable<RasterCase> Rasters()
@@ -57,6 +64,11 @@ public class WcsDescribeBandsTests
         // libddb leaves the alpha band of a raster whose sensor it detects out of the list of bands
         yield return new("Multispectral5WithAlpha", InfoOf(6, "Red", "Green", "Blue", "NIR", "Rededge"), 6, true,
             ["Red", "Green", "Blue", "NIR", "Rededge", "Alpha"]);
+        // A 16-bit RGB raster with an alpha band matched by the generic 4-band profile: the profile names the alpha band
+        // NIR, its colour interpretation says Alpha (the raster info libddb 2.16 gives it)
+        yield return new("Uint16RgbWithAlphaNamedByAProfile",
+            InfoWithColours(4, ("Blue", "Red"), ("Green", "Green"), ("Red", "Blue"), ("NIR", "Alpha")), 4, true,
+            ["Blue", "Green", "Red", "Alpha"]);
         yield return new("TwoGreyBands", InfoOf(2, "Gray", "Gray"), 2, false, ["Gray", "Gray_2", "alpha"]);
         yield return new("NamesThatAreNotNames", InfoOf(2, "Red edge", "NIR (840 nm)"), 2, false,
             ["Red_edge", "NIR__840_nm_", "alpha"]);

@@ -20,9 +20,13 @@ public sealed record WcsBand(int Index, string Name);
 /// The raster of the coverage lists its data bands; the render of a region without a band subset adds an alpha band
 /// of its own when the raster has none (the pixels outside the raster, and its no-data, are transparent), so that band
 /// is part of the coverage as well, named <see cref="AlphaName"/>. A band subset gets exactly the bands asked for and no
-/// alpha. libddb leaves the alpha band a raster has out of the list of bands when it detects a sensor, so a band the
-/// list does not name is that alpha band. The list is that of the GeoTIFF, the native format of the coverage: a PNG or a
-/// JPEG of a region shows the first three bands as the map does.
+/// alpha. The render takes the last band of the raster as its alpha band when that band is an alpha band (the rule of
+/// gdalwarp; an alpha band elsewhere is warped as data). The raster info tells it three ways: it leaves that band out of
+/// the list of bands (a sensor it detects without a profile), names it Alpha, or gives it the colour interpretation
+/// Alpha under the name of a profile that counts it among its bands (a 16-bit RGB raster with an alpha band matched by
+/// a generic 4-band profile is listed Blue, Green, Red, NIR): that band is then listed as Alpha, the name a band subset
+/// finds it by. The list is that of the GeoTIFF, the native format of the coverage: a PNG or a JPEG of a region shows
+/// the first three bands as the map does.
 /// </remarks>
 public sealed class WcsCoverageBands
 {
@@ -87,8 +91,10 @@ public sealed class WcsCoverageBands
             raw.Add(i < info.BandNames.Count ? info.BandNames[i] : i == count - 1 ? SourceAlphaName : $"band{i + 1}");
         }
 
-        var hasAlpha = count > 0 && (info.BandNames.Count < count ||
-                                     string.Equals(raw[^1], SourceAlphaName, StringComparison.OrdinalIgnoreCase));
+        var hasAlpha = count > 0 && (info.BandNames.Count < count || IsAlpha(raw[^1]) ||
+                                     IsAlpha(ColorInterpretationOf(info, count - 1)));
+        // The alpha band of the raster goes by the name of what it is, not by the name of a profile that took it for data
+        if (hasAlpha && !IsAlpha(raw[^1])) raw[^1] = SourceAlphaName;
         var appendsAlpha = count > 0 && !hasAlpha;
 
         var names = new List<string>(count + 1);
@@ -98,6 +104,13 @@ public sealed class WcsCoverageBands
 
         return new WcsCoverageBands([.. names.Select((name, i) => new WcsBand(i + 1, name))], raw, appendsAlpha);
     }
+
+    private static bool IsAlpha(string? name) =>
+        string.Equals(name, SourceAlphaName, StringComparison.OrdinalIgnoreCase);
+
+    // The colour interpretation the raster info gives the band at the 0-based position, null when it gives none
+    private static string? ColorInterpretationOf(WcsRasterInfo info, int position) =>
+        info.ColorInterpretations is { } colours && position < colours.Count ? colours[position] : null;
 
     // Two bands of one raster can have one name (two grey bands): the others get a number, so that every name picks one band
     private static string Unique(string name, HashSet<string> taken)

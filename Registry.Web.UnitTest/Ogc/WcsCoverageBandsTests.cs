@@ -42,6 +42,36 @@ public class WcsCoverageBandsTests
     }
 
     [Test]
+    public void ALastBandWhoseColourIsAlpha_IsTheAlphaBandOfTheRaster_WhateverItsName()
+    {
+        // A 16-bit RGB raster with an alpha band, matched by a generic 4-band profile: libddb names its bands Blue,
+        // Green, Red, NIR and gives the last one the colour interpretation Alpha
+        var info = new WcsRasterInfo(100, 80, 4, ["Blue", "Green", "Red", "NIR"],
+            ColorInterpretations: ["Red", "Green", "Blue", "Alpha"]);
+
+        var bands = WcsCoverageBands.From(info);
+
+        bands.Count.ShouldBe(4, "the render keeps the alpha band of the raster and adds none");
+        bands.AppendsAlpha.ShouldBeFalse();
+        bands.Names.ShouldBe(["Blue", "Green", "Red", "Alpha"]);
+        bands.Resolve(["Alpha"], "RANGESUBSET").ShouldBe([4]);
+        Should.Throw<OgcException>(() => bands.Resolve(["NIR"], "RANGESUBSET")).Code.ShouldBe("NoSuchField");
+    }
+
+    [Test]
+    public void AnAlphaColourOnABandThatIsNotTheLast_IsData_AndTheRenderAddsItsAlpha()
+    {
+        // The render takes only the last band as the alpha band of the raster; another one is warped as data
+        var info = new WcsRasterInfo(100, 80, 4, ["Gray", "Alpha", "Undefined", "Undefined"],
+            ColorInterpretations: ["Gray", "Alpha", "Undefined", "Undefined"]);
+
+        var bands = WcsCoverageBands.From(info);
+
+        bands.Count.ShouldBe(5);
+        bands.AppendsAlpha.ShouldBeTrue();
+    }
+
+    [Test]
     public void NamesAreXmlNames_AndEveryNameIsOneBand()
     {
         var bands = WcsCoverageBands.From(Info(3, "Gray", "gray", "1 st"));
