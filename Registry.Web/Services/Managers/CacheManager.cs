@@ -3,14 +3,13 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Logging;
 using Registry.Ports;
-using Registry.Web.Exceptions;
 using Registry.Web.Services.Caching;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Managers;
 
@@ -19,6 +18,8 @@ namespace Registry.Web.Services.Managers;
 /// Concurrent misses for the same key share one generation (single-flight), and cache read/write
 /// failures fall back to generating the data instead of failing the request (fail-open).
 /// Seeds registered with a local expiration also keep their entries in process memory.
+/// A generation that fails is never stored; it is logged as an error with its stack unless the API answers its
+/// exception with a 4xx (<see cref="ApiExceptionClassifier.IsClientError"/>), which is the client's error, not a failure.
 /// </summary>
 public class CacheManager : ICacheManager
 {
@@ -215,16 +216,14 @@ public class CacheManager : ICacheManager
             _logger.LogDebug("Generation of key {Key} canceled", key);
             throw;
         }
-        catch (RegistryException ex) when (ex.StatusCode < StatusCodes.Status500InternalServerError)
-        {
-            // The provider's answer to the request (a tile outside the data): not a failure of the generation, the
-            // API logs it once at its own level
-            _logger.LogDebug("No data for key {Key}: {Reason}", key, ex.Message);
-            throw;
-        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to generate data for key: {Key}", key);
+            // The answer to the request, which the API gives with a 4xx (a tile outside the data, an unknown formula,
+            // band or colormap), is not a failure of the generation: the API logs it once at its own level
+            if (ApiExceptionClassifier.IsClientError(ex))
+                _logger.LogDebug("No data for key {Key}: {Reason}", key, ex.Message);
+            else
+                _logger.LogError(ex, "Failed to generate data for key: {Key}", key);
             throw;
         }
     }

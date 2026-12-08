@@ -213,6 +213,22 @@ public sealed class TileRefusalHttpTests : IDisposable
         body["detail"]!.GetValue<string>().ShouldStartWith("Cannot tile");
     }
 
+    // A visualization libddb refuses (an unknown formula) is the client's error: 400 with libddb's message and one line
+    // of the API without a stack (the tile cache logged it as an error with its stack)
+    [Test]
+    public async Task StyledTileWithAnUnknownFormula_Is400_WithoutAnErrorLog()
+    {
+        StyledTileFails(new DdbInvalidArgumentsException("Unknown formula: NOPE"));
+
+        var (status, body) = await GetAsync("tiles-ex", "&formula=NOPE");
+
+        status.ShouldBe(HttpStatusCode.BadRequest);
+        body["detail"]!.GetValue<string>().ShouldBe("Unknown formula: NOPE");
+        var logged = LoggedAbout("Unknown formula");
+        logged.ShouldNotBeEmpty();
+        logged.ShouldAllBe(r => r.Level == LogLevel.Information && r.Exception == null);
+    }
+
     [Test]
     public async Task AFailureOfTheRender_Is500_WithItsErrorLog()
     {

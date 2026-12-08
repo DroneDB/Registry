@@ -79,7 +79,7 @@ public static class ApiExceptionClassifier
     /// </summary>
     public static void Log(ILogger logger, ApiErrorDescriptor descriptor, Exception exception, HttpRequest request)
     {
-        if (descriptor.StatusCode >= StatusCodes.Status500InternalServerError)
+        if (IsServerFault(descriptor))
         {
             logger.Log(descriptor.Level, exception, "Exception in {Path}", request.Path);
             return;
@@ -90,6 +90,17 @@ public static class ApiExceptionClassifier
         logger.Log(descriptor.Level, "{Method} {Path} -> {StatusCode}: {Message}", request.Method, request.Path,
             descriptor.StatusCode, message);
     }
+
+    /// <summary>
+    /// Whether <paramref name="ex"/> is the client's error: one the API answers with a 4xx (a refused argument such as an
+    /// unknown formula, band or colormap, a file its reader refused, nothing found, a denial). It is expected traffic,
+    /// which the API logs once as a line without a stack (<see cref="Log"/>), so a layer below the API that sees it go by
+    /// does not log it as a failure of its own. A cancellation is not one: only the API knows whether the client went away.
+    /// </summary>
+    public static bool IsClientError(Exception ex) => !IsServerFault(Classify(ex, authenticated: false));
+
+    private static bool IsServerFault(ApiErrorDescriptor descriptor) =>
+        descriptor.StatusCode >= StatusCodes.Status500InternalServerError;
 
     /// <summary>
     /// Classifies <paramref name="ex"/> for <paramref name="request"/>: whether it is authenticated and

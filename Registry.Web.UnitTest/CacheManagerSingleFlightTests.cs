@@ -1,11 +1,15 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
+using Registry.Ports.DroneDB;
+using Registry.Web.Exceptions;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Shouldly;
@@ -15,7 +19,8 @@ namespace Registry.Web.Test;
 /// <summary>
 /// Concurrent misses for one key share a single generation, cache I/O failures fall back
 /// to generating the data, and invalidation never lets a pre-invalidation generation be reused
-/// or stored.
+/// or stored. A generation the client's request made fail (a 4xx of the API) is not logged as a
+/// failure; any other failure of a generation is logged as an error with its stack.
 /// </summary>
 [TestFixture]
 public class CacheManagerSingleFlightTests
@@ -191,6 +196,67 @@ public class CacheManagerSingleFlightTests
         // The failed flight is gone: the next call generates again.
         (await _sut.GetAsync(Seed, Category, "a")).ShouldBe(Payload);
         _invocations.ShouldBe(2);
+    }
+
+    // What the API answers with a 4xx: a refused argument of libddb (an unknown formula, band or colormap), a file its
+    // reader refused, nothing found, a validator's refusal and the Registry's own client errors
+    private static readonly Exception[] ClientErrors =
+    [
+        new DdbInvalidArgumentsException("Unknown formula: NOPE"),
+        new DdbInvalidContentException("Not a raster"),
+        new DdbNotFoundException("No such band"),
+        new ArgumentException("Invalid rescale"),
+        new BadRequestException("Invalid colormap"),
+        new TileOutsideDataException(new DdbException("Out of bounds"))
+    ];
+
+    // What the API answers with a 5xx: a failure of the render, of the disk or of the native library
+    private static readonly Exception[] ServerFaults =
+    [
+        new InvalidOperationException("render failed"),
+        new DdbException("GDAL cannot read block 3"),
+        new IOException("disk read error"),
+        new DdbRetryableException("disk full")
+    ];
+
+    private CacheManager LoggingTo(CapturingLogger<CacheManager> logger) =>
+        new(_store, logger, new NullCacheKeyScanner(NullLogger<NullCacheKeyScanner>.Instance));
+
+    [TestCaseSource(nameof(ClientErrors))]
+    public async Task AClientErrorOfTheGeneration_ReachesTheCallerAsItIs_WithoutAnErrorLogOrAStack(Exception refusal)
+    {
+        var logger = new CapturingLogger<CacheManager>();
+        var sut = LoggingTo(logger);
+        sut.Register(Seed, _ =>
+        {
+            Interlocked.Increment(ref _invocations);
+            return Task.FromException<byte[]>(refusal);
+        });
+
+        (await Should.ThrowAsync<Exception>(sut.GetAsync(Seed, Category, "a"))).ShouldBeSameAs(refusal);
+
+        logger.Records.ShouldNotContain(r => r.Level >= LogLevel.Warning);
+        logger.Records.ShouldNotContain(r => r.Exception != null);
+        logger.Records.ShouldContain(r => r.Level == LogLevel.Debug && r.Message.Contains(refusal.Message));
+
+        // Nothing is kept of the refusal: the next request asks the generator again
+        (await _store.PeekAsync(Key("a"))).ShouldBeNull();
+        await Should.ThrowAsync<Exception>(sut.GetAsync(Seed, Category, "a"));
+        _invocations.ShouldBe(2);
+    }
+
+    [TestCaseSource(nameof(ServerFaults))]
+    public async Task AFailureOfTheGeneration_ReachesTheCaller_WithAnErrorLogAndItsStack(Exception failure)
+    {
+        var logger = new CapturingLogger<CacheManager>();
+        var sut = LoggingTo(logger);
+        sut.Register(Seed, _ => Task.FromException<byte[]>(failure));
+
+        (await Should.ThrowAsync<Exception>(sut.GetAsync(Seed, Category, "a"))).ShouldBeSameAs(failure);
+
+        logger.Records.ShouldContain(r => r.Level == LogLevel.Error && r.Exception == failure &&
+                                          r.Message.StartsWith("Failed to generate data for key", StringComparison.Ordinal));
+        (await _store.PeekAsync(Key("a"))).ShouldBeNull();
     }
 
     [Test]
