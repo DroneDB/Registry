@@ -265,14 +265,16 @@ public sealed class ArchiveExtractTool : HeavyToolBase<ArchiveExtractTool.Parame
 
         // Index, queue the builds of the buildable files (children of this task), invalidate the caches
         await _indexer.IndexAsync(new TaskFiles(ctx.Ddb, ctx.Dataset, request.OrgSlug, request.DsSlug,
-            extractedPaths, ctx.BuildQueue, ctx.TaskId, "extracted files"), progress, ct);
+            extractedPaths, ctx.BuildQueue, ctx.TaskId, "extracted files", ExtractedShare, IndexedShare), progress, ct);
 
-        // Optionally remove the source archive (index entry + physical file). The task commits first (FR-XC-27): from
-        // here it is never cancelled nor rolled back, and a cancel that came first refuses the commit (it throws: the
-        // archive stays and the extraction is rolled back)
+        // The task commits before it reports its end: from here it is never cancelled nor rolled back, and a
+        // cancel that came first refuses the commit (it throws: the extraction is rolled back, the archive stays), so a
+        // cancelled run never logs "Extraction complete" nor reaches 100 %
+        await ctx.WriteRecord.MarkCommittedAsync(ct);
+
+        // Optionally remove the source archive (index entry + physical file), once committed
         if (deleteArchive)
         {
-            await ctx.WriteRecord.MarkCommittedAsync(ct);
             try
             {
                 ctx.Ddb.Remove(sourcePath);
@@ -304,9 +306,14 @@ public sealed class ArchiveExtractTool : HeavyToolBase<ArchiveExtractTool.Parame
             return;
         }
 
-        progress.Report(new HeavyToolProgress(p.Total > 0 ? (double)p.Done / p.Total : -1, "extracting",
+        progress.Report(new HeavyToolProgress(p.Total > 0 ? ExtractedShare * p.Done / p.Total : -1, "extracting",
             Message: p.Key.Length > 0 ? p.Key : null));
     }
+
+    // The progress of a run: the extraction up to ExtractedShare, the indexing up to IndexedShare, and 1 only for the end
+    // of a committed run (the "done" report)
+    private const double ExtractedShare = 0.9;
+    private const double IndexedShare = 0.99;
 
     // Reports inline (System.Progress<T> posts to the thread pool)
     private sealed class CallbackProgress<T>(Action<T> report) : IProgress<T>

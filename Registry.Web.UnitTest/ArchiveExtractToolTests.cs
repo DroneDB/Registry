@@ -559,6 +559,60 @@ public class ArchiveExtractToolTests
         File.Exists(Path.Combine(_dir, "vectors", "tool.exe")).ShouldBeFalse();
     }
 
+    // A cancel that came during the run refuses its commit: the run ends as cancelled, without the summary of a finished
+    // extraction and without reaching 100 % (it logged "Extraction complete" and read "Cancelled at 100 % done")
+    [Test]
+    public async Task ExecuteAsync_ACancelThatCameFirst_EndsTheRunWithoutTheCompletionReport()
+    {
+        var local = Path.Combine(_dir, "flight.zip");
+        CreateZip(local, "a.txt", "hello");
+        var ddb = MockDdb("flight.zip", local);
+        var ctx = ExecutionContext(ddb);
+        var record = new FakeTaskWriteRecorder { RefuseCommit = true };
+        ctx.SetupGet(c => c.WriteRecord).Returns(record);
+        var reports = new List<HeavyToolProgress>();
+        var (tool, _) = CreateTool();
+
+        await Should.ThrowAsync<TaskWriteRecordClosedException>(() => tool.ExecuteAsync(
+            Request(new { sourcePath = "flight.zip" }), ctx.Object, new SyncReports(reports), CancellationToken.None));
+
+        reports.ShouldNotBeEmpty();
+        reports.ShouldAllBe(r => r.Fraction < 1, "a cancelled run reads as 100 % done");
+        reports.ShouldNotContain(r => r.Phase == "done");
+        reports.Select(r => r.LogChunk).ShouldNotContain(l => l != null && l.Contains("Extraction complete"));
+        record.Committed.ShouldBeFalse();
+    }
+
+    // A run that is not cancelled commits before its end, which alone reads 100 %
+    [Test]
+    public async Task ExecuteAsync_ARunThatIsNotCancelled_CommitsBeforeItsCompletionReport()
+    {
+        var local = Path.Combine(_dir, "flight.zip");
+        CreateZip(local, "a.txt", "hello");
+        var ddb = MockDdb("flight.zip", local);
+        var ctx = ExecutionContext(ddb);
+        var record = new FakeTaskWriteRecorder();
+        var reports = new List<HeavyToolProgress>();
+        var committedBeforeTheEnd = false;
+        record.OnCommit = () => committedBeforeTheEnd = reports.All(r => r.Phase != "done");
+        ctx.SetupGet(c => c.WriteRecord).Returns(record);
+        var (tool, _) = CreateTool();
+
+        await tool.ExecuteAsync(Request(new { sourcePath = "flight.zip" }), ctx.Object, new SyncReports(reports),
+            CancellationToken.None);
+
+        committedBeforeTheEnd.ShouldBeTrue();
+        reports[^1].Phase.ShouldBe("done");
+        reports[^1].Fraction.ShouldBe(1);
+        reports[^1].LogChunk!.ShouldContain("Extraction complete: 1 extracted, 0 skipped");
+        reports.Take(reports.Count - 1).ShouldAllBe(r => r.Fraction < 1);
+    }
+
+    private sealed class SyncReports(List<HeavyToolProgress> reports) : IProgress<HeavyToolProgress>
+    {
+        public void Report(HeavyToolProgress value) => reports.Add(value);
+    }
+
     private sealed class SyncLog(System.Collections.Generic.List<string> lines) : IProgress<HeavyToolProgress>
     {
         public void Report(HeavyToolProgress value)
