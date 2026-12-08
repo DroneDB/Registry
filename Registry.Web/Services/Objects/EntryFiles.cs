@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Registry.Ports;
+using Registry.Ports.DroneDB;
 
 namespace Registry.Web.Services.Objects;
 
@@ -98,4 +99,11 @@ internal static class EntryFiles
         fs.Delete(path);
         return true;
     }
+
+    /// <summary>The files of <paramref name="entry"/> the index lists: the entry itself, or every file under a folder.</summary>
+    public static string[] IndexedFilesOf(this IDDB ddb, Entry entry) =>
+        entry.Type == EntryType.Directory
+            ? ddb.FindSummaries(EntryQuery.Under(entry.Path)).Where(item => item.Type != EntryType.Directory)
+                .Select(item => item.Path).ToArray()
+            : [entry.Path];
 }

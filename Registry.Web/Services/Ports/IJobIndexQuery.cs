@@ -30,6 +30,13 @@ public interface IJobIndexQuery
         IReadOnlyCollection<string> paths, CancellationToken ct = default);
 
     /// <summary>
+    /// The not-yet-finished jobs of <paramref name="toolId"/> of the given paths and of every path under them (the
+    /// files of a folder), each once. Paths compare as libddb names them, letter case included.
+    /// </summary>
+    Task<JobIndex[]> GetActiveUnderAsync(string orgSlug, string dsSlug, string toolId,
+        IReadOnlyCollection<string> paths, CancellationToken ct = default);
+
+    /// <summary>
     /// The most recent <paramref name="toolId"/> job of each given path that has one: its id, state and method text.
     /// Reads only those columns of the jobs of those paths, never the whole dataset history.
     /// </summary>

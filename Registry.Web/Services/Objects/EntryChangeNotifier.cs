@@ -6,8 +6,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Registry.Common;
 using Registry.Ports;
+using Registry.Ports.DroneDB;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Builds;
+using Registry.Web.Services.HeavyTasks;
+using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using static Registry.Web.Services.CacheCategories;
@@ -17,27 +20,34 @@ namespace Registry.Web.Services.Objects;
 /// <summary>
 /// What an entry command changes beyond its entries, at once (uploads coalesce their caches,
 /// <see cref="IDatasetChangeCoalescer"/>): the dataset thumbnail when a thumbnail candidate changed, the dataset's OGC
-/// documents, for entries that arrive, the pending builds that waited for them, and, for entries that leave, the waits
-/// for files of their builds (<see cref="IBuildNotificationRecorder.EntriesLeftAsync"/>). The entries have changed
-/// already when it is told: a notification that fails is logged, never the failure of the command that changed them
-/// (a client told that a completed move failed would retry it against a source that is gone).
+/// documents, for entries that arrive, their builds and the pending builds that waited for them, and, for entries that
+/// leave, the builds queued for them and the waits for files of their builds
+/// (<see cref="IBuildNotificationRecorder.EntriesLeftAsync"/>). A build is queued for the path of its entry, so an
+/// entry that moves takes no build along: the move withdraws the builds of the path it leaves and queues one at the
+/// path it comes to. The entries have changed already when it is told: a notification that fails is logged, never
+/// the failure of the command that changed them (a client told that a completed move failed would retry it against a
+/// source that is gone).
 /// </summary>
 public sealed class EntryChangeNotifier
 {
     private readonly ICacheManager _cache;
     private readonly IOgcLayerCatalog _ogcCatalog;
     private readonly BuildScheduler _builds;
+    private readonly IJobIndexQuery _jobIndex;
+    private readonly IBackgroundJobsProcessor _jobs;
     private readonly IBuildNotificationRecorder _notifications;
     private readonly string[] _thumbnailCandidates;
     private readonly ILogger<EntryChangeNotifier> _logger;
 
     public EntryChangeNotifier(ICacheManager cache, IOgcLayerCatalog ogcCatalog, BuildScheduler builds,
-        IBuildNotificationRecorder notifications, IOptions<ThumbnailOptions> thumbnails,
-        ILogger<EntryChangeNotifier> logger)
+        IJobIndexQuery jobIndex, IBackgroundJobsProcessor jobs, IBuildNotificationRecorder notifications,
+        IOptions<ThumbnailOptions> thumbnails, ILogger<EntryChangeNotifier> logger)
     {
         _cache = cache;
         _ogcCatalog = ogcCatalog;
         _builds = builds;
+        _jobIndex = jobIndex;
+        _jobs = jobs;
         _notifications = notifications;
         _thumbnailCandidates = thumbnails.Value.Candidates;
         _logger = logger;
@@ -45,13 +55,45 @@ public sealed class EntryChangeNotifier
 
     /// <summary>
     /// Entries at <paramref name="paths"/> arrived in the dataset (moved, copied or transferred into it): the caches of
-    /// <see cref="EntriesChangedAsync"/>, then the retry of the pending builds that waited for a file of that name
+    /// <see cref="EntriesChangedAsync"/>, a build of each of their files that is buildable and not built
+    /// (<see cref="BuildScheduler.QueueUnbuiltAsync"/>: a build that was queued for the path a file had before is no
+    /// build of the path it has now), then the retry of the pending builds that waited for a file of that name
     /// (<see cref="BuildScheduler.RetryPendingAsync"/>, which libddb made due; it never throws).
     /// </summary>
-    public async Task EntriesArrivedAsync(DatasetAccess access, string orgSlug, string dsSlug, IEnumerable<string> paths)
+    /// <returns>The builds queued for the files that arrived (none when they could not be queued: logged).</returns>
+    public async Task<IReadOnlyList<QueuedBuild>> EntriesArrivedAsync(DatasetAccess access, string orgSlug,
+        string dsSlug, IReadOnlyCollection<string> paths)
     {
         await EntriesChangedAsync(orgSlug, dsSlug, paths);
-        await _builds.RetryPendingAsync(BuildTarget.Of(access, orgSlug, dsSlug));
+
+        var target = BuildTarget.Of(access, orgSlug, dsSlug);
+        var queued = await BestEffort.GetAsync(
+            () => _builds.QueueUnbuiltAsync(target, [.. paths.SelectMany(p => FilesAt(access.Ddb, p))]),
+            ex =>
+            {
+                _logger.LogWarning(ex, "Cannot queue the builds of {Count} entries that arrived in {OrgSlug}/{DsSlug}",
+                    paths.Count, orgSlug, dsSlug);
+                return [];
+            });
+
+        await _builds.RetryPendingAsync(target);
+        return queued;
+    }
+
+    /// <summary>
+    /// Entries at <paramref name="paths"/> left the dataset of <paramref name="access"/> (deleted, or moved to another
+    /// path or dataset): the builds queued for them, and for the files under them, that no worker has started are
+    /// withdrawn (they would fail on a path the index no longer has; a build of a file that is still at its path, one
+    /// that arrived in a moved folder after its copy was made, stays), then <see cref="EntriesLeftAsync(string, string, IReadOnlyCollection{string})"/>.
+    /// A build that has started ends without building when it finds its entry gone.
+    /// </summary>
+    public async Task EntriesLeftAsync(DatasetAccess access, string orgSlug, string dsSlug,
+        IReadOnlyCollection<string> paths)
+    {
+        await BestEffort.RunAsync(() => WithdrawBuildsAsync(access.Ddb, orgSlug, dsSlug, paths),
+            ex => _logger.LogWarning(ex, "Cannot withdraw the builds of {Count} entries that left {OrgSlug}/{DsSlug}",
+                paths.Count, orgSlug, dsSlug));
+        await EntriesLeftAsync(orgSlug, dsSlug, paths);
     }
 
     /// <summary>
@@ -76,6 +118,21 @@ public sealed class EntryChangeNotifier
                 ex, "Cannot invalidate the dataset thumbnail of {OrgSlug}/{DsSlug}", orgSlug, dsSlug));
 
         await _ogcCatalog.InvalidateAsync(orgSlug, dsSlug);
+    }
+
+    // The files of the entry at `path` the index lists (none when it is gone)
+    private static string[] FilesAt(IDDB ddb, string path) =>
+        ddb.GetEntry(path) is { } entry ? ddb.IndexedFilesOf(entry) : [];
+
+    private async Task WithdrawBuildsAsync(IDDB ddb, string orgSlug, string dsSlug, IReadOnlyCollection<string> paths)
+    {
+        var jobs = await _jobIndex.GetActiveUnderAsync(orgSlug, dsSlug, HeavyToolIds.Build, paths);
+        foreach (var job in jobs.Where(j => j.Path != null && !ddb.EntryExists(j.Path)))
+        {
+            if (TaskCanceller.DeleteIfNotStarted(_jobs, job.JobId, _logger))
+                _logger.LogInformation("Withdrew build {JobId} of '{Path}' in {OrgSlug}/{DsSlug}: the entry left the path",
+                    job.JobId, job.Path, orgSlug, dsSlug);
+        }
     }
 
     private async Task InvalidateDatasetThumbnailAsync(string orgSlug, string dsSlug)

@@ -13,8 +13,9 @@ namespace Registry.Web.Services.HeavyTasks;
 
 /// <summary>
 /// What a task tells a dataset when entries left it (its rollback, the sources Merge deletes): the entry change
-/// notification of the entry commands (<see cref="EntryChangeNotifier.EntriesLeftAsync"/>: OGC catalog, dataset
-/// thumbnail, waits of builds) on the web host, the dataset caches (<see cref="IDatasetCacheInvalidator"/>) on a
+/// notification of the entry commands
+/// (<see cref="EntryChangeNotifier.EntriesLeftAsync(string, string, IReadOnlyCollection{string})"/>: OGC catalog,
+/// dataset thumbnail, waits of builds) on the web host, the dataset caches (<see cref="IDatasetCacheInvalidator"/>) on a
 /// processing node, which has no notifier. The entries are gone already: a failure is logged, never thrown.
 /// </summary>
 public sealed class TaskEntryChanges

@@ -39,6 +39,15 @@ public sealed class TaskCanceller
         EnqueuedState.StateName
     ];
 
+    /// <summary>
+    /// Deletes job <paramref name="jobId"/> while no worker has started it, so it never runs: true when it was deleted.
+    /// A job that runs or has ended is left as it is. Twice: a job that moved from one of these states to another
+    /// while they were tried. Nothing is rolled back: for a job that writes no dataset files (a build), or before the
+    /// rollback of <see cref="EndAsync"/>.
+    /// </summary>
+    public static bool DeleteIfNotStarted(IBackgroundJobsProcessor processor, string jobId, ILogger logger) =>
+        DeleteJob(processor, jobId, NotStartedStates, logger) || DeleteJob(processor, jobId, NotStartedStates, logger);
+
     public TaskCanceller(IBackgroundJobsProcessor processor, IJobIndexWriter writer, ITaskWriteRecordStore records,
         ITaskRollback rollback, ILogger<TaskCanceller> logger, IUserTaskSlots? slots = null)
     {
@@ -68,9 +77,8 @@ public sealed class TaskCanceller
     /// <summary>Ends the job of a task whose cancel is recorded (<see cref="RequestAsync"/>); false when it ended by itself meanwhile.</summary>
     public async Task<bool> EndAsync(string jobId, string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        // Deleted before a worker took it: it never runs, so nothing else rolls it back. Twice: a job that moved from one
-        // of these states to another while they were tried
-        if (DeleteJob(jobId, NotStartedStates) || DeleteJob(jobId, NotStartedStates))
+        // Deleted before a worker took it: it never runs, so nothing else rolls it back
+        if (DeleteIfNotStarted(_processor, jobId, _logger))
         {
             await RollBackAsync(jobId);
             return true;
@@ -78,7 +86,7 @@ public sealed class TaskCanceller
 
         // Running: its worker rolls back when it sees its job deleted. Only from Processing, never from any state: a job
         // that ended meanwhile (Succeeded, Failed) keeps its end
-        if (DeleteJob(jobId, [ProcessingState.StateName]))
+        if (DeleteJob(_processor, jobId, [ProcessingState.StateName], _logger))
             return true;
 
         // Ended meanwhile, or in no state the cancel knows: the task stays as it is. Only a task whose job the store no
@@ -114,23 +122,24 @@ public sealed class TaskCanceller
             ex => _logger.LogError(ex, "Cannot roll back the cancelled task {JobId}", jobId));
 
     // True when the job was in one of the states and is deleted
-    private bool DeleteJob(string jobId, string[] fromStates)
+    private static bool DeleteJob(IBackgroundJobsProcessor processor, string jobId, string[] fromStates,
+        ILogger logger)
     {
         try
         {
             foreach (var state in fromStates)
-                if (_processor.Delete(jobId, state))
+                if (processor.Delete(jobId, state))
                     return true;
             return false;
         }
         catch (FormatException ex)
         {
-            _logger.LogDebug(ex, "Job id {JobId} is not one of the job store", jobId);
+            logger.LogDebug(ex, "Job id {JobId} is not one of the job store", jobId);
             return false;
         }
         catch (ArgumentException ex)
         {
-            _logger.LogDebug(ex, "Job id {JobId} is not one of the job store", jobId);
+            logger.LogDebug(ex, "Job id {JobId} is not one of the job store", jobId);
             return false;
         }
     }

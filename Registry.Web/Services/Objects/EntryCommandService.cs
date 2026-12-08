@@ -130,17 +130,21 @@ public sealed class EntryCommandService : IEntryCommandService
 
         var updatedEntry = ddb.GetEntry(dest) ?? throw new DdbException($"Cannot find destination '{dest}' after move");
 
-        // A file with another extension may be another type: built again when it is buildable
-        string? queuedBuild = null;
-        if (!string.Equals(Path.GetExtension(source), Path.GetExtension(dest), StringComparison.OrdinalIgnoreCase))
-            queuedBuild = await _jobs.RebuildIfBuildableAsync(access, orgSlug, dsSlug, updatedEntry);
-        if (queuedBuild != null)
-            _logger.LogInformation("Extension changed and file is buildable, triggered a build of '{Path}'", dest);
+        // The entry left its old path: the builds queued for it there are withdrawn, and the files that are not built
+        // yet get a build at their new path; a companion renamed to the name its main file expects unblocks the build
+        // that waited for it
+        await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, [source]);
+        var arrived = await _changes.EntriesArrivedAsync(access, orgSlug, dsSlug, [dest]);
+        string? queuedBuild = arrived.Any(b => b.Path == dest) ? dest : null;
 
-        // The entry left its old path; a companion renamed to the name its main file expects unblocks the build that
-        // waited for it
-        await _changes.EntriesLeftAsync(orgSlug, dsSlug, [source]);
-        await _changes.EntriesArrivedAsync(access, orgSlug, dsSlug, [dest]);
+        // A file with another extension may be another type: built again when it is buildable
+        if (queuedBuild == null &&
+            !string.Equals(Path.GetExtension(source), Path.GetExtension(dest), StringComparison.OrdinalIgnoreCase))
+        {
+            queuedBuild = await _jobs.RebuildIfBuildableAsync(access, orgSlug, dsSlug, updatedEntry);
+            if (queuedBuild != null)
+                _logger.LogInformation("Extension changed and file is buildable, triggered a build of '{Path}'", dest);
+        }
 
         // A moved .prj changes the drawings it was next to and those it is next to now; a moved folder takes both along
         if (!isFolder)
@@ -228,7 +232,7 @@ public sealed class EntryCommandService : IEntryCommandService
         foreach (var path in paths)
             RemoveEntry(ddb, path);
 
-        await _changes.EntriesLeftAsync(orgSlug, dsSlug, paths);
+        await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, paths);
         await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, paths);
     }
 
@@ -274,7 +278,7 @@ public sealed class EntryCommandService : IEntryCommandService
         }
 
         if (deleted.Count > 0)
-            await _changes.EntriesLeftAsync(orgSlug, dsSlug, deleted);
+            await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, deleted);
 
         await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, deleted);
 

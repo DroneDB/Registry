@@ -3,6 +3,7 @@ using System.IO;
 using Hangfire;
 using Hangfire.Server;
 using Microsoft.Extensions.Logging;
+using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
@@ -253,7 +254,7 @@ public class DdbJobs : DdbRetriedJob
             console.Debug("Running build on at most {Threads} thread(s)", threads);
         else
             console.Debug("Running build");
-        var skipped = false;
+        string? skipped = null;
         try
         {
             // null: the whole dataset
@@ -269,7 +270,7 @@ public class DdbJobs : DdbRetriedJob
             // Benign: the lock holder is doing the work. Throwing here would trip
             // AutomaticRetry -> Failed -> BuildJobFailureFilter and wrongly invalidate the cache.
             console.Debug("Build lock currently held by another process ({Reason}); skipping", ex.Message);
-            skipped = true;
+            skipped = "lock held elsewhere";
         }
         catch (OperationCanceledException)
         {
@@ -277,6 +278,15 @@ public class DdbJobs : DdbRetriedJob
             // at its next checkpoint and left no partial artifact: not a build failure
             console.Debug("Build canceled");
             throw;
+        }
+        catch (Exception ex) when (path != null && EntryLeft(ddb, path))
+        {
+            // The build is of the entry at its path when the job runs: an entry that left the path since it was queued
+            // (a move, a rename, a delete) has nothing to build there, and its build is not a failure. Whoever moved it
+            // queued a build at the path it has now
+            console.Info("{Path} is no longer in the dataset: nothing to build ({Error})", path,
+                JobLogText.ScrubDatasetPath(JobLogText.Describe(ex), ddb.DatasetFolderPath));
+            skipped = "the entry left its path";
         }
         catch (Exception ex)
         {
@@ -292,8 +302,14 @@ public class DdbJobs : DdbRetriedJob
             throw;
         }
 
-        console.Debug(skipped ? "Done build (skipped: lock held elsewhere)" : "Done build");
+        if (skipped != null)
+            console.Debug("Done build (skipped: {Reason})", skipped);
+        else
+            console.Debug("Done build");
     }
+
+    // Whether the index no longer has the entry at `path`; an index that cannot tell keeps the failure as it is
+    private static bool EntryLeft(IDDB ddb, string path) => BestEffort.Get(() => !ddb.EntryExists(path), _ => false);
 
     /// <summary>The pending-build work, run in the calling job (see <see cref="BuildNow"/>).</summary>
     public void BuildPendingNow(IDDB ddb, PerformContext? context)

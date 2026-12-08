@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -49,6 +50,31 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
         }
 
         return result;
+    }
+
+    public async Task<JobIndex[]> GetActiveUnderAsync(string orgSlug, string dsSlug, string toolId,
+        IReadOnlyCollection<string> paths, CancellationToken ct = default)
+    {
+        var result = new Dictionary<string, JobIndex>(StringComparer.Ordinal);
+
+        foreach (var path in paths.Distinct())
+        {
+            var below = path + "/";
+            var rows = await db.JobIndices
+                .AsNoTracking()
+                .Where(x => x.OrgSlug == orgSlug && x.DsSlug == dsSlug && x.ToolId == toolId &&
+                            ActiveStates.Contains(x.CurrentState) &&
+                            (x.Path == path || x.Path!.StartsWith(below)))
+                .ToArrayAsync(ct);
+
+            // A collation that ignores the letter case finds another entry's jobs too: only the exact ones count
+            foreach (var row in rows.Where(r =>
+                         string.Equals(r.Path, path, StringComparison.Ordinal) ||
+                         r.Path!.StartsWith(below, StringComparison.Ordinal)))
+                result.TryAdd(row.JobId, row);
+        }
+
+        return [.. result.Values];
     }
 
     public async Task<IReadOnlyDictionary<string, LatestJob>> GetLatestJobsByPathAsync(string orgSlug, string dsSlug,

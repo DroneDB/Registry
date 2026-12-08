@@ -59,7 +59,8 @@ public sealed class EntryTransferService : IEntryTransferService
         // there, as a delete does; reading it is enough only for a copy. Both checks come before anything is written
         // to the destination, which takes the right to upload.
         var sourceAction = keepSource ? PermissionMatrix.EntryCopyToDataset : PermissionMatrix.EntryDeleteSource;
-        var sourceDdb = (await _access.ResolveAsync(sourceOrgSlug, sourceDsSlug, sourceAction, ct: ct)).Ddb;
+        var sourceAccess = await _access.ResolveAsync(sourceOrgSlug, sourceDsSlug, sourceAction, ct: ct);
+        var sourceDdb = sourceAccess.Ddb;
         var destAccess = await _access.ResolveAsync(destOrgSlug, destDsSlug, PermissionMatrix.EntryUpload, ct: ct);
         var destDdb = destAccess.Ddb;
 
@@ -71,7 +72,7 @@ public sealed class EntryTransferService : IEntryTransferService
         var sourceEntry = sourceDdb.GetEntry(sourcePath)
                           ?? throw new NotFoundException("Cannot find source entry: '" + sourcePath + "'");
         var isFolder = sourceEntry.Type == EntryType.Directory;
-        var files = FilesOf(sourceDdb, sourceEntry, sourcePath);
+        var files = sourceDdb.IndexedFilesOf(sourceEntry);
 
         EnsureNoLiveBuild(sourceDdb, sourceEntry, sourcePath, files);
 
@@ -151,9 +152,10 @@ public sealed class EntryTransferService : IEntryTransferService
 
         // After the commit: what the datasets tell their watchers is not a reason to undo the transfer
         if (!keepSource)
-            await _changes.EntriesLeftAsync(sourceOrgSlug, sourceDsSlug, [sourcePath]);
+            await _changes.EntriesLeftAsync(sourceAccess, sourceOrgSlug, sourceDsSlug, [sourcePath]);
 
-        // The transferred files may be what pending builds of the destination waited for
+        // The transferred files that are not built yet are built there, and they may be what pending builds of the
+        // destination waited for
         await _changes.EntriesArrivedAsync(destAccess, destOrgSlug, destDsSlug, [destPath]);
 
         _logger.LogInformation("Transfer OK");
@@ -194,7 +196,7 @@ public sealed class EntryTransferService : IEntryTransferService
             throw new BadRequestException("Cannot copy a DroneDB file");
 
         var isFolder = sourceEntry.Type == EntryType.Directory;
-        EnsureNoLiveBuild(ddb, sourceEntry, source, FilesOf(ddb, sourceEntry, source));
+        EnsureNoLiveBuild(ddb, sourceEntry, source, ddb.IndexedFilesOf(sourceEntry));
 
         // A folder of the destination that is a file cannot hold it, and what the disk has at the name without the
         // index listing it is not replaced: refused before anything is written
@@ -242,8 +244,8 @@ public sealed class EntryTransferService : IEntryTransferService
 
         // Builds are named by content hash: the copy's content is the source's, its build serves both
 
-        // After the commit, never undone by what follows: the copy may be what pending builds waited for (a
-        // companion copied under its expected name)
+        // After the commit, never undone by what follows: a copy that is not built yet is built at its path, and the
+        // copy may be what pending builds waited for (a companion copied under its expected name)
         await _changes.EntriesArrivedAsync(access, orgSlug, dsSlug, [dest]);
 
         _logger.LogInformation("Copy OK");
@@ -253,13 +255,6 @@ public sealed class EntryTransferService : IEntryTransferService
     /// <summary>The key of a dataset in the lock of the transfers.</summary>
     private static string LockKey(string orgSlug, string dsSlug) =>
         (orgSlug + "/" + dsSlug).ToLowerInvariant();
-
-    // The files of an entry: the entry itself, or every file under a folder
-    private static string[] FilesOf(IDDB ddb, Entry entry, string path) =>
-        entry.Type == EntryType.Directory
-            ? ddb.FindSummaries(EntryQuery.Under(path)).Where(item => item.Type != EntryType.Directory)
-                .Select(item => item.Path).ToArray()
-            : [path];
 
     /// <summary>
     /// Refuses to copy or transfer an entry while one of its files is being built: one manifest call for the

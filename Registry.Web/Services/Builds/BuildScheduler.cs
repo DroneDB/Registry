@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Registry.Ports.DroneDB;
 using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Jobs;
@@ -66,15 +67,29 @@ public sealed class BuildScheduler
     /// Queues a build of each of <paramref name="paths"/> libddb reports buildable (one manifest call), in order.
     /// </summary>
     /// <returns>The builds queued (the buildable paths).</returns>
-    public async Task<IReadOnlyList<QueuedBuild>> QueueBuildableAsync(BuildTarget target, IReadOnlyList<string> paths,
-        BuildOrigin? origin = null, CancellationToken ct = default)
+    public Task<IReadOnlyList<QueuedBuild>> QueueBuildableAsync(BuildTarget target, IReadOnlyList<string> paths,
+        BuildOrigin? origin = null, CancellationToken ct = default) =>
+        QueueWhereAsync(target, paths, b => b.CanBeBuilt(), origin, ct);
+
+    /// <summary>
+    /// Queues a build of each of <paramref name="paths"/> libddb reports buildable and not built (one manifest call), in
+    /// order: no artifacts, no pending marker that waits for files, no live build. What a file that came to its path by
+    /// a move, a copy or a transfer needs: a build queued for the path it had is no build of the path it has now.
+    /// </summary>
+    /// <returns>The builds queued.</returns>
+    public Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltAsync(BuildTarget target, IReadOnlyList<string> paths,
+        CancellationToken ct = default) =>
+        QueueWhereAsync(target, paths, b => b.CanBeBuilt() && b.Build!.State == BuildState.None, null, ct);
+
+    private async Task<IReadOnlyList<QueuedBuild>> QueueWhereAsync(BuildTarget target, IReadOnlyList<string> paths,
+        Func<EntryBuildArtifacts, bool> due, BuildOrigin? origin, CancellationToken ct)
     {
         if (paths.Count == 0)
             return [];
 
         // One build object per path, in input order (the build manifest)
         var buildable = _artifacts.GetBuilds(target.Ddb, paths)
-            .Where(b => b.CanBeBuilt())
+            .Where(due)
             .ToArray();
         if (buildable.Length == 0)
             return [];

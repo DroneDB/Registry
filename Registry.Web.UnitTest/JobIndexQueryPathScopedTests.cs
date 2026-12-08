@@ -79,6 +79,26 @@ public class JobIndexQueryPathScopedTests
     }
 
     [Test]
+    public async Task GetActiveUnder_ListsTheActiveJobsOfThePathsAndOfTheFilesUnderThem()
+    {
+        Add("file", "f", "Enqueued");
+        Add("in", "f/a.tif", "Enqueued");
+        Add("deep", "f/sub/c.tif", "Scheduled");
+        Add("ended", "f/b.tif", "Failed");
+        Add("sibling", "f2/a.tif", "Enqueued");
+        Add("prefix", "fa.tif", "Enqueued");
+        Add("case", "F/a.tif", "Enqueued");
+        Add("tool", "f/d.tif", "Enqueued", tool: "raster-export");
+        Add("ds", "f/e.tif", "Enqueued", ds: "other");
+        Add("alone", "x.tif", "Processing");
+        await _context.SaveChangesAsync();
+
+        var jobs = await _query.GetActiveUnderAsync("org", "ds", "build", ["f", "x.tif", "f/a.tif"]);
+
+        jobs.Select(j => j.JobId).Order(StringComparer.Ordinal).ShouldBe(["alone", "deep", "file", "in"]);
+    }
+
+    [Test]
     public async Task GetLatestJobsByPath_PicksMostRecentJobPerPath_WithItsIdStateAndMethodText()
     {
         Add("a1", "a.tif", "Failed", minutesAgo: 10);

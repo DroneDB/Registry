@@ -58,6 +58,8 @@ public class DdbJobsTests
         _storage = new InMemoryStorage();
         _ddb = new Mock<IDDB>();
         _ddb.SetupGet(x => x.DatasetFolderPath).Returns(Folder);
+        // The entries a build job names are in the index unless a test removes one
+        _ddb.Setup(x => x.EntryExists(It.IsAny<string>())).Returns(true);
         _ddbManager = new Mock<IDdbManager>();
         _ddbManager.Setup(x => x.Open(Org, Ref)).Returns(() => _ddb.Object);
         var org = Org;
@@ -134,6 +136,34 @@ public class DdbJobsTests
         Logged.ShouldContain(m => m.Contains("Build lock currently held by another process (locked by pid 42); skipping"));
         Logged.ShouldContain(m => m.Contains("Done build (skipped: lock held elsewhere)"));
         Logged.ShouldNotContain(m => m.Contains("Build failed:"));
+    }
+
+    [Test]
+    public void Build_OfAnEntryThatLeftItsPath_EndsWithoutAFailureOrWarning()
+    {
+        // Renamed while the build waited: libddb no longer knows the path the job names
+        _ddb.Setup(x => x.EntryExists("ren/b.tif")).Returns(false);
+        _ddb.Setup(x => x.Build("ren/b.tif", null!, false))
+            .Throws(new DdbException("ren/b.tif is not a valid path in the database"));
+
+        Should.NotThrow(() => Jobs().Build(Org, Ref, "ren/b.tif", false, null));
+
+        Logged.ShouldContain(m => m.Contains("ren/b.tif is no longer in the dataset: nothing to build"));
+        Logged.ShouldContain(m => m.Contains("Done build (skipped: the entry left its path)"));
+        Logged.ShouldNotContain(m => m.Contains("Build failed:"));
+        _log.Entries.ShouldNotContain(e => e.Level >= LogLevel.Warning);
+    }
+
+    [Test]
+    public void Build_FailureOfAnEntryStillAtItsPath_OrOfAnIndexThatCannotTell_IsAFailure([Values] bool indexFails)
+    {
+        if (indexFails)
+            _ddb.Setup(x => x.EntryExists("ortho.tif")).Throws(new DdbBusyException("database is locked"));
+        _ddb.Setup(x => x.Build("ortho.tif", null!, false)).Throws(new DdbException("Cannot open raster"));
+
+        Should.Throw<DdbException>(() => Jobs().Build(Org, Ref, "ortho.tif", false, null));
+
+        Logged.ShouldContain(m => m.Contains("Build failed: DdbException: Cannot open raster"));
     }
 
     [Test]
