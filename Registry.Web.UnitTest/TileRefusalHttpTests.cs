@@ -35,6 +35,8 @@ public sealed class TileRefusalHttpTests : IDisposable
     private const string Org = "tile-refusal-org";
     private const string Ds = "tile-refusal-ds";
     private const string Photo = "photo.jpg";
+    private const string Cloud = "cloud.laz";
+    private const string CloudHash = "b9610d14433d265f2d85019e09d36cbeaa413790a4054b3159df63d24a99d9ae";
 
     private readonly LogCapture _logs = new();
     private RegistryWebFactory _factory = null!;
@@ -63,6 +65,17 @@ public sealed class TileRefusalHttpTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(_datasetFolder, Photo), [1, 2, 3]);
         _factory.DdbWrapper.Setup(d => d.GetEntry(_datasetFolder, Photo))
             .Returns(new Entry { Path = Photo, Hash = "tile-refusal-hash", Type = EntryType.GeoImage, Size = 3 });
+
+        // A point cloud whose COPC is built: its tiles read the COPC
+        await File.WriteAllBytesAsync(Path.Combine(_datasetFolder, Cloud), [1, 2, 3]);
+        _factory.DdbWrapper.Setup(d => d.GetEntry(_datasetFolder, Cloud))
+            .Returns(new Entry { Path = Cloud, Hash = CloudHash, Type = EntryType.PointCloud, Size = 3 });
+        var copc = Path.Combine(_datasetFolder, ".ddb", "build", CloudHash, "copc", "cloud.copc.laz");
+        Directory.CreateDirectory(Path.GetDirectoryName(copc)!);
+        await File.WriteAllBytesAsync(copc, [1, 2, 3]);
+        _factory.DdbWrapper.Setup(d => d.GetBuildArtifacts(_datasetFolder, It.Is<string[]>(p => p.Length == 1 && p[0] == Cloud)))
+            .Returns([TestBuilds.Build(_datasetFolder, Cloud, EntryType.PointCloud, CloudHash, BuildState.Complete,
+                TestBuilds.File(ArtifactRoles.PointCloudCopc, "copc/cloud.copc.laz"))]);
     }
 
     public void Dispose()
@@ -89,11 +102,12 @@ public sealed class TileRefusalHttpTests : IDisposable
             .Throws(failure);
 
     // A tile no earlier test asked for: the tile cache keeps nothing of a failure, but a new tile says so plainly
-    private async Task<(HttpStatusCode Status, JsonObject Body)> GetAsync(string route, string query = "")
+    private async Task<(HttpStatusCode Status, JsonObject Body)> GetAsync(string route, string query = "",
+        string path = Photo)
     {
         var y = ++_tile;
         using var request = new HttpRequestMessage(HttpMethod.Get,
-            $"/orgs/{Org}/ds/{Ds}/{route}/19/1/{y}.png?path={Photo}{query}").AsUser(OwnerUser);
+            $"/orgs/{Org}/ds/{Ds}/{route}/19/1/{y}.png?path={path}{query}").AsUser(OwnerUser);
         using var response = await _client.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         return (response.StatusCode, JsonNode.Parse(text)!.AsObject());
@@ -141,6 +155,55 @@ public sealed class TileRefusalHttpTests : IDisposable
 
         status.ShouldBe(HttpStatusCode.NotFound);
         LoggedAbout("out of bounds").ShouldBeEmpty();
+    }
+
+    // A point cloud without a coordinate system has no place on the map, so no tile: the plain export reports it as its
+    // generic failure (it answered 500 "Internal server error" with an error log)
+    [Test]
+    public async Task PlainTileOfAPointCloudWithoutACoordinateSystem_Is404NoRetry_WithoutAnErrorLog()
+    {
+        PlainTileFails("COPC file has no WKT SRS: ./datasets/org/ds/.ddb/build/" + CloudHash + "/copc/cloud.copc.laz");
+
+        var (status, body) = await GetAsync("tiles", path: Cloud);
+
+        status.ShouldBe(HttpStatusCode.NotFound);
+        body["detail"]!.GetValue<string>()
+            .ShouldBe("The point cloud has no coordinate system, so it cannot be placed on the map");
+        body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        _logs.AtLeast(LogLevel.Warning).ShouldBeEmpty();
+        _factory.DdbWrapper.Verify(d => d.GenerateMemoryTile(
+            It.Is<string>(p => p.EndsWith("cloud.copc.laz", StringComparison.Ordinal)), It.IsAny<int>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(),
+            It.IsAny<string>()), Times.AtLeastOnce);
+    }
+
+    // The visualization export reports the same refusal as an invalid argument (it answered 400 with the path of the
+    // build in the detail, and the cache logged an error)
+    [Test]
+    public async Task StyledTileOfAPointCloudWithoutACoordinateSystem_Is404NoRetry_WithoutAnErrorLog()
+    {
+        StyledTileFails(new DdbInvalidArgumentsException("COPC file has no WKT SRS: ./cloud.copc.laz"));
+
+        var (status, body) = await GetAsync("tiles-ex", "&colormap=viridis", Cloud);
+
+        status.ShouldBe(HttpStatusCode.NotFound);
+        body["detail"]!.GetValue<string>()
+            .ShouldBe("The point cloud has no coordinate system, so it cannot be placed on the map");
+        body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        _logs.AtLeast(LogLevel.Warning).ShouldBeEmpty();
+    }
+
+    // Any other refusal of a point cloud tile keeps its answer: a footprint the tiler cannot compute is an invalid
+    // argument of libddb (400), not the missing coordinate system
+    [Test]
+    public async Task OtherRefusalOfAPointCloudTile_KeepsItsAnswer()
+    {
+        StyledTileFails(new DdbInvalidArgumentsException("Cannot tile ./cloud.copc.laz: footprint unavailable: x"));
+
+        var (status, body) = await GetAsync("tiles-ex", "&colormap=viridis", Cloud);
+
+        status.ShouldBe(HttpStatusCode.BadRequest);
+        body["detail"]!.GetValue<string>().ShouldStartWith("Cannot tile");
     }
 
     [Test]

@@ -16,8 +16,23 @@ internal static class TileRenders
     // reports it as its generic failure (DDBERR_EXCEPTION, no reason), so its message is all that tells it apart
     private const string OutOfBounds = "Out of bounds";
 
+    // The tiler's refusal of a point cloud without a coordinate system ("COPC file has no WKT SRS: <path>", the text its
+    // cloud reader documents). The plain tile export of libddb keeps the code set of its 1.x exports: it reports the
+    // refusal as its generic failure, with no reason; the visualization export reports it as an invalid argument, a code
+    // it shares with every refused argument. Neither tells the case apart, so the text does
+    private const string NoCoordinateSystem = "COPC file has no WKT SRS";
+
+    /// <summary>
+    /// The detail of the answer to a tile of a point cloud that has no coordinate system: 404 with noRetry, as for any
+    /// output an entry cannot produce (a thumbnail of a type that has none, the artifact of a failed build).
+    /// </summary>
+    public const string NoCoordinateSystemMessage =
+        "The point cloud has no coordinate system, so it cannot be placed on the map";
+
     /// <summary>Runs <paramref name="render"/>, the native render of one tile.</summary>
     /// <exception cref="TileOutsideDataException">The tile lies outside the data of the file (404, logged at Debug).</exception>
+    /// <exception cref="NotFoundException">The file is a point cloud that has no coordinate system, so it has no tiles
+    /// (404, noRetry, <see cref="NoCoordinateSystemMessage"/>).</exception>
     public static byte[] Render(Func<byte[]> render)
     {
         try
@@ -27,6 +42,10 @@ internal static class TileRenders
         catch (Exception ex) when (NativeMessage(ex)?.Contains(OutOfBounds, StringComparison.OrdinalIgnoreCase) == true)
         {
             throw new TileOutsideDataException(ex);
+        }
+        catch (Exception ex) when (NativeMessage(ex)?.StartsWith(NoCoordinateSystem, StringComparison.Ordinal) == true)
+        {
+            throw new NotFoundException(NoCoordinateSystemMessage, ex) { NoRetry = true };
         }
     }
 
