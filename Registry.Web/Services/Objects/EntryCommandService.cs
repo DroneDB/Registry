@@ -268,11 +268,14 @@ public sealed class EntryCommandService : IEntryCommandService
     }
 
     /// <summary>
-    /// Removes <paramref name="path"/> from the index first, then its files: a missing or undeletable file is
-    /// not critical, it is logged and a later cleanup removes it.
+    /// Removes <paramref name="path"/> from the index first, then its files, and for a folder the folder itself with what
+    /// is left in it (its sub-folders, a file the index did not list): the index and the disk agree after the delete, so
+    /// the name is free again (the name rule finds a folder that is only on the disk). A missing or undeletable file or
+    /// folder is not critical, it is logged and a later cleanup removes it.
     /// </summary>
     private void RemoveEntry(IDDB ddb, string path)
     {
+        var isFolder = ddb.GetEntry(path)?.Type == EntryType.Directory;
         var files = ddb.FindSummaries(EntryQuery.Under(path)).Where(item => item.Type != EntryType.Directory).ToArray();
 
         _logger.LogInformation("Removing from DDB: {ObjPath}", path);
@@ -289,5 +292,12 @@ public sealed class EntryCommandService : IEntryCommandService
                         $"Cannot find local file '{local}' for object '{file.Path}'");
             }, ex => _logger.LogWarning("Cannot delete local file {ObjPath}: {Reason}", local, ex.Message));
         }
+
+        // A folder made with New folder is in the index only: nothing to delete on the disk
+        if (!isFolder)
+            return;
+        var folder = ddb.GetLocalPath(path);
+        BestEffort.Run(() => _fs.RemoveEntry(folder, isFolder: true),
+            ex => _logger.LogWarning("Cannot delete local folder {ObjPath}: {Reason}", folder, ex.Message));
     }
 }
