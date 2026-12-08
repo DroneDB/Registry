@@ -188,13 +188,62 @@ public class DatasetPathPolicyTests
 
     [TestCase("photo.jpg")]
     [TestCase("report 2024.final.pdf")]
-    [TestCase(".gitignore")]
     [TestCase("ddb~1.txt")]
+    [TestCase("_thumbnail.jpg")]
+    [TestCase("report_")]
     // Two dots inside one name are part of it: only the whole segment ".." climbs
     [TestCase("a..b.pdf")]
     [TestCase("report..final.tif")]
     public void RequireEntryName_OneFileName_IsReturnedAsWritten(string name) =>
         Policy.RequireEntryName(name).ShouldBe(name);
+
+    // The file of a URL import is written under the sanitized name: a name the sanitizing changes is refused with the
+    // name the file would have, never written as that other name
+    [TestCase("x.tif..", "x.tif")]
+    [TestCase("..x.tif", "x.tif")]
+    [TestCase("...", "imported-file")]
+    [TestCase(".. ", "imported-file")]
+    [TestCase("x.pdf.", "x.pdf")]
+    [TestCase("x.pdf ", "x.pdf")]
+    [TestCase(" x.pdf", "x.pdf")]
+    [TestCase(".gitignore", "gitignore")]
+    [TestCase("con.pdf", "_con.pdf")]
+    [TestCase("CON.pdf", "_CON.pdf")]
+    [TestCase("nul", "_nul")]
+    [TestCase("report#1.pdf", "report")]
+    [TestCase("a?b.pdf", "a")]
+    [TestCase("ab:c.pdf", "ab_c.pdf")]
+    [TestCase("a*b|c.pdf", "a_b_c.pdf")]
+    public void RequireEntryName_ANameTheFileWouldNotBeStoredUnder_IsRefusedWithTheNameItWouldHave(string name,
+        string stored)
+    {
+        var ex = Should.Throw<BadRequestException>(() => Policy.RequireEntryName(name));
+        ex.Message.ShouldStartWith(
+            $"Invalid file name '{name}': it cannot be stored as written, it would be stored as '{stored}'.");
+        ex.NoRetry.ShouldBeTrue();
+    }
+
+    [Test]
+    public void RequireEntryName_ANameTheFileWouldNotBeStoredUnder_SaysWhatANameCannotBe() =>
+        Should.Throw<BadRequestException>(() => Policy.RequireEntryName("x.tif..")).Message.ShouldBe(
+            "Invalid file name 'x.tif..': it cannot be stored as written, it would be stored as 'x.tif'. A file name " +
+            "cannot start or end with a dot or a space, contain '#', '?', control characters or any of < > : \" | *, " +
+            "be a device name such as CON or NUL, or be longer than 255 characters.");
+
+    [Test]
+    public void RequireEntryName_ANameWithAControlCharacter_IsRefusedWithTheCharacterEscaped() =>
+        Should.Throw<BadRequestException>(() => Policy.RequireEntryName("a\u0001b.pdf")).Message.ShouldStartWith(
+            "Invalid file name 'a\\u0001b.pdf': it cannot be stored as written, it would be stored as 'a_b.pdf'.");
+
+    [Test]
+    public void RequireEntryName_ANameLongerThanAFileNameCanBe_IsRefused()
+    {
+        var name = new string('a', 300) + ".pdf";
+
+        Should.Throw<BadRequestException>(() => Policy.RequireEntryName(name)).Message.ShouldStartWith(
+            $"Invalid file name '{name}': it cannot be stored as written, it would be stored as '{new string('a', 251)}.pdf'.");
+        Policy.RequireEntryName(new string('a', 251) + ".pdf").Length.ShouldBe(255);
+    }
 
     [TestCase("../q2.html", "Invalid file name '../q2.html': path traversal is not allowed.")]
     [TestCase("../../up.html", "Invalid file name '../../up.html': path traversal is not allowed.")]

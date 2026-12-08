@@ -104,13 +104,11 @@ public class FileUrlImportManager
 
         var uri = FileImportPolicy.ParseHttpUrl(request.Url);
 
-        // A name the request gives is refused when it is not one file name, as written and before the sanitizing
-        // that would turn it into another one; the name derived from the URL is sanitized
-        if (!string.IsNullOrWhiteSpace(request.FileName))
-            _paths.RequireEntryName(request.FileName);
-
+        // A name the request gives is the name of the file: it is refused when it is not one file name or when the
+        // file would not be stored under it as written, never made into another one. Without one, the name is
+        // derived from the URL and sanitized (to a name the task then accepts as it is)
         var fileName = !string.IsNullOrWhiteSpace(request.FileName)
-            ? FileImportPolicy.SanitizeFileName(request.FileName)
+            ? _paths.RequireEntryName(request.FileName)
             : FileImportPolicy.DeriveFileName(uri);
 
         if (!_settings.IsExtensionAllowed(fileName))

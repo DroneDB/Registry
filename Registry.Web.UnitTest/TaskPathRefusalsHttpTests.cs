@@ -25,7 +25,8 @@ namespace Registry.Web.Test;
 /// <summary>
 /// What a task is asked to write is judged when it is submitted: <c>archive-extract</c> (<c>destPath</c>) and
 /// <c>import-file</c> (<c>folder</c>) refuse an absolute folder with the words of an upload path, and <c>import-file</c>
-/// refuses a <c>fileName</c> that is not one file name (a separator, "..", ".ddb"), as written, never renamed. The
+/// refuses a <c>fileName</c> that is not one file name (a separator, "..", ".ddb") or that the file would not be stored
+/// under as written ("x.tif..", "con.pdf"), never renamed. The
 /// answer is a 400 problem and no task is queued (no row of the job index), by the task API and by the import route
 /// of the Hub.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~TaskPathRefusalsHttpTests"
@@ -164,6 +165,33 @@ public sealed class TaskPathRefusalsHttpTests : IDisposable
 
         status.ShouldBe(HttpStatusCode.BadRequest);
         body["detail"]!.GetValue<string>().ShouldBe(detail);
+        QueuedTasks().ShouldBe(before);
+    }
+
+    // The name of the request is the name of the file: one the file would not be stored under as written is refused
+    // with the name it would have, by the task API and by the import route of the Hub
+    [TestCase("x.tif..", "x.tif")]
+    [TestCase("..x.tif", "x.tif")]
+    [TestCase("...", "imported-file")]
+    [TestCase(".. ", "imported-file")]
+    [TestCase("x.pdf.", "x.pdf")]
+    [TestCase("con.pdf", "_con.pdf")]
+    [TestCase("report#1.pdf", "report")]
+    [TestCase("ab:c.pdf", "ab_c.pdf")]
+    public async Task ImportFileAndImportRoute_WithANameTheFileWouldNotBeStoredUnder_Are400_AndQueueNothing(
+        string fileName, string stored)
+    {
+        var detail = $"Invalid file name '{fileName}': it cannot be stored as written, it would be stored as '{stored}'.";
+        var before = QueuedTasks();
+
+        var (taskStatus, taskBody) = await PostAsync("/tasks",
+            Json(new { toolId = "import-file", @params = new { url = Url, fileName } }));
+        var (routeStatus, routeBody) = await PostAsync("/import/url", Json(new { url = Url, fileName }));
+
+        taskStatus.ShouldBe(HttpStatusCode.BadRequest);
+        taskBody["detail"]!.GetValue<string>().ShouldStartWith(detail);
+        routeStatus.ShouldBe(HttpStatusCode.BadRequest);
+        routeBody["detail"]!.GetValue<string>().ShouldStartWith(detail);
         QueuedTasks().ShouldBe(before);
     }
 

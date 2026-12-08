@@ -124,13 +124,12 @@ public sealed class FileUrlImportTool : HeavyToolBase<FileUrlImportTool.Paramete
     {
         var uri = FileImportPolicy.ParseHttpUrl(args.Url);
 
-        // What the request says about the file is judged before the host is looked up: a name that is not one file
-        // name is refused as it was written, before the sanitizing that would turn it into another one ("../q2.html"
-        // is not "q2.html"; the names that come from a URL are sanitized), and so is an absolute folder
-        if (!string.IsNullOrWhiteSpace(args.FileName))
-            _paths.RequireEntryName(args.FileName);
-
-        var fileName = FileImportPolicy.SanitizeFileName(args.FileName);
+        // What the request says about the file is judged before the host is looked up: the name is the caller's (the
+        // schema requires it; the import route of the Hub sends here the name it derived from the URL, which the
+        // sanitizing leaves as it is), so a name that is not one file name, or that the file would not be stored
+        // under as written, is refused, never made into another one ("../q2.html" is not "q2.html", "x.tif.." is not
+        // "x.tif", a blank name is not "imported-file"), and so is an absolute folder
+        var fileName = _paths.RequireEntryName(args.FileName);
         if (!_importSettings.IsExtensionAllowed(fileName))
             throw new ArgumentException($"Files of type '{Path.GetExtension(fileName)}' are not allowed.");
 

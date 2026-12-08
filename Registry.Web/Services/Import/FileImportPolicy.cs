@@ -15,7 +15,7 @@ namespace Registry.Web.Services.Import;
 public static class FileImportPolicy
 {
     /// <summary>Maximum length (characters) of a single file-name/path segment (NTFS limit, safe across platforms).</summary>
-    private const int MaxFileNameLength = 255;
+    public const int MaxFileNameLength = 255;
 
     /// <summary>
     /// Deterministic, cross-platform set of characters that are invalid in a single name segment
@@ -63,7 +63,15 @@ public static class FileImportPolicy
     /// </summary>
     /// <param name="uri">The (already validated) source URL.</param>
     /// <param name="contentDispositionFileName">The file name advertised via Content-Disposition, if any.</param>
-    /// <returns>A sanitized bare file name (never empty).</returns>
+    /// <returns>A sanitized bare file name (never empty) that <see cref="SanitizeFileName"/> leaves as it is.</returns>
+    /// <remarks>
+    /// The derived name is sent on as the name of the file (the <c>fileName</c> of the <c>import-file</c> task, the name
+    /// the Hub shows and sends back), and a name the sanitizing would change is refused there, so it is sanitized until
+    /// it stays as it is: one pass may leave an edge to trim ("a ." gives "a ", then "a"; a name cut to its length may
+    /// end with a dot). After the first pass, a pass that changes the name removes characters from it; it may also put
+    /// an underscore before a device name, but only once (a name that starts with one is no device name and keeps it),
+    /// so the loop ends.
+    /// </remarks>
     public static string DeriveFileName(Uri uri, string? contentDispositionFileName = null)
     {
         ArgumentNullException.ThrowIfNull(uri);
@@ -72,7 +80,10 @@ public static class FileImportPolicy
             ? contentDispositionFileName
             : Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath));
 
-        return SanitizeFileName(candidate);
+        var name = SanitizeFileName(candidate);
+        for (var again = SanitizeFileName(name); again != name; again = SanitizeFileName(name))
+            name = again;
+        return name;
     }
 
     /// <summary>

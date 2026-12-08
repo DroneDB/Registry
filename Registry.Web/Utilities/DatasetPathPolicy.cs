@@ -125,13 +125,17 @@ public sealed class DatasetPathPolicy
     /// a name with a separator that climbs ("../q2.html") is refused as a traversal; then any other name with a
     /// separator ('/' or '\') is refused, so the name is one segment, and the segments "." (empty) and ".." (traversal)
     /// are refused by the path rule as names of their own. Two dots inside a name ("a..b.pdf", "report..final.tif") are
-    /// part of the name, not a segment, and are accepted. The sanitizing of names that come from a URL or a header
-    /// (<see cref="FileImportPolicy.SanitizeFileName"/>) is not this.
+    /// part of the name, not a segment, and are accepted. Last, a name is refused when the file would be written under
+    /// another name: the file is written under the name <see cref="FileImportPolicy.SanitizeFileName"/> gives, the one
+    /// rule of the names that come from a URL or a header, so a name it changes ("x.tif.." would be "x.tif", "con.pdf"
+    /// "_con.pdf", "report#1.pdf" "report") is refused with the name it would become, never written as another one.
     /// </summary>
     /// <param name="name">The name as received.</param>
     /// <param name="subject">What the name is, for the message.</param>
     /// <returns>The name, unchanged.</returns>
     /// <exception cref="InvalidDatasetPathException">The name is not the name of one entry (400).</exception>
+    /// <exception cref="BadRequestException">The name has a separator, or a file would be written under another
+    /// name (400).</exception>
     public string RequireEntryName(string? name, string subject = "file name")
     {
         var result = Check(name);
@@ -141,6 +145,15 @@ public sealed class DatasetPathPolicy
         if (name!.IndexOfAny(Separators) >= 0)
             throw new BadRequestException(
                 $"Invalid {subject}: it cannot contain a path separator ('/' or '\\'), it names one file.", noRetry: true);
+
+        var stored = FileImportPolicy.SanitizeFileName(name);
+        if (stored != name)
+            throw new BadRequestException(
+                $"Invalid {subject} '{InvalidDatasetPathException.Printable(name)}': it cannot be stored as written, " +
+                $"it would be stored as '{InvalidDatasetPathException.Printable(stored)}'. A {subject} cannot start or " +
+                "end with a dot or a space, contain '#', '?', control characters or any of < > : \" | *, be a device " +
+                $"name such as CON or NUL, or be longer than {FileImportPolicy.MaxFileNameLength} characters.",
+                noRetry: true);
 
         return name;
     }

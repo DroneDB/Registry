@@ -407,6 +407,42 @@ public class ImportManagersTests
         _runner.Verify(r => r.SubmitAsync(It.IsAny<HeavyTaskSubmitRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // A name the request gives is the name of the file: one the file would not be stored under as written is refused
+    // with the name it would have, and nothing is submitted
+    [TestCase("x.tif..", "x.tif")]
+    [TestCase("..x.tif", "x.tif")]
+    [TestCase("...", "imported-file")]
+    [TestCase("x.pdf.", "x.pdf")]
+    [TestCase("con.pdf", "_con.pdf")]
+    [TestCase("report#1.pdf", "report")]
+    [TestCase("ab:c.pdf", "ab_c.pdf")]
+    public async Task FileImport_ANameTheFileWouldNotBeStoredUnder_IsRefusedBeforeSubmitting(string fileName,
+        string stored)
+    {
+        var ex = await Should.ThrowAsync<BadRequestException>(() => CreateFileUrlManager().ImportAsync(Org, Ds,
+            new UrlImportRequestDto { Url = "https://example.org/a.tif", FileName = fileName }, CancellationToken.None));
+
+        ex.Message.ShouldStartWith(
+            $"Invalid file name '{fileName}': it cannot be stored as written, it would be stored as '{stored}'.");
+        _runner.Verify(r => r.SubmitAsync(It.IsAny<HeavyTaskSubmitRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Without a name, the name is derived from the URL and sanitized, to one the task accepts as it is (one pass of
+    // the sanitizing leaves "x.pdf " of "x.pdf .", which the task would refuse)
+    [TestCase("https://example.org/files/con.pdf", "_con.pdf")]
+    [TestCase("https://example.org/files/x.tif..", "x.tif")]
+    [TestCase("https://example.org/files/x.pdf%20.", "x.pdf")]
+    [TestCase("https://example.org/files/a%20.%20.", "a")]
+    public async Task FileImport_WithoutAName_SubmitsTheSanitizedNameOfTheUrl_WhichTheTaskAccepts(string url,
+        string derived)
+    {
+        await CreateFileUrlManager().ImportAsync(Org, Ds, new UrlImportRequestDto { Url = url }, CancellationToken.None);
+
+        var fileName = _submitted!.Params.GetProperty("fileName").GetString();
+        fileName.ShouldBe(derived);
+        TestPaths.Policy.RequireEntryName(fileName).ShouldBe(derived);
+    }
+
     [Test]
     public async Task FileImport_RefusesABlockedExtension_BeforeSubmitting()
     {

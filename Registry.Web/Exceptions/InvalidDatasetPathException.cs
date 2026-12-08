@@ -39,7 +39,10 @@ public sealed class InvalidDatasetPathException : BadRequestException
         };
     }
 
-    // Control characters (a NUL above all) are shown escaped, never written into a message or a log
-    private static string Printable(string? path) =>
+    /// <summary>
+    /// <paramref name="path"/> as a message shows it: control characters (a NUL above all) escaped as \uXXXX, never
+    /// written into a message or a log.
+    /// </summary>
+    public static string Printable(string? path) =>
         string.Concat((path ?? string.Empty).Select(c => char.IsControl(c) ? $"\\u{(int)c:X4}" : c.ToString()));
 }

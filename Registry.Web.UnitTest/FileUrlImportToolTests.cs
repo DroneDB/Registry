@@ -144,17 +144,39 @@ public class FileUrlImportToolTests
         ex.Message.ShouldBe(message);
     }
 
-    // The names that come from a URL or a header are still sanitized, not refused (see FileImportPolicy.SanitizeFileName)
-    // Two dots inside one name are part of it: only a whole ".." segment climbs
+    // The name of the request is the name of the file: one the file would not be stored under as written is refused
+    // with the name it would have, never imported under that other name; a blank name is not "imported-file"
+    [TestCase("x.tif..", "Invalid file name 'x.tif..': it cannot be stored as written, it would be stored as 'x.tif'.")]
+    [TestCase("..x.tif", "Invalid file name '..x.tif': it cannot be stored as written, it would be stored as 'x.tif'.")]
+    [TestCase("...", "Invalid file name '...': it cannot be stored as written, it would be stored as 'imported-file'.")]
+    [TestCase("x.pdf.", "Invalid file name 'x.pdf.': it cannot be stored as written, it would be stored as 'x.pdf'.")]
+    [TestCase("con.pdf", "Invalid file name 'con.pdf': it cannot be stored as written, it would be stored as '_con.pdf'.")]
+    [TestCase("report#1.pdf", "Invalid file name 'report#1.pdf': it cannot be stored as written, it would be stored as 'report'.")]
+    [TestCase("ab:c.pdf", "Invalid file name 'ab:c.pdf': it cannot be stored as written, it would be stored as 'ab_c.pdf'.")]
+    [TestCase("", "The file name is empty.")]
+    [TestCase("  ", "The file name is empty.")]
+    public async Task ValidateAsync_ANameTheFileWouldNotBeStoredUnder_IsRefusedWithTheNameItWouldHave(string fileName,
+        string message)
+    {
+        var tool = CreateTool();
+        var req = Req(new { url = "http://download.test/x.pdf", fileName, folder = "", overwrite = false });
+
+        var ex = await Should.ThrowAsync<BadRequestException>(async () =>
+            await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
+        ex.Message.ShouldStartWith(message);
+    }
+
+    // Two dots inside one name are part of it: only a whole ".." segment climbs; inner spaces stay
     [TestCase("my report.pdf")]
     [TestCase("a..b.pdf")]
     [TestCase("report..final.tif")]
-    public async Task ValidateAsync_OneFileName_Passes(string fileName)
+    public async Task ValidateAsync_OneFileName_Passes_AndIsTheNameOfTheFile(string fileName)
     {
         var tool = CreateTool();
         var req = Req(new { url = "http://download.test/x.pdf", fileName, folder = "scans", overwrite = false });
 
         await Should.NotThrowAsync(async () => await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
+        tool.OutputPaths(req).ShouldBe([$"scans/{fileName}"]);
     }
 
     /// <summary>
