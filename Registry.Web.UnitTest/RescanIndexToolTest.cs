@@ -15,6 +15,7 @@ using Registry.Web.Data;
 using Registry.Web.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Tools;
@@ -57,6 +58,8 @@ public class RescanIndexToolTest
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => TestJobs.Rebuild(_db.NewContext(), _jobs.Object, _cacheInvalidator.Object));
+        services.AddScoped<ITaskWriteRecordStore>(_ => new TaskWriteRecordStore(_db.NewContext(),
+            Mock.Of<Registry.Web.Services.Caching.IRecordCache>(), NullLogger<TaskWriteRecordStore>.Instance));
         _tool = new RescanIndexTool(
             new RescanExecution(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>()));
     }
@@ -211,5 +214,102 @@ public class RescanIndexToolTest
         return _tool.ExecuteAsync(request, ctx,
             new SyncProgress<HeavyToolProgress>(p => { if (p.LogChunk != null) _log.Add(p.LogChunk); }),
             CancellationToken.None);
+    }
+
+    // ---------------------------------------------------------------- the end of the scan
+
+    private void SeedTaskRow()
+    {
+        using var context = _db.NewContext();
+        context.JobIndices.Add(new Registry.Web.Data.Models.JobIndex
+        {
+            JobId = "rescan-task", OrgSlug = "org", DsSlug = "ds", ToolId = "rescan-index", ToolVersion = "1",
+            CurrentState = "Processing", CreatedAtUtc = DateTime.UtcNow, LastStateChangeUtc = DateTime.UtcNow
+        });
+        context.SaveChanges();
+    }
+
+    private string? WriteRecordOfTask()
+    {
+        using var context = _db.NewContext();
+        return context.JobIndices.Single(j => j.JobId == "rescan-task").WriteRecordJson;
+    }
+
+    private async Task<TaskCancelRequestResult> CancelRequestAsync()
+    {
+        using var context = _db.NewContext();
+        return await new TaskWriteRecordStore(context, Mock.Of<Registry.Web.Services.Caching.IRecordCache>(),
+            NullLogger<TaskWriteRecordStore>.Instance).RequestCancelAsync("rescan-task");
+    }
+
+    /// <summary>
+    /// The scan has changed the index and nothing takes that back: the task records it at once, so that a cancel that
+    /// comes after it is refused as one of a task that published its result, and the task ends Succeeded with the
+    /// rebuilds it queued. A cancel before it finds no record and stops the rescan.
+    /// </summary>
+    [Test]
+    public async Task Execute_CommitsTheTaskAtTheEndOfTheScan_SoALaterCancelIsRefused()
+    {
+        SeedTaskRow();
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
+            .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
+        (await CancelRequestAsync()).ShouldBe(TaskCancelRequestResult.NoRecord, "a cancel during the scan stops it");
+
+        await Execute(new { });
+
+        TaskWriteRecord.IsCommitted(WriteRecordOfTask()).ShouldBeTrue();
+        (await CancelRequestAsync()).ShouldBe(TaskCancelRequestResult.Committed);
+        _queued.Count.ShouldBe(1, "the queued rebuild stays");
+    }
+
+    [Test]
+    public async Task Execute_TheTaskIsCommittedBeforeTheFirstRebuildIsQueued()
+    {
+        SeedTaskRow();
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
+            .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
+        string? recordWhenQueued = null;
+        _jobs.Setup(x => x.EnqueueIndexed(It.IsAny<Expression<Action<DdbJobs>>>(), It.IsAny<IndexPayload>()))
+            .Returns(() =>
+            {
+                recordWhenQueued = WriteRecordOfTask();
+                return "job-1";
+            });
+
+        await Execute(new { });
+
+        TaskWriteRecord.IsCommitted(recordWhenQueued).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Execute_TheRebuildsCannotBeQueued_TheScanIsCommittedAllTheSame()
+    {
+        SeedTaskRow();
+
+        await DatasetRebuildCannotBeQueued();
+
+        TaskWriteRecord.IsCommitted(WriteRecordOfTask()).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Execute_ARescanCancelledAsTheScanReturns_IsNotCommitted()
+    {
+        SeedTaskRow();
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
+            .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
+        using var cancelled = new CancellationTokenSource();
+        _ddb.Setup(x => x.RescanIndex(It.IsAny<RescanOptions>())).Returns(() =>
+        {
+            cancelled.Cancel();
+            return [new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }];
+        });
+        var request = new HeavyToolRequest("rescan-index", "1", "org", "ds", null, JsonSerializer.SerializeToElement(new { }));
+        var ctx = TestJobs.ExecutionContext(_ddb.Object, internalRef: DatasetRef, taskId: "rescan-task", jobs: _jobs.Object);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => _tool.ExecuteAsync(request, ctx,
+            new SyncProgress<HeavyToolProgress>(_ => { }), cancelled.Token));
+
+        WriteRecordOfTask().ShouldBeNull();
+        _queued.ShouldBeEmpty();
     }
 }

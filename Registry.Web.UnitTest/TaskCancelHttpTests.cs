@@ -20,8 +20,9 @@ namespace Registry.Web.Test;
 
 /// <summary>
 /// Through HTTP on <see cref="RegistryWebFactory"/>, <c>DELETE /orgs/{o}/ds/{d}/tasks/{id}</c>: a task whose write record
-/// is committed (it published its result, and may be deleting its inputs) cannot be cancelled, and the answer is the
-/// 400 of a cancel of an ended task (D-002, FR-XC-27); the task and its record stay as they are.
+/// is committed (it published its result, and may be deleting its inputs) cannot be cancelled, and the answer is a 409
+/// with noRetry (a cancel of an ended task is a 400); the task and its record stay as they are. A rescan commits at the end of
+/// its scan, so the cancel that comes after it is refused the same way and the rescan is not reported cancelled.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~TaskCancelHttpTests"
 /// </summary>
 [TestFixture]
@@ -58,13 +59,13 @@ public sealed class TaskCancelHttpTests : IDisposable
         _factory?.Dispose();
     }
 
-    private async Task SeedTaskAsync(string jobId, string state, string? writeRecord)
+    private async Task SeedTaskAsync(string jobId, string state, string? writeRecord, string toolId = "merge-multispectral")
     {
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
         context.JobIndices.Add(new JobIndex
         {
-            JobId = jobId, OrgSlug = Org, DsSlug = Ds, ToolId = "merge-multispectral", ToolVersion = "1",
+            JobId = jobId, OrgSlug = Org, DsSlug = Ds, ToolId = toolId, ToolVersion = "1",
             CurrentState = state, CreatedAtUtc = DateTime.UtcNow, LastStateChangeUtc = DateTime.UtcNow,
             WriteRecordJson = writeRecord
         });
@@ -87,15 +88,16 @@ public sealed class TaskCancelHttpTests : IDisposable
     }
 
     [Test]
-    public async Task ACommittedTask_Is400_AndKeepsRunning()
+    public async Task ACommittedTask_Is409_AndKeepsRunning()
     {
         var committed = new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson();
         await SeedTaskAsync("committed-merge", "Processing", committed);
 
         var (status, problem) = await CancelAsync("committed-merge");
 
-        status.ShouldBe(StatusCodes.Status400BadRequest);
+        status.ShouldBe(StatusCodes.Status409Conflict);
         problem.ShouldNotBeNull()["detail"]!.GetValue<string>().ShouldBe(TaskLifecycle.CommittedMessage);
+        problem["noRetry"]!.GetValue<bool>().ShouldBeTrue();
         var row = await RowAsync("committed-merge");
         row.CurrentState.ShouldBe("Processing");
         row.WriteRecordJson.ShouldBe(committed);
@@ -111,5 +113,45 @@ public sealed class TaskCancelHttpTests : IDisposable
         status.ShouldBe(StatusCodes.Status400BadRequest);
         problem.ShouldNotBeNull()["detail"]!.GetValue<string>().ShouldContain("already ended");
         (await RowAsync("ended-merge")).CurrentState.ShouldBe("Succeeded");
+    }
+
+    [TestCase("rescan-index")]
+    [TestCase("rescan-entries")]
+    public async Task ARescanThatHasScannedItsIndex_IsRefusedAs409_AndIsNotReportedCancelled(string toolId)
+    {
+        var committed = new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson();
+        await SeedTaskAsync("scanned-" + toolId, "Processing", committed, toolId);
+
+        var (status, problem) = await CancelAsync("scanned-" + toolId);
+
+        status.ShouldBe(StatusCodes.Status409Conflict);
+        problem.ShouldNotBeNull()["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        var row = await RowAsync("scanned-" + toolId);
+        row.CurrentState.ShouldBe("Processing");
+        row.DeletedAtUtc.ShouldBeNull();
+        row.WriteRecordJson.ShouldBe(committed);
+    }
+
+    [Test]
+    public async Task ARescanThatIsStillScanning_IsCancelled()
+    {
+        await SeedTaskAsync("scanning-rescan", "Processing", null, "rescan-index");
+
+        var (status, problem) = await CancelAsync("scanning-rescan");
+
+        status.ShouldBe(StatusCodes.Status200OK, problem?.ToJsonString());
+        (await RowAsync("scanning-rescan")).CurrentState.ShouldBe("Deleted");
+    }
+
+    [Test]
+    public async Task AFinishedRescan_StaysSucceeded_WhenItIsCancelled()
+    {
+        await SeedTaskAsync("finished-rescan", "Succeeded", new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson(),
+            "rescan-index");
+
+        var (status, _) = await CancelAsync("finished-rescan");
+
+        status.ShouldBe(StatusCodes.Status400BadRequest);
+        (await RowAsync("finished-rescan")).CurrentState.ShouldBe("Succeeded");
     }
 }

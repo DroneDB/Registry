@@ -58,6 +58,13 @@ public sealed class RescanExecution(IServiceScopeFactory scopeFactory)
 
         ct.ThrowIfCancellationRequested();
 
+        // The index has changed, and a cancel cannot take that back: the scan is the task's result. It is recorded in the
+        // task's write record at once (the same commit of every task that publishes a result), so that from here a cancel
+        // is refused as the cancel of a finished task is, and the task ends Succeeded with the rebuilds it queues. The
+        // phase text cannot say it: it is stored at most every few seconds
+        await scopeFactory.RunAsync<ITaskWriteRecordStore, bool>(records =>
+            records.MarkCommittedAsync(ctx.TaskId, ct: CancellationToken.None));
+
         var ok = results.Count(r => r.Success);
         var summary = $"{ok}/{results.Count} ok, {results.Count - ok} errors";
         progress.Report(new HeavyToolProgress(-1, "queuing rebuilds", LogChunk: $"Rescan: {summary}. Queuing the rebuilds"));

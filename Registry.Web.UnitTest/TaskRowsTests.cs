@@ -444,16 +444,17 @@ public class TaskRowsTests
     }
 
     [Test]
-    public async Task TheCancelOfACommittedTask_Is400_AndRecordsNobody()
+    public async Task TheCancelOfACommittedTask_Is409_AndRecordsNobody()
     {
         Add("publishing", "Processing", userId: "owner",
             r => r.WriteRecordJson = new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson());
         var processor = new Mock<IBackgroundJobsProcessor>();
 
-        var ex = await Should.ThrowAsync<Registry.Web.Exceptions.BadRequestException>(() =>
+        var ex = await Should.ThrowAsync<Registry.Web.Exceptions.ConflictException>(() =>
             Lifecycle(processor, "u-admin").CancelAsync(Org, Ds, "publishing"));
 
         ex.Message.ShouldBe(TaskLifecycle.CommittedMessage);
+        ex.NoRetry.ShouldBeTrue();
         Row("publishing").CancelledBy.ShouldBeNull();
         processor.Verify(p => p.Delete(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }

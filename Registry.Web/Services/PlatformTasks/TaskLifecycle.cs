@@ -17,7 +17,11 @@ public sealed class TaskLifecycle
     private readonly TaskCanceller _canceller;
     private readonly ILogger<TaskLifecycle> _logger;
 
-    /// <summary>The answer to the cancel of a task whose write record is committed (D-002, FR-XC-27).</summary>
+    /// <summary>
+    /// The answer to the cancel of a task whose write record is committed (D-002, FR-XC-27): 409, with <c>noRetry</c>, as
+    /// the retry of such a task is answered. It tells a task that finished its work (its result is published, and a
+    /// rescan's rebuilds are queued) from a request that is wrong, which is a 400.
+    /// </summary>
     public const string CommittedMessage =
         "This task can no longer be cancelled: it has already published its result";
 
@@ -54,7 +58,8 @@ public sealed class TaskLifecycle
     /// record: the cancel request is recorded first, so the task can no longer commit. A reader cancels
     /// the tasks it started of a tool that needs only read access (<see cref="TaskAuthorizer.LoadToCancelAsync"/>).
     /// </summary>
-    /// <exception cref="BadRequestException">The task has already ended, or committed its result.</exception>
+    /// <exception cref="BadRequestException">The task has already ended.</exception>
+    /// <exception cref="ConflictException">The task committed its result: it can no longer be cancelled, and ends by itself.</exception>
     public async Task<bool> CancelAsync(string orgSlug, string dsSlug, string id, CancellationToken ct = default)
     {
         var job = await _authorizer.LoadToCancelAsync(orgSlug, dsSlug, id, ct);
@@ -65,7 +70,7 @@ public sealed class TaskLifecycle
 
         // Before its job is deleted: from here on the task cannot commit, and a task that committed is not cancelled
         if (await _canceller.RequestAsync(job.JobId, ct) == TaskCancelRequestResult.Committed)
-            throw new BadRequestException(CommittedMessage, noRetry: true);
+            throw new ConflictException(CommittedMessage) { NoRetry = true };
 
         // Who cancelled, before the job ends: the task is then labelled "Cancelled", not "Deleted" (D-038). The
         // other writers of Deleted (job sync, recoveries, dataset clean-up) never set it

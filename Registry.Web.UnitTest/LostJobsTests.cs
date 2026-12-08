@@ -323,7 +323,7 @@ public class CancelTaskTests : IDisposable
     }
 
     [Test]
-    public async Task ACommittedTask_IsABadRequest_AndKeepsRunning()
+    public async Task ACommittedTask_IsRefusedAsAConflict_AndKeepsRunning()
     {
         var storage = GuidStorage();
         var client = new BackgroundJobClient(storage);
@@ -331,9 +331,10 @@ public class CancelTaskTests : IDisposable
         client.ChangeState(id, new RunningState(), EnqueuedState.StateName).ShouldBeTrue();
         Seed(id, "Processing", new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson());
 
-        var ex = await Should.ThrowAsync<BadRequestException>(() => Lifecycle(storage).CancelAsync(Org, Ds, id));
+        var ex = await Should.ThrowAsync<ConflictException>(() => Lifecycle(storage).CancelAsync(Org, Ds, id));
 
         ex.Message.ShouldBe(TaskLifecycle.CommittedMessage);
+        ex.NoRetry.ShouldBeTrue();
         using (var connection = storage.GetConnection())
             connection.GetStateData(id)!.Name.ShouldBe(ProcessingState.StateName);
         Row(id).CurrentState.ShouldBe("Processing");

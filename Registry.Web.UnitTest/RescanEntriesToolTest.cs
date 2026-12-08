@@ -14,6 +14,7 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.Datasets;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.Models;
@@ -63,6 +64,8 @@ public class RescanEntriesToolTest
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => TestJobs.Rebuild(_db.NewContext(), _jobs.Object, _cacheInvalidator.Object));
+        services.AddScoped<ITaskWriteRecordStore>(_ => new TaskWriteRecordStore(_db.NewContext(),
+            Mock.Of<Registry.Web.Services.Caching.IRecordCache>(), NullLogger<TaskWriteRecordStore>.Instance));
         _tool = new RescanEntriesTool(TestPaths.Policy,
             new RescanExecution(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>()));
     }
