@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Hangfire.States;
 using Registry.Web.Services.HeavyTasks;
+using Registry.Web.Services.HeavyTasks.Ports;
 
 namespace Registry.Web.Services.PlatformTasks;
 
@@ -21,7 +22,8 @@ public static class TaskActions
     /// owner, an admin, or anybody for a system task) reads its log (D-033); with write access to the dataset too, it
     /// cancels an active task, retries a failed one (only a failed one, D-037: a cancelled task is started again from
     /// its tool) and deletes an ended one. A task that committed its result (FR-XC-27: its write record is committed)
-    /// offers neither Cancel nor Retry: its cancel and its retry both answer 409 (Conflict). A reader without write
+    /// offers neither Cancel nor Retry: its cancel and its retry both answer 409 (Conflict), except the Retry of a failed
+    /// task whose tool runs again after its commit (<see cref="MayRetry"/>). A reader without write
     /// access cancels the active tasks it started of a tool that needs only read access (a contour run, a raster export:
     /// NFR-001, FR-XC-15), and nothing else.
     /// </summary>
@@ -32,8 +34,10 @@ public static class TaskActions
     /// <param name="ownReadTask">The caller started the task, and its tool needs only read access
     /// (<see cref="TaskCaller.OwnsReadTask"/>).</param>
     /// <returns>The actions, in the order the row shows them.</returns>
+    /// <param name="runsAgainAfterItsCommit">The tool of the task repeats its whole run after its commit
+    /// (<see cref="IHeavyTool.RunsAgainAfterItsCommit"/>): a failed task of it is retried even when committed.</param>
     public static IReadOnlyList<string> For(string state, bool mayTouch, bool canWrite, bool committed = false,
-        bool ownReadTask = false)
+        bool ownReadTask = false, bool runsAgainAfterItsCommit = false)
     {
         if (!mayTouch)
             return [];
@@ -41,10 +45,22 @@ public static class TaskActions
             return ownReadTask && !committed && !TaskStateCatalog.IsTerminal(state) ? [ViewLog, Cancel] : [ViewLog];
 
         if (TaskStateCatalog.IsTerminal(state))
-            return state == FailedState.StateName && !committed ? [ViewLog, Retry, Delete] : [ViewLog, Delete];
+            return state == FailedState.StateName && MayRetry(committed, runsAgainAfterItsCommit)
+                ? [ViewLog, Retry, Delete]
+                : [ViewLog, Delete];
 
         return committed ? [ViewLog] : [ViewLog, Cancel];
     }
+
+    /// <summary>
+    /// Whether a failed task may run again as far as its commit goes: one that committed its result is not retried (its
+    /// output is kept, its sources may be gone), unless its tool repeats its whole run after its commit (a rescan). The
+    /// one rule of the Retry action and of the retry itself (<see cref="TaskRetry"/>).
+    /// </summary>
+    /// <param name="committed">The task committed its result (<see cref="TaskWriteRecord.IsCommitted"/>).</param>
+    /// <param name="runsAgainAfterItsCommit">Its tool runs again after its commit
+    /// (<see cref="IHeavyTool.RunsAgainAfterItsCommit"/>).</param>
+    public static bool MayRetry(bool committed, bool runsAgainAfterItsCommit) => !committed || runsAgainAfterItsCommit;
 }
 
 /// <summary>
@@ -52,7 +68,14 @@ public static class TaskActions
 /// whether they may write to it, and the tools that need only read access (<see cref="TaskAuthorizer.ReadTools"/>). Asked
 /// once per request (<see cref="TaskAuthorizer.CallerAsync"/>).
 /// </summary>
-public sealed record TaskCaller(string? UserId, bool OwnsDataset, bool CanWrite, IReadOnlySet<string>? ReadTools = null)
+/// <param name="UserId">The user, null when anonymous.</param>
+/// <param name="OwnsDataset">The user owns the dataset or is an admin.</param>
+/// <param name="CanWrite">The user may write to the dataset.</param>
+/// <param name="ReadTools">The tools that need only read access (<see cref="TaskAuthorizer.ReadTools"/>).</param>
+/// <param name="ToolsRunningAgainAfterCommit">The tools whose failed tasks are retried after their commit
+/// (<see cref="TaskAuthorizer.ToolsRunningAgainAfterCommit"/>).</param>
+public sealed record TaskCaller(string? UserId, bool OwnsDataset, bool CanWrite, IReadOnlySet<string>? ReadTools = null,
+    IReadOnlySet<string>? ToolsRunningAgainAfterCommit = null)
 {
     /// <summary>The ownership rule of
     /// <see cref="TaskAuthorizer.LoadAsync(string, string, string, Managers.AccessType, System.Threading.CancellationToken)"/>:
@@ -71,5 +94,6 @@ public sealed record TaskCaller(string? UserId, bool OwnsDataset, bool CanWrite,
     /// <summary>The actions of a task (<see cref="TaskActions.For"/>).</summary>
     public IReadOnlyList<string> ActionsOn(string state, string? taskUserId, bool committed = false,
         string? toolId = null) =>
-        TaskActions.For(state, MayTouch(taskUserId), CanWrite, committed, OwnsReadTask(taskUserId, toolId));
+        TaskActions.For(state, MayTouch(taskUserId), CanWrite, committed, OwnsReadTask(taskUserId, toolId),
+            toolId is not null && ToolsRunningAgainAfterCommit?.Contains(toolId) == true);
 }

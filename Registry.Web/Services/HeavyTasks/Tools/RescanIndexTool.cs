@@ -56,6 +56,9 @@ public sealed class RescanIndexTool : HeavyToolBase<RescanIndexTool.Parameters>
 
     /// <summary>The end of the scan is the commit of the task (<see cref="RescanExecution"/>).</summary>
     public override bool CommitsItsResult => true;
+
+    /// <summary>A run that starts again scans again and reopens the record (<see cref="RescanExecution"/>).</summary>
+    public override bool RunsAgainAfterItsCommit => true;
     public override bool ProducesArtifact => false;
     public override bool RunsNativeBuild => true;
     public override JsonDocument InputSchema => Schema;

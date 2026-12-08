@@ -61,6 +61,15 @@ public interface IHeavyTool
     bool CommitsItsResult => false;
 
     /// <summary>
+    /// Whether a run of the task that starts again after the commit repeats all its work and reopens the write record (a
+    /// rescan scans again, commits again and queues its rebuilds again): a task of the tool that failed after its commit
+    /// may then be retried, as the automatic retry and the run after a stopped server run it again. A tool whose commit
+    /// publishes files or deletes its sources does not: its output is kept and its sources may be gone, so its task is
+    /// never retried after its commit. Only a tool that <see cref="CommitsItsResult"/> can. False by default.
+    /// </summary>
+    bool RunsAgainAfterItsCommit => false;
+
+    /// <summary>
     /// Whether the task of the tool has a write record from the moment it is queued: a tool that adds dataset files
     /// (<see cref="AddsDatasetFiles"/>) or commits its result (<see cref="CommitsItsResult"/>). A cancel then always
     /// finds the record and is recorded in it, and the end of a cancelled or failed task closes it.

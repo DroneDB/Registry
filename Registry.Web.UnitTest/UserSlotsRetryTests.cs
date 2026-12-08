@@ -45,6 +45,7 @@ public class UserSlotsRetryTests
     private RegistryContext _db = null!;
     private Mock<IDatasetAccessResolver> _access = null!;
     private Mock<IHeavyTool> _tool = null!;
+    private Mock<IHeavyTool> _rescan = null!;
     private Mock<IHeavyTaskRunner> _runner = null!;
     private TaskRetry _retry = null!;
 
@@ -65,8 +66,18 @@ public class UserSlotsRetryTests
         _tool = new Mock<IHeavyTool>();
         _tool.SetupGet(t => t.Id).Returns("archive-extract");
         _tool.SetupGet(t => t.Version).Returns("1");
+        _tool.SetupGet(t => t.AddsDatasetFiles).Returns(true);
+        // A rescan: its scan is its commit, and a run that starts again scans again
+        _rescan = new Mock<IHeavyTool>();
+        _rescan.SetupGet(t => t.Id).Returns(HeavyToolIds.RescanIndex);
+        _rescan.SetupGet(t => t.Version).Returns("1");
+        _rescan.SetupGet(t => t.CommitsItsResult).Returns(true);
+        _rescan.SetupGet(t => t.RunsAgainAfterItsCommit).Returns(true);
+        _rescan.Setup(t => t.SourcesDeletedAfterCommit(It.IsAny<HeavyToolRequest>())).Returns([]);
         var registry = new Mock<IHeavyToolRegistry>();
         registry.Setup(r => r.Resolve("archive-extract", It.IsAny<string?>())).Returns(_tool.Object);
+        registry.Setup(r => r.Resolve(HeavyToolIds.RescanIndex, It.IsAny<string?>())).Returns(_rescan.Object);
+        registry.SetupGet(r => r.All).Returns([_tool.Object, _rescan.Object]);
 
         // The submit checks pass, and the enqueue the retry hands over runs at once, as the runner's does
         _runner = new Mock<IHeavyTaskRunner>();
@@ -171,25 +182,35 @@ public class UserSlotsRetryTests
     // ---------------------------------------------------------------- the right to delete
 
     // A task that deleted sources after its commit needs delete access again to be retried
-    private string FailedArchiveTask(string[] sources)
+    private string FailedArchiveTask(string[] sources, string? writeRecordJson = null)
     {
         _tool.Setup(t => t.SourcesDeletedAfterCommit(It.IsAny<HeavyToolRequest>())).Returns(sources);
-        var request = new HeavyToolRequest("archive-extract", "1", UserSlotsEnv.Org, UserSlotsEnv.Ds, null,
-            JsonSerializer.SerializeToElement(new { sourcePath = "a.zip", deleteArchive = true }));
+        return FailedHeavyTask("archive-extract", new { sourcePath = "a.zip", deleteArchive = true }, writeRecordJson);
+    }
+
+    // A failed heavy task of the tool, in the job store and in the index, with its write record
+    private string FailedHeavyTask(string toolId, object prms, string? writeRecordJson)
+    {
+        var request = new HeavyToolRequest(toolId, "1", UserSlotsEnv.Org, UserSlotsEnv.Ds, null,
+            JsonSerializer.SerializeToElement(prms));
         var json = JsonSerializer.Serialize(request);
         var id = _env.Client.Create(Job.FromExpression<HeavyTaskJobWrapper>(
-            w => w.Run("archive-extract", "1", json, null!, CancellationToken.None)),
+            w => w.Run(toolId, "1", json, null!, CancellationToken.None)),
             new FailedState(new InvalidOperationException("boom")));
         using var context = new RegistryContext(_env.Db.Options);
         context.JobIndices.Add(new JobIndex
         {
             JobId = id, OrgSlug = UserSlotsEnv.Org, DsSlug = UserSlotsEnv.Ds, UserId = UserSlotsEnv.User,
-            ToolId = "archive-extract", ToolVersion = "1", CurrentState = "Failed", CreatedAtUtc = DateTime.UtcNow,
-            LastStateChangeUtc = DateTime.UtcNow.AddMinutes(-1)
+            ToolId = toolId, ToolVersion = "1", CurrentState = "Failed", CreatedAtUtc = DateTime.UtcNow,
+            LastStateChangeUtc = DateTime.UtcNow.AddMinutes(-1), WriteRecordJson = writeRecordJson
         });
         context.SaveChanges();
         return id;
     }
+
+    private static readonly string CommittedRecord = new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson();
+
+    private TaskWriteRecord? RecordOf(string id) => TaskWriteRecord.Parse(_env.Row(id)!.WriteRecordJson);
 
     [Test]
     public async Task TheRetryOfATaskThatDeletesSources_AsksForTheRightToDeleteAgain_AndIsRefusedWithoutIt()
@@ -231,5 +252,85 @@ public class UserSlotsRetryTests
 
         _access.Verify(a => a.ResolveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PermissionAction>(),
             It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // ---------------------------------------------------------------- a task that committed its result
+
+    // A rescan that failed after its scan was committed (the rebuilds could not be queued) runs again: its run scans
+    // again, and its record starts open, so that the queued task can be cancelled until its new scan commits
+    [Test]
+    public async Task TheRetryOfARescanThatFailedAfterItsCommit_RunsItAgain_WithAnOpenRecord()
+    {
+        var id = FailedHeavyTask(HeavyToolIds.RescanIndex, new { }, CommittedRecord);
+
+        (await _retry.RetryAsync(UserSlotsEnv.Org, UserSlotsEnv.Ds, id)).ShouldBeTrue();
+
+        _env.HangfireState(id).ShouldBe("Enqueued");
+        RecordOf(id)!.State.ShouldBe(TaskWriteState.Open);
+        _runner.Verify(r => r.CheckSubmitAsync(It.Is<HeavyTaskSubmitRequest>(q => q.ToolId == HeavyToolIds.RescanIndex),
+            It.IsAny<Func<HeavyTaskAdmission, CancellationToken, Task<string>>>(), id, It.IsAny<CancellationToken>()),
+            Times.Once, "the submit checks of the tool still run");
+    }
+
+    [Test]
+    public async Task TheRetryOfARescanThatFailedAfterItsCommit_WhenTheUserHasNoFreeSlot_WaitsForOne()
+    {
+        var (failed, _) = FullWithAFailedTask();
+        using (var context = new RegistryContext(_env.Db.Options))
+        {
+            var row = context.JobIndices.Single(j => j.JobId == failed);
+            row.ToolId = HeavyToolIds.RescanIndex;
+            row.WriteRecordJson = CommittedRecord;
+            context.SaveChanges();
+        }
+
+        (await _retry.RetryAsync(UserSlotsEnv.Org, UserSlotsEnv.Ds, failed)).ShouldBeTrue();
+
+        _env.RowState(failed).ShouldBe("Waiting");
+        _env.Occupied().ShouldBe(3, "the retry takes no slot beyond the limit");
+    }
+
+    // The exception is the declaration of the tool, not the commit: a tool that adds files keeps its output
+    [Test]
+    public async Task TheRetryOfATaskThatAddsFiles_AfterItsCommit_IsStillRefused()
+    {
+        var id = FailedArchiveTask([], CommittedRecord);
+
+        var ex = await Should.ThrowAsync<ConflictException>(() => _retry.RetryAsync(UserSlotsEnv.Org, UserSlotsEnv.Ds, id));
+
+        ex.Message.ShouldBe(TaskRetry.CommittedMessage);
+        _env.HangfireState(id).ShouldBe("Failed");
+        RecordOf(id)!.State.ShouldBe(TaskWriteState.Committed);
+    }
+
+    // A tool that runs again after its commit is still asked for the right to delete what it deletes
+    [Test]
+    public async Task TheRetryOfATaskThatRunsAgainAfterItsCommit_StillAsksForTheRightToDelete()
+    {
+        _rescan.Setup(t => t.SourcesDeletedAfterCommit(It.IsAny<HeavyToolRequest>())).Returns(["a.zip"]);
+        var id = FailedHeavyTask(HeavyToolIds.RescanIndex, new { }, CommittedRecord);
+        _access.Setup(a => a.ResolveAsync(UserSlotsEnv.Org, UserSlotsEnv.Ds, PermissionMatrix.EntryDelete, null,
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ForbiddenException("no"));
+
+        await Should.ThrowAsync<ForbiddenException>(() => _retry.RetryAsync(UserSlotsEnv.Org, UserSlotsEnv.Ds, id));
+
+        _env.HangfireState(id).ShouldBe("Failed", "nothing was queued");
+        RecordOf(id)!.State.ShouldBe(TaskWriteState.Committed);
+    }
+
+    [Test]
+    public void TheActionsOfAFailedCommittedTask_OfferRetry_OnlyForAToolThatRunsAgainAfterItsCommit()
+    {
+        var caller = new TaskCaller(UserSlotsEnv.User, true, true, null,
+            new System.Collections.Generic.HashSet<string> { HeavyToolIds.RescanIndex });
+
+        caller.ActionsOn("Failed", UserSlotsEnv.User, committed: true, HeavyToolIds.RescanIndex)
+            .ShouldBe([TaskActions.ViewLog, TaskActions.Retry, TaskActions.Delete]);
+        caller.ActionsOn("Failed", UserSlotsEnv.User, committed: true, "archive-extract")
+            .ShouldBe([TaskActions.ViewLog, TaskActions.Delete]);
+        // Running after its commit, it is not cancelled, whatever the tool
+        caller.ActionsOn("Processing", UserSlotsEnv.User, committed: true, HeavyToolIds.RescanIndex)
+            .ShouldBe([TaskActions.ViewLog]);
     }
 }

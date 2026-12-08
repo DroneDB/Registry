@@ -36,6 +36,19 @@ public sealed class TaskAuthorizer
             : _tools.All.Where(t => t.RequiredAccess == HeavyToolPermission.Read).Select(t => t.Id).ToHashSet();
 
     /// <summary>
+    /// The ids of the tools whose failed tasks are retried after their commit
+    /// (<see cref="IHeavyTool.RunsAgainAfterItsCommit"/>), for the actions of the task rows.
+    /// </summary>
+    public IReadOnlySet<string> ToolsRunningAgainAfterCommit =>
+        _tools is null
+            ? new HashSet<string>()
+            : _tools.All.Where(t => t.RunsAgainAfterItsCommit).Select(t => t.Id).ToHashSet();
+
+    /// <summary>Whether a failed task of <paramref name="toolId"/> is retried after its commit
+    /// (<see cref="IHeavyTool.RunsAgainAfterItsCommit"/>).</summary>
+    public bool RunsAgainAfterItsCommit(string? toolId) => _tools.RunsAgainAfterItsCommit(toolId);
+
+    /// <summary>
     /// The dataset of the tasks, once the caller's <paramref name="access"/> to it is checked: the dataset side of the
     /// authorization of the tasks, for what reads or changes the tasks of a dataset without loading one of them. Only for
     /// an access that is no row of the permission matrix (a change of the tasks); a read takes the row.
@@ -143,7 +156,7 @@ public sealed class TaskAuthorizer
         var user = await _authManager.GetCurrentUser();
         var ownsDataset = await _authManager.IsOwnerOrAdmin(ds);
         var canWrite = await _authManager.RequestAccess(ds, AccessType.Write);
-        return new TaskCaller(user?.Id, ownsDataset, canWrite, ReadTools);
+        return new TaskCaller(user?.Id, ownsDataset, canWrite, ReadTools, ToolsRunningAgainAfterCommit);
     }
 
     /// <summary>The id of the current user, or null for an anonymous caller.</summary>

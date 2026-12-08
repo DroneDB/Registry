@@ -135,12 +135,17 @@ public sealed class TaskWriteRecord
     /// <summary>
     /// The record a task re-queued by the user (Retry) starts with (§8.2): empty, with the dataset created for the task,
     /// so that a rollback of the new run still deletes it and its delayed delete sees the task run again. Null keeps
-    /// <paramref name="record"/>: a task without a record stays without one, a committed record is never reset (such a
-    /// task is not retried, D-037), and a rollback that has not finished keeps what it could not delete yet, which the
-    /// attempt rule of the new run deletes before it writes.
+    /// <paramref name="record"/>: a task without a record stays without one, a committed record is kept (such a task is
+    /// not retried) unless the tool runs again after its commit, and a rollback that has not finished keeps what it could
+    /// not delete yet, which the attempt rule of the new run deletes before it writes.
     /// </summary>
-    public static TaskWriteRecord? ForRequeue(TaskWriteRecord? record) =>
-        record is null || record.State is TaskWriteState.RollingBack or TaskWriteState.Committed
+    /// <param name="record">The record of the failed run.</param>
+    /// <param name="runsAgainAfterItsCommit">The tool repeats its whole run after its commit
+    /// (<see cref="Ports.IHeavyTool.RunsAgainAfterItsCommit"/>): its committed record starts again open, so that the
+    /// re-queued task can be cancelled until its new run commits.</param>
+    public static TaskWriteRecord? ForRequeue(TaskWriteRecord? record, bool runsAgainAfterItsCommit = false) =>
+        record is null || record.State is TaskWriteState.RollingBack ||
+        (record.State == TaskWriteState.Committed && !runsAgainAfterItsCommit)
             ? null
             : record.CreatedDataset is { } created
                 ? ForCreatedDataset(created)

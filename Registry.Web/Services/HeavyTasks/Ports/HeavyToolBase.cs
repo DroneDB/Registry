@@ -30,6 +30,9 @@ public abstract class HeavyToolBase<TParams> : IHeavyTool where TParams : class
 
     /// <inheritdoc cref="IHeavyTool.CommitsItsResult"/>
     public virtual bool CommitsItsResult => false;
+
+    /// <inheritdoc cref="IHeavyTool.RunsAgainAfterItsCommit"/>
+    public virtual bool RunsAgainAfterItsCommit => false;
     public virtual string? ResultExtension => null;
     public abstract JsonDocument InputSchema { get; }
 

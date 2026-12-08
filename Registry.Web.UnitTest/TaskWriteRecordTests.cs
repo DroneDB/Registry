@@ -395,6 +395,16 @@ public class TaskWriteRecordStoreTests
     }
 
     [Test]
+    public void ARequeue_OfAToolThatRunsAgainAfterItsCommit_StartsAnOpenRecord_SoTheQueuedTaskCanBeCancelled()
+    {
+        TaskWriteRecord.ForRequeue(new TaskWriteRecord { State = TaskWriteState.Committed }, runsAgainAfterItsCommit: true)!
+            .ToJson().ShouldBe(new TaskWriteRecord().ToJson());
+        // An unfinished rollback is still finished by the attempt rule of the new run
+        TaskWriteRecord.ForRequeue(new TaskWriteRecord { State = TaskWriteState.RollingBack }, runsAgainAfterItsCommit: true)
+            .ShouldBeNull();
+    }
+
+    [Test]
     public async Task TheRowResetOfARequeue_LeavesTheWriteRecordAlone()
     {
         using var env = new WriteRecordEnv();
@@ -423,7 +433,7 @@ public class TaskWriteRecordStoreTests
         env.SeedTask("2", "Processing");
 
         // What TaskRetry writes before the re-queue
-        await env.Store.ChangeAsync("1", TaskWriteRecord.ForRequeue);
+        await env.Store.ChangeAsync("1", r => TaskWriteRecord.ForRequeue(r));
 
         using var recorder = Registry.Web.Services.HeavyTasks.Adapters.TaskWriteRecorder.For(env.Store, "1", Dataset,
             "photogrammetry");

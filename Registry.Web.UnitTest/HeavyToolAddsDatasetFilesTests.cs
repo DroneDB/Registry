@@ -55,6 +55,19 @@ public class HeavyToolAddsDatasetFilesTests
         ]);
     }
 
+    /// <summary>
+    /// The tasks retried after their commit are those of the rescans, which repeat their whole run; a tool that adds
+    /// files or deletes sources keeps its output and is never retried after its commit.
+    /// </summary>
+    [Test]
+    public void TheToolsThatRunAgainAfterTheirCommit_AreTheRescans_WhichCommitTheirResultAndAddNoFiles()
+    {
+        var again = AllTools().Where(t => Uninitialized(t).RunsAgainAfterItsCommit).ToArray();
+
+        again.Select(t => t.Name).Order().ToArray().ShouldBe([nameof(RescanEntriesTool), nameof(RescanIndexTool)]);
+        again.ShouldAllBe(t => Uninitialized(t).CommitsItsResult && !Uninitialized(t).AddsDatasetFiles);
+    }
+
     [Test]
     public void ATool_ByDefault_AddsNoDatasetFiles()
     {

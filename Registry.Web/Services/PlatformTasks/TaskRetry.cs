@@ -80,9 +80,11 @@ public sealed class TaskRetry
                 "A pending build retry is already scheduled for this dataset; the pending-build sweep owns that retry");
 
         // A task that committed its output never runs again (D-037, FR-XC-27): its output is kept, and its sources
-        // may be gone already
+        // may be gone already. A tool that repeats its whole run after its commit (a rescan) is the exception its
+        // declaration makes: its new run starts with an open record
         var record = await _records.ReadAsync(job.JobId, ct);
-        if (record?.State == TaskWriteState.Committed)
+        var runsAgainAfterItsCommit = _authorizer.RunsAgainAfterItsCommit(job.ToolId);
+        if (!TaskActions.MayRetry(record?.State == TaskWriteState.Committed, runsAgainAfterItsCommit))
             throw new ConflictException(CommittedMessage);
 
         // A heavy task runs the submit checks of its tool first, with the parameters it was submitted with: its
@@ -100,13 +102,13 @@ public sealed class TaskRetry
                 job.WorkflowExecutionId, record?.CreatedDataset);
             await _runner!.CheckSubmitAsync(request, async (_, token) =>
             {
-                await RequeueAsync(job, token);
+                await RequeueAsync(job, runsAgainAfterItsCommit, token);
                 return job.JobId;
             }, ownJobId: job.JobId, ct: ct);
             return true;
         }
 
-        await RequeueAsync(job, ct);
+        await RequeueAsync(job, runsAgainAfterItsCommit, ct);
         return true;
     }
 
@@ -115,7 +117,7 @@ public sealed class TaskRetry
     // prior-run state (error fields, timestamps, artifacts) only AFTER an accepted transition,
     // so a rejected retry (job purged/expired or state moved on) never destroys the still
     // valid failure diagnostics the user just asked about.
-    private async Task RequeueAsync(JobIndex job, CancellationToken ct)
+    private async Task RequeueAsync(JobIndex job, bool runsAgainAfterItsCommit, CancellationToken ct)
     {
         var jobId = job.JobId;
         var rowState = job.CurrentState;
@@ -135,7 +137,7 @@ public sealed class TaskRetry
         // The write record starts again BEFORE the re-queue, by compare-and-swap (§8.2): the delayed delete of a dataset
         // the task created reads it and keeps the dataset of a task that runs again, and a run that starts at once
         // never has its record replaced. A rejected re-queue puts the record back
-        var reset = await ResetWriteRecordAsync(jobId, ct);
+        var reset = await ResetWriteRecordAsync(jobId, runsAgainAfterItsCommit, ct);
 
         // Taken before the re-queue: the row reset does not replace a failure of the new run stamped after it
         var requeuedAt = DateTime.UtcNow;
@@ -195,13 +197,14 @@ public sealed class TaskRetry
     }
 
     // The record of the re-queued run (TaskWriteRecord.ForRequeue); the record before and after, when it changed
-    private async Task<(string Before, string After)?> ResetWriteRecordAsync(string jobId, CancellationToken ct)
+    private async Task<(string Before, string After)?> ResetWriteRecordAsync(string jobId, bool runsAgainAfterItsCommit,
+        CancellationToken ct)
     {
         string? before = null;
         var change = await _records.ChangeAsync(jobId, r =>
         {
             before = r?.ToJson();
-            return TaskWriteRecord.ForRequeue(r);
+            return TaskWriteRecord.ForRequeue(r, runsAgainAfterItsCommit);
         }, ct);
 
         return change is { Changed: true, Record: { } after } && before != null ? (before, after.ToJson()) : null;

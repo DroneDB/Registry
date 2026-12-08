@@ -366,6 +366,35 @@ public class RescanIndexToolTest
         TaskWriteRecord.IsCommitted(recordWhenQueued).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// A rescan that failed after its commit (its rebuilds could not be queued) is retried by the user: the retry
+    /// starts its record again as the tool declares (<see cref="TaskWriteRecord.ForRequeue"/>), and the run scans again,
+    /// commits again and queues the rebuilds.
+    /// </summary>
+    [Test]
+    public async Task Execute_ARescanRetriedAfterItFailedPastItsCommit_ScansAgain_AndQueuesTheRebuilds()
+    {
+        await DatasetRebuildCannotBeQueued();
+        TaskWriteRecord.IsCommitted(WriteRecordOfTask()).ShouldBeTrue();
+        _queued.Clear();
+        _jobs.Setup(x => x.EnqueueIndexed(It.IsAny<Expression<Action<DdbJobs>>>(),
+                It.Is<IndexPayload>(m => m.Path == null)))
+            .Returns("job-dataset");
+
+        // What the retry writes before it queues the task again
+        _tool.RunsAgainAfterItsCommit.ShouldBeTrue();
+        SetWriteRecordOfTask(TaskWriteRecord.ForRequeue(TaskWriteRecord.Parse(WriteRecordOfTask()),
+            _tool.RunsAgainAfterItsCommit)!.ToJson());
+        TaskWriteRecord.Parse(WriteRecordOfTask())!.State.ShouldBe(TaskWriteState.Open);
+
+        await Execute(new { });
+
+        _ddb.Verify(x => x.RescanIndex(new RescanOptions(null, null, false)), Times.Exactly(2));
+        TaskWriteRecord.IsCommitted(WriteRecordOfTask()).ShouldBeTrue();
+        _jobs.Verify(x => x.EnqueueIndexed(It.IsAny<Expression<Action<DdbJobs>>>(),
+            It.Is<IndexPayload>(m => m.Path == null)), Times.Exactly(2), "the rebuild of the dataset is queued again");
+    }
+
     [Test]
     public async Task Execute_TheRebuildsCannotBeQueued_TheScanIsCommittedAllTheSame()
     {

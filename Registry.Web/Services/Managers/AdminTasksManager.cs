@@ -14,6 +14,7 @@ using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 
@@ -33,6 +34,7 @@ public sealed class AdminTasksManager
     private readonly string _tempPath;
     private readonly IFileSystem _fs;
     private readonly BuildTaskWaits _waits;
+    private readonly IHeavyToolRegistry? _tools;
 
     public AdminTasksManager(
         IJobIndexQuery query,
@@ -41,7 +43,8 @@ public sealed class AdminTasksManager
         IOptions<ProcessingPlatformSettings> platformSettings,
         ScratchFileProvider scratch,
         IFileSystem fs,
-        BuildTaskWaits waits)
+        BuildTaskWaits waits,
+        IHeavyToolRegistry? tools = null)
     {
         _query = query;
         _writer = writer;
@@ -50,6 +53,7 @@ public sealed class AdminTasksManager
         _tempPath = scratch.Root;
         _fs = fs;
         _waits = waits;
+        _tools = tools;
     }
 
     /// <summary>
@@ -174,7 +178,8 @@ public sealed class AdminTasksManager
             j.ProgressPercent, j.PhaseMessage, j.CreatedAtUtc, j.ProcessingAtUtc, TaskJobHelpers.FinishedAt(j),
             j.Path, j.UserId, owner, j.ErrorType, j.ErrorMessage, TaskJobHelpers.ArtifactExpiresAt(j, _artifactTtlHours),
             missingFiles != null, missingFiles, j.TargetLabel,
-            TaskActions.For(j.CurrentState, mayTouch: true, canWrite: true, TaskWriteRecord.IsCommitted(j.WriteRecordJson)),
+            TaskActions.For(j.CurrentState, mayTouch: true, canWrite: true, TaskWriteRecord.IsCommitted(j.WriteRecordJson),
+                runsAgainAfterItsCommit: _tools.RunsAgainAfterItsCommit(j.ToolId)),
             j.WaitingForNode, cancelledBy);
     }
 }
