@@ -162,6 +162,27 @@ public class TaskNotificationFilterTests
     }
 
     [Test]
+    public void AFailedTaskRetriedIntoWaiting_IsToldAgain_WhenItFailsAgain()
+    {
+        // At the limit of its user a retry goes to Waiting, not to Enqueued: it still runs again
+        Apply(TaskJob(), Failed());
+        Apply(TaskJob(), new WaitingState(), oldState: FailedState.StateName);
+        Apply(TaskJob(), Failed());
+
+        _queued.Count.ShouldBe(2);
+    }
+
+    [Test]
+    public void ATaskThatWaitsForTheFirstTime_IsNotARetry()
+    {
+        Apply(TaskJob(), Failed());
+        Apply(TaskJob(), new WaitingState(), oldState: IndexingState.StateName);
+        Apply(TaskJob(), Failed());
+
+        _queued.Count.ShouldBe(1);
+    }
+
+    [Test]
     public void ATaskThatFailsAgainWithoutBeingRunAgain_IsToldOnce()
     {
         Apply(TaskJob(), Failed());

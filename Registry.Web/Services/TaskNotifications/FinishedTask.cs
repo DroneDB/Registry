@@ -1,6 +1,7 @@
 using System;
 using Hangfire;
 using Hangfire.States;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 
@@ -31,9 +32,12 @@ public sealed record FinishedTask(string JobId, string ToolId, Exception? Failur
         return toolId == HeavyToolIds.Build ? null : new FinishedTask(job.Id, toolId, (newState as FailedState)?.Exception);
     }
 
-    /// <summary>Whether a task other than the build entering <paramref name="newState"/> from a failure runs again (a user's retry).</summary>
+    /// <summary>
+    /// Whether a task other than the build entering <paramref name="newState"/> from a failure runs again (a user's retry):
+    /// it is queued, or it waits for a slot of its user, which is where a retry goes when the user runs as many tasks as it may.
+    /// </summary>
     public static bool RunsAgainFromFailure(BackgroundJob? job, string? oldStateName, IState? newState) =>
-        oldStateName == FailedState.StateName && newState is EnqueuedState or ScheduledState && job?.Job != null &&
+        oldStateName == FailedState.StateName && newState is EnqueuedState or ScheduledState or WaitingState && job?.Job != null &&
         ToolOf(job.Job) is { } toolId && toolId != HeavyToolIds.Build;
 
     // HeavyTaskJobWrapper.Run(toolId, toolVersion, requestJson, ...): the tool id; null for another job
