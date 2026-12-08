@@ -202,8 +202,10 @@ public class OrganizationManagerTest : TestBase
 
     #region Authorization Tests
 
+    // The default organization has no owner: only a server administrator (or a member of it) reads it, so a standard
+    // user who is neither does not see it listed, as any other organization they cannot read
     [Test]
-    public async Task List_StandardUser_ReturnsOnlyOwnedAndPublicOrganizations()
+    public async Task List_StandardUser_ReturnsOnlyTheOrganizationsItCanRead()
     {
         // Arrange
         var standardUser = SetupStandardUser("standard-user");
@@ -213,9 +215,7 @@ public class OrganizationManagerTest : TestBase
         var organizations = (await _organizationsManager.List()).ToArray();
 
         // Assert
-        organizations.Length.ShouldBe(2); // Public org + owned org
-        organizations.ShouldContain(org => org.Slug == MagicStrings.PublicOrganizationSlug);
-        organizations.ShouldContain(org => org.Slug == ownedOrg.Slug);
+        organizations.Select(org => org.Slug).ShouldBe([ownedOrg.Slug]);
     }
 
     [Test]
@@ -712,12 +712,9 @@ public class OrganizationManagerTest : TestBase
         // Act
         var organizations = (await _organizationsManager.ListPublic()).ToArray();
 
-        // Assert
-        // Should include the default public org + our new public org
-        organizations.Length.ShouldBe(2);
-        organizations.ShouldContain(org => org.Slug == MagicStrings.PublicOrganizationSlug);
-        organizations.ShouldContain(org => org.Slug == "public-test-org");
-        organizations.ShouldNotContain(org => org.Slug == "private-test-org");
+        // Assert: the Public organizations that anyone reads (their owner is active); the default organization has no
+        // owner, so nobody reads it without signing in
+        organizations.Select(org => org.Slug).ShouldBe(["public-test-org"]);
     }
 
     [Test]
@@ -729,10 +726,8 @@ public class OrganizationManagerTest : TestBase
         // Act - Should not throw even without authentication
         var organizations = (await _organizationsManager.ListPublic()).ToArray();
 
-        // Assert
-        organizations.ShouldNotBeNull();
-        organizations.Length.ShouldBe(1); // Only the default public organization
-        organizations.First().Slug.ShouldBe(MagicStrings.PublicOrganizationSlug);
+        // Assert: the default organization has no owner, so it is not one that anyone reads
+        organizations.ShouldBeEmpty();
     }
 
     [Test]
@@ -789,7 +784,6 @@ public class OrganizationManagerTest : TestBase
         var organizations = (await _organizationsManager.List()).ToArray();
 
         // Assert
-        organizations.ShouldContain(org => org.Slug == MagicStrings.PublicOrganizationSlug);
         organizations.ShouldContain(org => org.Slug == "other-user-public-org");
     }
 
@@ -975,12 +969,11 @@ public class OrganizationManagerTest : TestBase
         await _context.Organizations.AddAsync(org);
         await _context.SaveChangesAsync();
 
-        // Act - this org is not visible in List (user is not owner/member), but public org slug is
+        // Act
         var organizations = (await _organizationsManager.List()).ToArray();
 
-        // The org won't appear in List for a non-member standard user (only public slug org shows)
-        // Verify the default public org has ReadOnly permissions
-        var publicOrg = organizations.FirstOrDefault(o => o.Slug == MagicStrings.PublicOrganizationSlug);
+        // A Public organization of an active owner is listed to a non-member, read-only
+        var publicOrg = organizations.FirstOrDefault(o => o.Slug == "public-org-test");
         publicOrg.ShouldNotBeNull();
         publicOrg.Permissions.ShouldNotBeNull();
         publicOrg.Permissions.CanRead.ShouldBeTrue();
@@ -1040,11 +1033,12 @@ public class OrganizationManagerTest : TestBase
         var ownedOrgs = (await _organizationsManager.List(ownedOnly: true)).ToArray();
 
         // Assert
-        allOrgs.Length.ShouldBeGreaterThan(ownedOrgs.Length);
+        // For a user who is not a server administrator both lists are the organizations it can read
+        allOrgs.Select(o => o.Slug).ShouldBe(ownedOrgs.Select(o => o.Slug), ignoreOrder: true);
         allOrgs.ShouldContain(o => o.Slug == "member-only-org");
         allOrgs.ShouldContain(o => o.Slug == "others-public-org");
         allOrgs.ShouldNotContain(o => o.Slug == "others-private-org");
-        allOrgs.ShouldContain(o => o.Slug == MagicStrings.PublicOrganizationSlug);
+        allOrgs.ShouldNotContain(o => o.Slug == MagicStrings.PublicOrganizationSlug);
 
         ownedOrgs.ShouldContain(o => o.Slug == "my-org-1");
         ownedOrgs.ShouldContain(o => o.Slug == "my-org-2");
@@ -1359,8 +1353,11 @@ public class OrganizationManagerTest : TestBase
         await AddOrganization("owned-org", "Owned", user.Id, datasets: [IndexWrittenAt(Monday)]);
         await AddOrganization("member-org", "Member", "other-owner", memberPermission: OrganizationPermissions.ReadOnly,
             memberId: user.Id, datasets: [IndexWrittenAt(Monday.AddHours(1)), IndexWrittenAt(Monday.AddHours(2))]);
-        // The shared public organization is listed for everybody, whose datasets are not theirs to count
-        _context.Organizations.Single(o => o.Slug == MagicStrings.PublicOrganizationSlug).Datasets
+        // The shared public organization, with an active owner, is listed for everybody, whose datasets are not theirs
+        // to count
+        var publicOrganization = _context.Organizations.Single(o => o.Slug == MagicStrings.PublicOrganizationSlug);
+        publicOrganization.OwnerId = "public-owner";
+        publicOrganization.Datasets
             .Add(new Dataset { Slug = "shared", CreationDate = Monday, InternalRef = IndexWrittenAt(Monday) });
         await _context.SaveChangesAsync();
 
@@ -1381,6 +1378,8 @@ public class OrganizationManagerTest : TestBase
     {
         var shared = await _context.Organizations.Include(o => o.Users).Include(o => o.Datasets)
             .SingleAsync(o => o.Slug == MagicStrings.PublicOrganizationSlug);
+        // An active owner: the other users read it, so it is listed to them too
+        shared.OwnerId = "public-owner";
         shared.Datasets.Add(new Dataset { Slug = "shared-written", CreationDate = Monday, InternalRef = IndexWrittenAt(Monday.AddHours(6)) });
         shared.Users.Add(new OrganizationUser
         {

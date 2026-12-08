@@ -68,7 +68,6 @@ public sealed class OrganizationQueries
               org.IsPublic
             : isAdmin ||
               org.OwnerId == currentUser.Id ||
-              org.Slug == MagicStrings.PublicOrganizationSlug ||
               org.Users.Any(u => u.UserId == currentUser.Id) ||
               org.IsPublic;
         var visibleOrganizations = _context.Organizations.AsNoTracking().Where(isVisible);
@@ -92,19 +91,9 @@ public sealed class OrganizationQueries
 
         var rawOrganizations = await organizationsQuery.ToListAsync(ct);
 
-        // Listed only because it is Public (the user neither owns, administers nor belongs to it; the default "public"
-        // organization keeps its own place in the full list): it goes when its owner is not active, the rule that
-        // makes it unreadable then (one look-up per owner, from the cached authorization snapshots)
-        var listedAsPublic = rawOrganizations
-            .Where(org => org.IsPublic && !org.IsOwnerOrAdmin && org.MemberPermission == null &&
-                          (ownedOnly || org.Slug != MagicStrings.PublicOrganizationSlug))
-            .ToList();
-        var activeOwners = new Dictionary<string, bool>(StringComparer.Ordinal);
-        foreach (var owner in listedAsPublic.Select(org => org.Owner).OfType<string>().Distinct(StringComparer.Ordinal))
-            activeOwners[owner] = await _authManager.IsOwnerActive(owner);
-        foreach (var org in listedAsPublic)
-            if (org.Owner == null || !activeOwners[org.Owner])
-                rawOrganizations.Remove(org);
+        // Listed only because it is Public: the user neither owns, administers nor belongs to it
+        await RemoveUnreadablePublicAsync(rawOrganizations,
+            org => org.IsPublic && !org.IsOwnerOrAdmin && org.MemberPermission == null, org => org.Owner);
 
         // Only for the organizations the user owns, administers or belongs to
         var memberSlugs = rawOrganizations
@@ -148,7 +137,10 @@ public sealed class OrganizationQueries
         return organizations;
     }
 
-    /// <summary>The public organizations (open to anonymous callers), by name, without their dataset count and last modified date.</summary>
+    /// <summary>
+    /// The public organizations (open to anonymous callers), by name, without their dataset count and last modified
+    /// date: those anyone reads, the Public organizations whose owner is active.
+    /// </summary>
     public async Task<IEnumerable<OrganizationDto>> ListPublic(CancellationToken ct = default)
     {
         // List all public organizations for data discovery
@@ -170,12 +162,34 @@ public sealed class OrganizationQueries
 
         var organizations = await organizationsQuery.ToListAsync(ct);
 
+        // Every one of them is listed only because it is Public (the owner is still the user id here)
+        await RemoveUnreadablePublicAsync(organizations, _ => true, org => org.Owner);
+
         foreach (var org in organizations)
             org.LogoUrl = _logos.UrlOf(org.Slug!);
 
         await ResolveOwnerNamesAsync(organizations);
 
         return organizations;
+    }
+
+    /// <summary>
+    /// Removes from <paramref name="organizations"/> those listed only because they are Public
+    /// (<paramref name="listedOnlyAsPublic"/>) that the caller cannot read: the rule of the access check, a Public
+    /// organization is read by those who are not its members while its owner is active. One look-up per owner, from the
+    /// cached authorization snapshots. The default <c>public</c> organization has no owner: like any organization the
+    /// caller cannot read, it is not listed to those who are not its members (a server administrator reads it).
+    /// </summary>
+    private async Task RemoveUnreadablePublicAsync<T>(List<T> organizations, Func<T, bool> listedOnlyAsPublic,
+        Func<T, string?> ownerOf)
+    {
+        var listedAsPublic = organizations.Where(listedOnlyAsPublic).ToList();
+        var activeOwners = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var owner in listedAsPublic.Select(ownerOf).OfType<string>().Distinct(StringComparer.Ordinal))
+            activeOwners[owner] = await _authManager.IsOwnerActive(owner);
+        foreach (var org in listedAsPublic)
+            if (ownerOf(org) is not { } owner || !activeOwners[owner])
+                organizations.Remove(org);
     }
 
     /// <summary>

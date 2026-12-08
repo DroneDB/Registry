@@ -867,6 +867,46 @@ public sealed class PermissionMatrixHttpTests : IDisposable
         permissions["canManageMembers"]!.GetValue<bool>().ShouldBe(canManageMembers);
     }
 
+    /// <summary>
+    /// The default <c>public</c> organization of the host has no owner: only a server administrator reads it (and a
+    /// member of it, if it had one). The lists agree with that rule, as they do for any organization a caller cannot
+    /// read: it is not listed to a signed-in user who is not a server administrator (GET /orgs), nor in the list of the
+    /// organizations that anyone reads (GET /orgs/public), and its datasets stay refused to that user.
+    /// </summary>
+    [Test]
+    public async Task ThePublicOrganizationWithoutAnOwner_IsListedOnlyToThoseWhoReadIt()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
+            var organization = await context.Organizations.SingleOrDefaultAsync(o => o.Slug == MagicStrings.PublicOrganizationSlug)
+                               ?? Seed.PublicOrganization(context);
+            organization.OwnerId = null;
+            organization.IsPublic = true;
+            await context.SaveChangesAsync();
+        }
+
+        static bool Lists(string body) => JsonNode.Parse(body)!.AsArray()
+            .Any(o => o!["slug"]!.GetValue<string>() == MagicStrings.PublicOrganizationSlug);
+
+        var (userList, userListBody) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "/orgs"), Actor.Outsider);
+        var (publicList, publicListBody) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "/orgs/public"), Actor.Outsider);
+        var (datasets, _) = await SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, $"/orgs/{MagicStrings.PublicOrganizationSlug}/ds"), Actor.Outsider);
+        var (adminList, adminListBody) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "/orgs"), Actor.ServerAdmin);
+        var (adminDatasets, _) = await SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, $"/orgs/{MagicStrings.PublicOrganizationSlug}/ds"), Actor.ServerAdmin);
+
+        userList.ShouldBe(200, userListBody);
+        Lists(userListBody).ShouldBeFalse(userListBody);
+        publicList.ShouldBe(200, publicListBody);
+        Lists(publicListBody).ShouldBeFalse(publicListBody);
+        datasets.ShouldBe(403);
+        adminList.ShouldBe(200, adminListBody);
+        Lists(adminListBody).ShouldBeTrue(adminListBody);
+        adminDatasets.ShouldBe(200);
+    }
+
     #endregion
 
     #region A deactivated account
