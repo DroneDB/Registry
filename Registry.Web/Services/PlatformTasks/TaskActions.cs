@@ -21,7 +21,7 @@ public static class TaskActions
     /// owner, an admin, or anybody for a system task) reads its log (D-033); with write access to the dataset too, it
     /// cancels an active task, retries a failed one (only a failed one, D-037: a cancelled task is started again from
     /// its tool) and deletes an ended one. A task that committed its result (FR-XC-27: its write record is committed)
-    /// offers neither Cancel nor Retry: its cancel answers 400 (D-002) and its retry 409 (D-037). A reader without write
+    /// offers neither Cancel nor Retry: its cancel and its retry both answer 409 (Conflict). A reader without write
     /// access cancels the active tasks it started of a tool that needs only read access (a contour run, a raster export:
     /// NFR-001, FR-XC-15), and nothing else.
     /// </summary>
