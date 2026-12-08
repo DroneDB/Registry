@@ -193,12 +193,16 @@ public class TasksController : ControllerBaseEx
 
     // ---- DELETE /tasks/{id} -----------------------------------------------
 
-    /// <summary>Cancels a queued or running task.</summary>
+    /// <summary>
+    /// Cancels a queued, waiting or running task. A task that has published its result (a rescan that has scanned its
+    /// index) is refused with 409.
+    /// </summary>
     [AllowWhileDatasetBusy]
     [HttpDelete("{id}", Name = nameof(TasksController) + "." + nameof(Cancel))]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<DeletedDto>> Cancel(
         [FromRoute, Required] string orgSlug, [FromRoute, Required] string dsSlug,
         [FromRoute, Required] string id, CancellationToken ct)
