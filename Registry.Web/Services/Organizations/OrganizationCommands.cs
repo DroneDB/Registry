@@ -51,6 +51,12 @@ public sealed class OrganizationCommands
 
     private const string SlugTakenMessage = "The organization already exists";
 
+    // The answer to a slug that another organization has, shown by the form at its slug field
+    private static ConflictException SlugTaken(Exception? inner = null) => new(SlugTakenMessage, inner)
+    {
+        FieldErrors = new Dictionary<string, string[]> { ["slug"] = [SlugTakenMessage] }
+    };
+
     /// <summary>Creates an organization: any signed-in user for itself, an administrator for any existing user.</summary>
     public async Task<OrganizationDto> AddNew(OrganizationRequestDto organization, bool skipAuthCheck = false,
         CancellationToken ct = default)
@@ -72,11 +78,7 @@ public sealed class OrganizationCommands
                 throw new BadRequestException(SlugRules.InvalidMessage("Organization"));
 
             if (await _context.Organizations.AnyAsync(item => item.Slug == organization.Slug, ct))
-                throw new ConflictException(SlugTakenMessage)
-                {
-                    // What must be unique is the slug: the form shows the refusal there (D-047, FR-ORG-04)
-                    FieldErrors = new Dictionary<string, string[]> { ["slug"] = [SlugTakenMessage] }
-                };
+                throw SlugTaken();
 
             if (!await _authManager.IsUserAdmin())
             {
@@ -115,7 +117,19 @@ public sealed class OrganizationCommands
         // Honoured until the organization is written
         ct.ThrowIfCancellationRequested();
         await _context.Organizations.AddAsync(org, CancellationToken.None);
-        await _context.SaveChangesAsync(CancellationToken.None);
+        try
+        {
+            await _context.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (UniqueKeyViolation.Is(ex))
+        {
+            // Another request saved the slug after the check above: the answer of a slug that is taken. What the
+            // context tracked did not reach the database: it is asked fresh whether the slug is the reason
+            _context.ChangeTracker.Clear();
+            if (await _context.Organizations.AsNoTracking().AnyAsync(item => item.Slug == org.Slug, CancellationToken.None))
+                throw SlugTaken(ex);
+            throw;
+        }
 
         return await _queries.ToDtoWithOwnerNameAsync(org);
     }

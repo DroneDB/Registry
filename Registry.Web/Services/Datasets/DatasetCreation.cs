@@ -159,7 +159,8 @@ public sealed class DatasetCreation
     /// Saves what the caller tracked for a dataset that takes <paramref name="slug"/> in <paramref name="orgSlug"/>. The
     /// check made before is not enough: another request may save the same slug in between, and the unique index of the
     /// database refuses the second. That request is answered as the one that found the slug taken in the check
-    /// (<paramref name="taken"/>); a failure with the slug still free is not a lost race and propagates.
+    /// (<paramref name="taken"/>); a failure that broke no unique key, or with the slug still free, is not a lost race
+    /// and propagates.
     /// </summary>
     public async Task SaveUniqueSlugAsync(string orgSlug, string slug, Func<Exception, BadRequestException> taken)
     {
@@ -167,7 +168,7 @@ public sealed class DatasetCreation
         {
             await _context.SaveChangesAsync(CancellationToken.None);
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (UniqueKeyViolation.Is(ex))
         {
             // What the context tracked did not reach the database: ask it fresh whether the slug is the reason
             _context.ChangeTracker.Clear();

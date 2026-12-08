@@ -113,13 +113,15 @@ public static class RegistryHost
     /// levels come from the <c>Serilog</c> configuration section, so all instances log the same way. The
     /// file sink path gets the instance type (<see cref="InstanceLogPaths"/>): containers sharing the
     /// storage folder never write the same file. The start-up messages
-    /// (<see cref="StartupLogCategory"/>) are always written, whatever the configured level.
+    /// (<see cref="StartupLogCategory"/>) are always written, whatever the configured level. EF Core's line about a
+    /// save that lost a race for a unique key is not (<see cref="UniqueKeyRaceLogFilter"/>): the code answers it.
     /// </summary>
     internal static void ConfigureSerilog(HostBuilderContext context, IServiceProvider services,
         LoggerConfiguration configuration) =>
         configuration
             .ReadFrom.Configuration(InstanceLogPaths.Apply(context.Configuration))
             .ReadFrom.Services(services)
+            .Filter.ByExcluding(UniqueKeyRaceLogFilter.IsEntityFrameworkLineOfALostRace)
             .Enrich.FromLogContext()
             .MinimumLevel.Override(StartupLogCategory, LogEventLevel.Information);
 

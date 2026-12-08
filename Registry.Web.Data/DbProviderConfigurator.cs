@@ -1,5 +1,7 @@
 using System;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace Registry.Web.Data;
 
@@ -42,6 +44,11 @@ public static class DbProviderConfigurator
 
         // Not in the contexts' OnConfiguring: a context that changes its options there cannot be pooled
         options.EnableDetailedErrors();
+
+        // A command the database refused ends in an exception that EF Core logs again with the exception when it ends a
+        // save or a query, and that the code answers (a lost race for a unique slug is a 400): the line of the command
+        // alone, which carries no exception and so cannot be told apart, is no error of the server
+        options.ConfigureWarnings(warnings => warnings.Log((RelationalEventId.CommandError, LogLevel.Debug)));
 #if DEBUG
         options.EnableSensitiveDataLogging();
 #endif
