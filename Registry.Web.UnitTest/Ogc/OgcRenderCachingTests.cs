@@ -244,6 +244,31 @@ public class OgcRenderCachingTests
         _ddb.Verify(d => d.GenerateTile(cog, 18, 5, 7, false, "h1", "png"), Times.Exactly(2));
     }
 
+    // A tile of the matrix beyond the raster (libddb's "Out of bounds", wrapped by the index adapter) is answered with the
+    // fallback tile as before, and neither the tile cache nor the WMTS service log it as an error: it is ordinary
+    [Test]
+    public async Task Wmts_GetTile_OutsideTheRaster_IsTheFallbackTile_WithoutAnErrorLog()
+    {
+        var cacheLog = new CapturingLogger<CacheManager>();
+        var cacheManager = new CacheManager(_cache, cacheLog, new NullCacheKeyScanner(NullLogger<NullCacheKeyScanner>.Instance));
+        cacheManager.Register(MagicStrings.TileCacheSeed, CacheProviderFactories.CreateTileProvider(),
+            TimeSpan.FromMinutes(10));
+        _ddb.Setup(d => d.GenerateTile(It.IsAny<string>(), 18, 5, 7, false, "h1", "png"))
+            .Throws(new InvalidOperationException("Cannot generate tile of 'cog.tif' (format=png)",
+                new DdbException("Out of bounds")));
+        var wmtsLog = new CapturingLogger<WmtsManager>();
+        var wmts = new WmtsManager(Dependencies(TestCaches.Records(_cache), _http), wmtsLog,
+            new OgcRasterTileSource(cacheManager));
+
+        var tile = await wmts.GetTileAsync(Org, Ds, "ortho", WmtsConformance.DefaultStyle,
+            WmtsConformance.DefaultTileMatrixSet, 18, 5, 7, "image/png");
+
+        tile.ShouldNotBeEmpty();
+        _ddb.Verify(d => d.GenerateTile(It.IsAny<string>(), 18, 5, 7, false, "h1", "png"), Times.Once);
+        wmtsLog.Count(Microsoft.Extensions.Logging.LogLevel.Error).ShouldBe(0);
+        cacheLog.Count(Microsoft.Extensions.Logging.LogLevel.Error).ShouldBe(0);
+    }
+
     // The key of a plain tile in the shared tile cache: hash, version, x, y, z, retina, media type
     private static string TileKey(string hash, long version, int z, int x, int y, bool retina, TileFormat format) =>
         $":{MagicStrings.TileCacheSeed}:{Org}/{Ds}:{hash}-{version}-{x}-{y}-{z}-{retina}-{format.MediaType}";

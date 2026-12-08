@@ -277,6 +277,13 @@ public class WmtsManager : OgcManagerBase
             return await _rasterTiles.GetTileAsync(orgSlug, dsSlug, ddb, layer, cog.Path, cog.Version, z, x, y,
                 wantJpeg ? TileFormat.Jpeg : TileFormat.Png, ct);
         }
+        catch (TileOutsideDataException)
+        {
+            // A tile of the matrix beyond the raster: the same fallback, as the ordinary answer it is
+            _logger.LogDebug("WMTS tile outside the data of {Layer} z={Z} x={X} y={Y}; returning fallback {Fmt}",
+                layerName, z, x, y, format);
+            return wantJpeg ? WhiteJpeg : TransparentPng256;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException && !DdbErrors.IsTransient(ex))
         {
             _logger.LogError(ex, "WMTS tile generation failed for {Layer} z={Z} x={X} y={Y}; returning fallback {Fmt}",

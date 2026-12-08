@@ -3,11 +3,13 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Logging;
 using Registry.Ports;
+using Registry.Web.Exceptions;
 using Registry.Web.Services.Caching;
 
 namespace Registry.Web.Services.Managers;
@@ -211,6 +213,13 @@ public class CacheManager : ICacheManager
         {
             // Every caller went away (or the host stops): not a failure of the generation
             _logger.LogDebug("Generation of key {Key} canceled", key);
+            throw;
+        }
+        catch (RegistryException ex) when (ex.StatusCode < StatusCodes.Status500InternalServerError)
+        {
+            // The provider's answer to the request (a tile outside the data): not a failure of the generation, the
+            // API logs it once at its own level
+            _logger.LogDebug("No data for key {Key}: {Reason}", key, ex.Message);
             throw;
         }
         catch (Exception ex)

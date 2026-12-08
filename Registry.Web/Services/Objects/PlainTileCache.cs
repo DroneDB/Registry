@@ -24,6 +24,7 @@ public static class PlainTileCache
     /// <paramref name="format"/>, from the cache or rendered once. <paramref name="sourceVersion"/> is the version of
     /// <paramref name="sourcePath"/> (<see cref="Utilities.FileVersion"/>).
     /// </summary>
+    /// <exception cref="Exceptions.TileOutsideDataException">The tile lies outside the data of the file (404).</exception>
     public static Task<byte[]> GetAsync(ICacheManager cache, INativeWorkGate gate, string orgSlug, string dsSlug,
         IDDB ddb, string sourcePath, string entryHash, long sourceVersion, int z, int x, int y, bool retina,
         TileFormat format, CancellationToken ct)
@@ -36,6 +37,7 @@ public static class PlainTileCache
         return cache.GetAsync(MagicStrings.TileCacheSeed, ForDataset(orgSlug, dsSlug), ct,
             RenderCacheKeys.Tile(entryHash, sourceVersion, x, y, z, retina, format.MediaType).WithRender(token =>
                 gate.RunAsync(NativeLane.Tiles,
-                    () => ddb.GenerateTile(sourcePath, z, x, y, retina, entryHash, format.DdbName), token)));
+                    () => TileRenders.Render(() => ddb.GenerateTile(sourcePath, z, x, y, retina, entryHash,
+                        format.DdbName)), token)));
     }
 }

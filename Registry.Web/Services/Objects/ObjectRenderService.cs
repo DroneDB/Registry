@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using MimeMapping;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
-using Registry.Web.Exceptions;
 using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Ports;
@@ -142,8 +141,9 @@ public sealed class ObjectRenderService : IObjectRenderService
             ForDataset(orgSlug, dsSlug), ct,
             RenderCacheKeys.TileEx(source.Entry.FileHash(), source.Version, _rendererVersion.Value, tx, ty, tz, retina,
                 v.CacheKey, format.MediaType).WithRender(token => _gate.RunAsync(NativeLane.Tiles,
-                () => source.Ddb.GenerateTileEx(source.SourcePath, tz, tx, ty, retina, source.Entry.FileHash(),
-                    v.Preset, v.Bands, v.Formula, v.BandFilter, v.Colormap, v.Rescale, v.Options, format.DdbName),
+                () => TileRenders.Render(() => source.Ddb.GenerateTileEx(source.SourcePath, tz, tx, ty, retina,
+                    source.Entry.FileHash(), v.Preset, v.Bands, v.Formula, v.BandFilter, v.Colormap, v.Rescale,
+                    v.Options, format.DdbName)),
                 token))));
     }
 
@@ -166,20 +166,10 @@ public sealed class ObjectRenderService : IObjectRenderService
         };
     }
 
-    // A tile is an image in the format asked for, named after its row; a tile outside the raster is a 404, not a
-    // server fault
-    private static async Task<StorageDataDto> CachedTileAsync(int ty, TileFormat format, Func<Task<byte[]>> tile)
-    {
-        try
-        {
-            return new StorageDataDto { Data = await tile(), ContentType = format.MediaType, Name = $"{ty}.{format.Extension}" };
-        }
-        catch (InvalidOperationException ex) when (ex.InnerException?.Message.Contains("Out of bounds",
-                                                        StringComparison.OrdinalIgnoreCase) == true)
-        {
-            throw new NotFoundException("Tile out of bounds", ex);
-        }
-    }
+    // A tile is an image in the format asked for, named after its row; a tile outside the data is a 404 of the render
+    // itself (TileRenders), inside the cache flight, so it is never logged as a failure
+    private static async Task<StorageDataDto> CachedTileAsync(int ty, TileFormat format, Func<Task<byte[]>> tile) =>
+        new() { Data = await tile(), ContentType = format.MediaType, Name = $"{ty}.{format.Extension}" };
 
     private async Task<StorageDataDto?> GenerateDatasetThumbnailDataAsync(string orgSlug, string dsSlug, int? size,
         bool recreate, CancellationToken ct)
