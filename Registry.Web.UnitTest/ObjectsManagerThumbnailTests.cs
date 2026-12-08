@@ -336,6 +336,54 @@ public class ObjectsManagerThumbnailTests : TestBase
         _ddbMock.Invocations.Count(i => i.Method.Name == nameof(IDDB.GenerateTileEx)).ShouldBe(2);
     }
 
+    // A libddb release changes what a visualized tile shows (a photo's tile used to ignore the formula and the colormap of
+    // the request): the tile an older release drew under the same file and request is not served after the upgrade
+    [Test]
+    public async Task AVisualizedTile_DrawnByAnOlderLibddb_IsRenderedAgainAfterTheUpgrade()
+    {
+        SetupEntry("photo.jpg", EntryType.GeoImage, "img1");
+        FilesAreWrittenAtTheTimeOf();
+        _ddbMock.Setup(x => x.GenerateTileEx(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<RasterAnalysisOptions?>(),
+            It.IsAny<string>())).Returns(ThumbBytes);
+        var cache = RealRenderCache();
+        var style = new RasterVisualization(Colormap: "ironbow");
+        int Renders() => _ddbMock.Invocations.Count(i => i.Method.Name == nameof(IDDB.GenerateTileEx));
+
+        // Each process of the server reads the version of libddb it runs on, and the cache outlives it
+        _ddbWrapperMock.Setup(w => w.GetVersion()).Returns("2.16.0");
+        await CreateManager(cache).Renders.GenerateTileDataExAsync(OrgSlug, DsSlug, "photo.jpg", 18, 5, 7, false, style,
+            TileFormat.Png);
+        await CreateManager(cache).Renders.GenerateTileDataExAsync(OrgSlug, DsSlug, "photo.jpg", 18, 5, 7, false, style,
+            TileFormat.Png);
+        Renders().ShouldBe(1, "the same libddb serves the tile it drew");
+
+        _ddbWrapperMock.Setup(w => w.GetVersion()).Returns("2.17.0");
+        await CreateManager(cache).Renders.GenerateTileDataExAsync(OrgSlug, DsSlug, "photo.jpg", 18, 5, 7, false, style,
+            TileFormat.Png);
+        Renders().ShouldBe(2);
+    }
+
+    [Test]
+    public async Task TheVersionOfLibddb_IsReadOnce_ForEveryVisualizedTile()
+    {
+        SetupEntry("photo.jpg", EntryType.GeoImage, "img1");
+        FilesAreWrittenAtTheTimeOf();
+        _ddbMock.Setup(x => x.GenerateTileEx(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<RasterAnalysisOptions?>(),
+            It.IsAny<string>())).Returns(ThumbBytes);
+        _ddbWrapperMock.Setup(w => w.GetVersion()).Returns("2.16.0");
+        var renders = CreateManager(RealRenderCache()).Renders;
+
+        for (var tile = 0; tile < 3; tile++)
+            await renders.GenerateTileDataExAsync(OrgSlug, DsSlug, "photo.jpg", 18, tile, 7, false,
+                new RasterVisualization(Colormap: "ironbow"), TileFormat.Png);
+
+        _ddbWrapperMock.Verify(w => w.GetVersion(), Times.Once);
+    }
+
     [Test]
     public async Task AVisualizedThumbnail_OfAFileRewrittenUnderTheSameHash_IsRenderedAgain()
     {

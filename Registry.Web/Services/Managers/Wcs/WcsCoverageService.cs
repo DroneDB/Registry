@@ -141,14 +141,13 @@ public class WcsCoverageService : OgcManagerBase
 
     /// <summary>Probe raster width/height/band metadata for a coverage, cached per raster content
     /// (entry hash). Failures are caught and reported as zeros so callers can fall back to
-    /// defaults (and are not cached).</summary>
+    /// defaults (and are not cached). GetCoverage uses it: the render that follows fails by itself
+    /// when the raster cannot be read. A description must not guess, see <see cref="DescribeRasterAsync"/>.</summary>
     public async Task<WcsRasterInfo> ProbeRasterAsync(IDDB ddb, OgcLayerDto layer, CancellationToken ct = default)
     {
         try
         {
-            // The read of the build COG is the one WMS shares
-            var info = await _rasterInfo.GetAsync(layer.EntryHash, ResolveRasterSource(ddb, layer), ct);
-            return ParseRasterInfo(info);
+            return await ReadRasterAsync(ddb, layer, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -156,6 +155,27 @@ public class WcsCoverageService : OgcManagerBase
             return WcsRasterInfo.Empty;
         }
     }
+
+    /// <summary>
+    /// What DescribeCoverage tells of a coverage: its size and its bands (<see cref="WcsCoverageBands"/>), which
+    /// GetCoverage must then return. A raster that cannot be read, or whose read does not say what its bands are, is
+    /// not described with a size and a band list made up (the 1024-pixel square and the bands of the catalog):
+    /// GetCoverage would contradict them, and a client counts the bands it was told. The exception is the one
+    /// GetCoverage raises for the same raster: what libddb raised, or 503 when the read has no band list.
+    /// </summary>
+    /// <exception cref="OgcException">The raster read has no size or no band list (503).</exception>
+    public async Task<WcsRasterInfo> DescribeRasterAsync(IDDB ddb, OgcLayerDto layer, CancellationToken ct = default)
+    {
+        var info = await ReadRasterAsync(ddb, layer, ct);
+        if (!WcsCoverageBands.IsDescribed(info))
+            throw new OgcException("NoApplicableCode",
+                $"The bands of coverage '{layer.Name}' cannot be read from its raster, so it cannot be described", 503);
+        return info;
+    }
+
+    // The read of the build COG is the one WMS shares
+    private async Task<WcsRasterInfo> ReadRasterAsync(IDDB ddb, OgcLayerDto layer, CancellationToken ct) =>
+        ParseRasterInfo(await _rasterInfo.GetAsync(layer.EntryHash, ResolveRasterSource(ddb, layer), ct));
 
     private static WcsRasterInfo ParseRasterInfo(string info)
     {

@@ -126,6 +126,53 @@ public class WcsCoverageSizeTests
         RenderedSize(world).ShouldBe((256, 256));
     }
 
+    // The client of WCS 1.1 that sends a grid (GDAL's) gives the box of the grid points, the centres of the outer pixels
+    // (OGC 07-067r5): the region is that box and half a pixel more on every side, which is the pixels of the grid
+    [Test]
+    public async Task Wcs11_AGridOfGridPoints_IsTheRegionOfItsPixels_AndItsSize()
+    {
+        var world = new OgcContractWorld();
+        // The centres of the first and the last of 256 pixels, west to east and top to bottom
+        var box = FormattableString.Invariant(
+            $"{10 + Dx / 2:R},{41 - (255 + 0.5) * Dy:R},{10 + (255 + 0.5) * Dx:R},{41 - Dy / 2:R},urn:ogc:def:crs:OGC:1.3:CRS84");
+
+        await world.Wcs().GetCoverageAsync("org", "ds", "1.1.1", Query(("Identifier", Layer), ("FORMAT", "image/tiff"),
+            ("BoundingBox", box),
+            ("GridOffsets", FormattableString.Invariant($"{Dx:R},0,0,{-Dy:R}"))));
+
+        RenderedSize(world).ShouldBe((256, 256));
+        var rendered = world.Wrapper.Invocations.Single(i => i.Method.Name == "RenderRasterRegion").Arguments[1]
+            .ShouldBeOfType<double[]>();
+        rendered[0].ShouldBe(10, 1e-12);
+        rendered[2].ShouldBe(10 + 256 * Dx, 1e-12);
+        rendered[1].ShouldBe(41 - 256 * Dy, 1e-12);
+        rendered[3].ShouldBe(41, 1e-12);
+    }
+
+    [Test]
+    public async Task Wcs11_DescribeCoverage_GivesTheGridPointsOfTheCoverage_InLongitudeLatitudeOrder()
+    {
+        var world = new OgcContractWorld();
+
+        var described = XDocument.Parse(await world.Wcs().DescribeCoverageAsync("org", "ds", "1.1.1", Layer));
+
+        string Value(string name) => described.Descendants().Single(e => e.Name.LocalName == name).Value;
+        double[] Pair(string text) => [.. text.Split(' ').Select(v => double.Parse(v, CultureInfo.InvariantCulture))];
+        // CRS84 has longitude first, the order GetCoverage reads: EPSG:4326 would make a client send latitude first
+        Value("GridBaseCRS").ShouldBe("urn:ogc:def:crs:OGC:1.3:CRS84");
+        described.Descendants().Single(e => e.Name.LocalName == "BoundingBox").Attribute("crs")!.Value
+            .ShouldBe("urn:ogc:def:crs:OGC:1.3:CRS84");
+        // The origin is the centre of the first pixel, and the box spans the centres of the outer ones: a client takes
+        // the size of the grid as the span over the offset, plus one
+        var origin = Pair(Value("GridOrigin"));
+        origin[0].ShouldBe(10 + Dx / 2, 1e-12);
+        origin[1].ShouldBe(41 - Dy / 2, 1e-12);
+        var low = Pair(Value("LowerCorner"));
+        var high = Pair(Value("UpperCorner"));
+        ((high[0] - low[0]) / Dx + 1).ShouldBe(OgcContractWorld.NativeWidth, 1e-6);
+        ((high[1] - low[1]) / Dy + 1).ShouldBe(OgcContractWorld.NativeHeight, 1e-6);
+    }
+
     [Test]
     public async Task Wcs10_ASubsetOf256x256Pixels_Returns256x256()
     {
@@ -214,9 +261,11 @@ public class WcsCoverageSizeTests
     {
         var world = new OgcContractWorld();
 
+        // The box of a grid is that of its grid points: half a pixel (0.0001) inside the region on every side
         await world.Wcs().GetCoverageAsync("org", "ds", "1.1.1",
             Query(("Identifier", Layer), ("FORMAT", "image/tiff"),
-                ("BoundingBox", "10,40,11,41,urn:ogc:def:crs:EPSG::4326"), ("GridOffsets", "0.0002,-0.0002")));
+                ("BoundingBox", "10.0001,40.0001,10.9999,40.9999,urn:ogc:def:crs:EPSG::4326"),
+                ("GridOffsets", "0.0002,-0.0002")));
 
         RenderedSize(world).ShouldBe((5000, 5000));
     }
@@ -277,8 +326,13 @@ public class WcsCoverageSizeTests
         double Pixel(XDocument d, int i) => double.Parse(
             d.Descendants().Where(e => e.Name.LocalName == "GridOffsets").Single().Value.Split(' ')[i],
             System.Globalization.CultureInfo.InvariantCulture);
+        // 2dGridIn2dCrs: the offset vector of each grid axis, two coordinates each
+        var offsets = v11.Descendants().Single(e => e.Name.LocalName == "GridOffsets").Value.Split(' ');
+        offsets.Length.ShouldBe(4);
         Pixel(v11, 0).ShouldBe(Dx, 1e-15);
-        Math.Abs(Pixel(v11, 1)).ShouldBe(Dy, 1e-15);
+        Pixel(v11, 1).ShouldBe(0);
+        Pixel(v11, 2).ShouldBe(0);
+        Pixel(v11, 3).ShouldBe(-Dy, 1e-15);
         double.Parse(v20.Descendants().First(e => e.Name.LocalName == "offsetVector").Value.Split(' ')[0],
             System.Globalization.CultureInfo.InvariantCulture).ShouldBe(Dx, 1e-15);
     }

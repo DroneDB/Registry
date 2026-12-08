@@ -157,7 +157,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         CancellationToken ct)
     {
         var bbox = layer.BboxWgs84 ?? [-180.0, -90.0, 180.0, 90.0];
-        var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
+        var info = await _svc.DescribeRasterAsync(ddb, layer, ct);
         var grid = WcsCoverageService.NativeGrid(info, bbox);
         var rWidth = grid.Width;
         var rHeight = grid.Height;
@@ -205,8 +205,21 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         // rangeSet
         await w.WriteStartElementAsync(null, "rangeSet", NsWcs);
         await w.WriteStartElementAsync(null, "RangeSet", NsWcs);
-        await w.WriteElementStringAsync(null, "name", NsWcs, "bands");
+        await w.WriteElementStringAsync(null, "name", NsWcs, WcsCoverageBands.FieldIdentifier);
         await w.WriteElementStringAsync(null, "label", NsWcs, "Bands");
+
+        // The bands of the GeoTIFF GetCoverage answers, by name and in order (the BANDS extension takes them)
+        await w.WriteStartElementAsync(null, "axisDescription", NsWcs);
+        await w.WriteStartElementAsync(null, "AxisDescription", NsWcs);
+        await w.WriteElementStringAsync(null, "name", NsWcs, WcsCoverageBands.AxisIdentifier);
+        await w.WriteElementStringAsync(null, "label", NsWcs, "Band");
+        await w.WriteStartElementAsync(null, "values", NsWcs);
+        foreach (var band in WcsCoverageBands.From(info).Bands)
+            await w.WriteElementStringAsync(null, "singleValue", NsWcs, band.Name);
+        await w.WriteEndElementAsync();
+        await w.WriteEndElementAsync();
+        await w.WriteEndElementAsync();
+
         await w.WriteEndElementAsync();
         await w.WriteEndElementAsync();
 
@@ -278,7 +291,8 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         // accepted because QGIS users frequently expect it). Resolution requires
         // probing the source raster band names.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
-        var bands = WcsRangeSubsetParser.ParseBands10(OgcRequestParser.Get(query, "BANDS"), info);
+        var bands = WcsRangeSubsetParser.ParseBands10(OgcRequestParser.Get(query, "BANDS"),
+            WcsCoverageBands.From(info));
 
         // RESPONSE_CRS (WCS 1.0) overrides the output CRS without changing the
         // BBOX CRS. Falls back to RESPONSE_CRS_URI for QGIS compatibility.

@@ -32,6 +32,9 @@ public sealed class ObjectRenderService : IObjectRenderService
     private readonly ThumbnailOptions _options;
     private readonly ILogger<ObjectRenderService> _logger;
 
+    // The version of the renderer, read once (it is the one library of the process); a failed read is tried again
+    private readonly Lazy<string> _rendererVersion;
+
     public ObjectRenderService(RenderSources sources, ICacheManager cache, IThumbnailGenerator thumbnails,
         IDdbWrapper ddbWrapper, INativeWorkGate gate, IOptions<ThumbnailOptions> options,
         ILogger<ObjectRenderService> logger)
@@ -43,6 +46,8 @@ public sealed class ObjectRenderService : IObjectRenderService
         _gate = gate;
         _options = options.Value;
         _logger = logger;
+        _rendererVersion = new Lazy<string>(() => ddbWrapper.GetVersion() ?? string.Empty,
+            LazyThreadSafetyMode.PublicationOnly);
     }
 
     public Task<ReadableObject> ResolveReadableObjectAsync(string orgSlug, string dsSlug, string? path,
@@ -135,8 +140,8 @@ public sealed class ObjectRenderService : IObjectRenderService
         // under that format) as they come, without a decode and a second encode here
         return await CachedTileAsync(ty, format, () => _cache.GetAsync(MagicStrings.TileCacheSeed,
             ForDataset(orgSlug, dsSlug), ct,
-            RenderCacheKeys.TileEx(source.Entry.FileHash(), source.Version, tx, ty, tz, retina, v.CacheKey,
-                format.MediaType).WithRender(token => _gate.RunAsync(NativeLane.Tiles,
+            RenderCacheKeys.TileEx(source.Entry.FileHash(), source.Version, _rendererVersion.Value, tx, ty, tz, retina,
+                v.CacheKey, format.MediaType).WithRender(token => _gate.RunAsync(NativeLane.Tiles,
                 () => source.Ddb.GenerateTileEx(source.SourcePath, tz, tx, ty, retina, source.Entry.FileHash(),
                     v.Preset, v.Bands, v.Formula, v.BandFilter, v.Colormap, v.Rescale, v.Options, format.DdbName),
                 token))));

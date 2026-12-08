@@ -148,14 +148,13 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         CancellationToken ct)
     {
         var gmlId = OgcNames.ToNcName(id);
-        var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
+        var info = await _svc.DescribeRasterAsync(ddb, layer, ct);
         var bbox = layer.BboxWgs84 ?? [-180.0, -90.0, 180.0, 90.0];
         var grid = WcsCoverageService.NativeGrid(info, bbox);
         var rWidth = grid.Width;
         var rHeight = grid.Height;
-        var rBands = info.BandCount > 0 ? info.BandCount : Math.Max(1, layer.BandCount);
-        var bandNames = new List<string>(info.BandNames);
-        while (bandNames.Count < rBands) bandNames.Add($"band{bandNames.Count + 1}");
+        // The fields are the bands of the GeoTIFF GetCoverage answers, which a client counts
+        var bands = WcsCoverageBands.From(info);
 
         await w.WriteStartElementAsync("wcs", "CoverageDescription", null);
         await w.WriteAttributeStringAsync("gml", "id", NsGml, gmlId);
@@ -209,11 +208,10 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
 
         await w.WriteStartElementAsync("gmlcov", "rangeType", NsGmlcov);
         await w.WriteStartElementAsync("swe", "DataRecord", NsSwe);
-        for (var i = 0; i < rBands; i++)
+        foreach (var band in bands.Bands)
         {
-            var bn = OgcNames.ToNcName(bandNames[i]);
             await w.WriteStartElementAsync("swe", "field", NsSwe);
-            w.WriteAttributeString("name", bn);
+            w.WriteAttributeString("name", band.Name);
             await w.WriteStartElementAsync("swe", "Quantity", NsSwe);
             await w.WriteStartElementAsync("swe", "uom", NsSwe);
             w.WriteAttributeString("code", "10^0");
@@ -270,7 +268,7 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         // OGC 09-147r3 §8.3 - optional band subset and output CRS overrides.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
         var bands = WcsRangeSubsetParser.ParseRangeSubset20(
-            OgcRequestParser.Get(query, "RANGESUBSET"), info);
+            OgcRequestParser.Get(query, "RANGESUBSET"), WcsCoverageBands.From(info));
         var outputCrs = WcsConformance.NormalizeCrs(OgcRequestParser.Get(query, "OUTPUTCRS"));
 
         // The output is the native pixels of the subset, or what the Scaling extension asks for (FR-SHR-02)

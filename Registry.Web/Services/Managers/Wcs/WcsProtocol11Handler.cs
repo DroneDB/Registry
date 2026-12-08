@@ -31,6 +31,8 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
     private const string NsWcs = "http://www.opengis.net/wcs/1.1";
     private const string NsOws = "http://www.opengis.net/ows/1.1";
     private const string NsXlink = "http://www.w3.org/1999/xlink";
+    // CRS84: EPSG:4326 with longitude first, the order of every coordinate this service reads and writes
+    private const string GridCrs = "urn:ogc:def:crs:OGC:1.3:CRS84";
     private const string Utf8XmlDecl = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
     private static readonly RecordCacheOptions CapabilitiesCache = RecordCacheOptions.For(TimeSpan.FromMinutes(5));
 
@@ -143,7 +145,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         CancellationToken ct)
     {
         var bbox = layer.BboxWgs84 ?? [-180.0, -90.0, 180.0, 90.0];
-        var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
+        var info = await _svc.DescribeRasterAsync(ddb, layer, ct);
         var grid = WcsCoverageService.NativeGrid(info, bbox);
 
         await w.WriteStartElementAsync("wcs", "CoverageDescription", null);
@@ -151,27 +153,31 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
             string.IsNullOrEmpty(layer.Title) ? layer.Name : layer.Title);
         await w.WriteElementStringAsync("wcs", "Identifier", null, OgcNames.ToNcName(id));
 
-        // Domain
+        // Domain. The grid is described in CRS84, whose axes are longitude and latitude, the order GetCoverage reads its
+        // BoundingBox in: EPSG:4326 would make a client send latitude first. A grid origin is the position of a grid
+        // point, the centre of the first pixel, and the box is that of the grid points: a client takes the size of the
+        // grid from them (the span over the offset, plus one)
         await w.WriteStartElementAsync("wcs", "Domain", null);
         await w.WriteStartElementAsync("wcs", "SpatialDomain", null);
         await w.WriteStartElementAsync("ows", "BoundingBox", NsOws);
-        w.WriteAttributeString("crs", "urn:ogc:def:crs:EPSG::4326");
+        w.WriteAttributeString("crs", GridCrs);
         w.WriteAttributeString("dimensions", "2");
         await w.WriteElementStringAsync("ows", "LowerCorner", NsOws,
-            FormattableString.Invariant($"{bbox[0]} {bbox[1]}"));
+            FormattableString.Invariant($"{bbox[0] + grid.Dx / 2} {bbox[1] + grid.Dy / 2}"));
         await w.WriteElementStringAsync("ows", "UpperCorner", NsOws,
-            FormattableString.Invariant($"{bbox[2]} {bbox[3]}"));
+            FormattableString.Invariant($"{bbox[2] - grid.Dx / 2} {bbox[3] - grid.Dy / 2}"));
         await w.WriteEndElementAsync();
 
         // GridCRS
         await w.WriteStartElementAsync("wcs", "GridCRS", null);
-        await w.WriteElementStringAsync("wcs", "GridBaseCRS", null, "urn:ogc:def:crs:EPSG::4326");
+        await w.WriteElementStringAsync("wcs", "GridBaseCRS", null, GridCrs);
         await w.WriteElementStringAsync("wcs", "GridType", null,
             "urn:ogc:def:method:WCS:1.1:2dGridIn2dCrs");
         await w.WriteElementStringAsync("wcs", "GridOrigin", null,
-            FormattableString.Invariant($"{bbox[0]} {bbox[3]}"));
+            FormattableString.Invariant($"{bbox[0] + grid.Dx / 2} {bbox[3] - grid.Dy / 2}"));
+        // 2dGridIn2dCrs: one offset vector per grid axis, two coordinates each (east, then south)
         await w.WriteElementStringAsync("wcs", "GridOffsets", null,
-            FormattableString.Invariant($"{grid.Dx} {-grid.Dy}"));
+            FormattableString.Invariant($"{grid.Dx} 0 0 {-grid.Dy}"));
         await w.WriteElementStringAsync("wcs", "GridCS", null,
             "urn:ogc:def:cs:OGC:0.0:Grid2dSquareCS");
         await w.WriteEndElementAsync();
@@ -181,7 +187,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         // Range
         await w.WriteStartElementAsync("wcs", "Range", null);
         await w.WriteStartElementAsync("wcs", "Field", null);
-        await w.WriteElementStringAsync("wcs", "Identifier", null, "bands");
+        await w.WriteElementStringAsync("wcs", "Identifier", null, WcsCoverageBands.FieldIdentifier);
         await w.WriteStartElementAsync("wcs", "Definition", null);
         await w.WriteStartElementAsync("ows", "AnyValue", NsOws);
         await w.WriteEndElementAsync();
@@ -189,6 +195,15 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         await w.WriteStartElementAsync("wcs", "InterpolationMethods", null);
         await w.WriteElementStringAsync("wcs", "InterpolationMethod", null, "nearest");
         await w.WriteElementStringAsync("wcs", "Default", null, "nearest");
+        await w.WriteEndElementAsync();
+
+        // The bands of the GeoTIFF GetCoverage answers, by name and in order: the keys of RangeSubset
+        await w.WriteStartElementAsync("wcs", "Axis", null);
+        w.WriteAttributeString("identifier", WcsCoverageBands.AxisIdentifier);
+        await w.WriteStartElementAsync("wcs", "AvailableKeys", null);
+        foreach (var band in WcsCoverageBands.From(info).Bands)
+            await w.WriteElementStringAsync("wcs", "Key", null, band.Name);
+        await w.WriteEndElementAsync();
         await w.WriteEndElementAsync();
         await w.WriteEndElementAsync(); // Field
         await w.WriteEndElementAsync(); // Range
@@ -215,7 +230,9 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         var raw = OgcRequestParser.GetRequired(query, "BoundingBox");
         var (bbox, _) = OgcRequestParser.ParseBbox(raw, null, "1.1.1");
 
-        // Honour GridOffsets when present to derive WIDTH/HEIGHT; otherwise auto-size.
+        // Honour GridOffsets when present to derive WIDTH/HEIGHT; otherwise auto-size. With a grid the box is that of
+        // its grid points, the centres of the outer pixels (OGC 07-067r5, as GDAL's client sends it): the region is
+        // that box and half a pixel more on every side, which is as many pixels as the grid has
         var gridOffsets = OgcRequestParser.Get(query, "GridOffsets");
         int width = 0, height = 0;
         if (!string.IsNullOrWhiteSpace(gridOffsets))
@@ -227,8 +244,12 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
                 && double.TryParse(parts[^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var dyRaw))
             {
                 var dy = Math.Abs(dyRaw);
-                if (dx > 0) width = (int)Math.Round((bbox[2] - bbox[0]) / dx);
-                if (dy > 0) height = (int)Math.Round((bbox[3] - bbox[1]) / dy);
+                if (dx > 0 && dy > 0)
+                {
+                    bbox = [bbox[0] - dx / 2, bbox[1] - dy / 2, bbox[2] + dx / 2, bbox[3] + dy / 2];
+                    width = (int)Math.Round((bbox[2] - bbox[0]) / dx);
+                    height = (int)Math.Round((bbox[3] - bbox[1]) / dy);
+                }
             }
         }
 
@@ -237,7 +258,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         // OGC 07-067r5 §9.3.2.4 - optional band subset via RangeSubset.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
         var bands = WcsRangeSubsetParser.ParseRangeSubset11(
-            OgcRequestParser.Get(query, "RangeSubset"), info);
+            OgcRequestParser.Get(query, "RangeSubset"), WcsCoverageBands.From(info));
 
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, format, bands, ct: ct);
         return new WcsCoverageResult(bytes, format);
