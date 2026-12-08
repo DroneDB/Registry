@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Reflection;
 using Hangfire;
-using HealthChecks.UI.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
@@ -16,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Registry.Web.Exceptions;
 using Registry.Web.Filters;
+using Registry.Web.HealthChecks;
 using Registry.Web.Hosting;
 using Registry.Web.Middlewares;
 using Registry.Web.Models.Configuration;
@@ -180,7 +180,7 @@ public class Startup
 
             endpoints.MapHealthChecks(MagicStrings.HealthUrl, new HealthCheckOptions
             {
-                ResponseWriter = UIResponseWriter.WriteHealthCheckUIResponse
+                ResponseWriter = HealthReportWriter.WriteAsync
             }).RequireAdminOrMonitorToken();
 
             endpoints.MapLiveness();

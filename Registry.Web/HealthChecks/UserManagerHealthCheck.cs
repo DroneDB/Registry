@@ -39,10 +39,10 @@ public class UserManagerHealthCheck : IHealthCheck
             Email = testUserName.Replace("-", string.Empty) + "@test.it"
         };
 
+        // Never the password: the report is read by whoever holds the monitor token
         var data = new Dictionary<string, object>
         {
             {"TestUserName", testUserName},
-            {"TestPassword", testPassword},
             {"TestEmail", user.Email}
         };
 
