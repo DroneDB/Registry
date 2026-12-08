@@ -19,7 +19,9 @@ namespace Registry.Web.Services.HeavyTasks.Adapters;
 /// Default <see cref="IUserTaskSlots"/>. The slots a user holds are counted from the job index, never from the job store:
 /// the index filter has written the end of a task before the release that follows it runs
 /// (<see cref="JobIndexStateFilter"/>, then the release filter), and the one read serves both the admission of a task
-/// and the start of the waiting ones (<see cref="IJobIndexQuery.GetUserSlotsAsync"/>). The lock
+/// and the start of the waiting ones (<see cref="IJobIndexQuery.GetUserSlotsAsync"/>). Whoever holds the lock of a
+/// user ends by starting the waiting tasks into the slots that are free, so a release that could not take the lock
+/// is made by the holder that kept it waiting. The lock
 /// (<see cref="UserSlotLock"/>) spans the count and the state change of the job store that follows it, and the filter
 /// of the index writes the new state of the job before that change returns, so the next admission counts it.
 /// </summary>
@@ -82,6 +84,11 @@ public sealed class UserTaskSlots : IUserTaskSlots
                 "Task {TaskId} of user {UserId} waits: the user has {Running} running tasks, the most it runs at once is {Limit}",
                 jobId, userId, running, Limit);
 
+        // Only a holder of this lock puts a task in Waiting, and all that waited have been started up to the limit above:
+        // when this task is not waiting, none is. When it is, the user is at its limit, and an end written to the index
+        // since the read above (whose release is waiting for this lock) has freed a slot that only this loop will use
+        if (waits)
+            StartWaiting(userId, await ReadAsync(userId, null, ct));
         return moved;
     }
 

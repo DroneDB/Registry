@@ -450,4 +450,68 @@ public class UserTaskSlotsTests
         using var scope = _env.Scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IJobIndexWriter>().UpdateStateAsync(jobId, "Succeeded", DateTime.UtcNow);
     }
+
+    // ---------------------------------------------------------------- no wake-up without a trigger
+
+    // A holder of the lock of the user is slow; a task of the user ends and its release gives up waiting. The holder
+    // ends by starting the waiting tasks into the free slots, so the task starts although nothing else happens
+    [Test]
+    public async Task AReleaseThatTimesOutWhileAnAdmissionHoldsTheLock_IsMadeByTheAdmission_WhenItEnds()
+    {
+        var ids = _env.Submit(5);
+        _env.Process(ids[0]);
+
+        var added = await PreparedIndexingJobAsync();
+        using var arrived = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var holder = new Registry.Web.Services.HeavyTasks.Adapters.UserTaskSlots(
+            new GatedClient(_env.Client, added, arrived, go), _env.Scopes,
+            Microsoft.Extensions.Options.Options.Create(_env.Settings), _env.Lock,
+            new Registry.Web.Test.Support.RecordingLogger<Registry.Web.Services.HeavyTasks.Adapters.UserTaskSlots>());
+        var admission = Task.Run(() => holder.AdmitAsync(added, UserSlotsEnv.User, "Indexing", new EnqueuedState("tasks")));
+        arrived.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue("the admission holds the lock of the user");
+
+        // The task ends: its row is written, then its release waits for the lock for longer than the wait and gives up
+        await Task.Run(() => _env.Succeed(ids[0]));
+
+        _env.FilterLog.Entries.ShouldContain(e => e.Level == LogLevel.Error && e.Message.Contains(ids[0]));
+        _env.RowState(ids[3]).ShouldBe("Waiting", "the release gave up");
+
+        go.Set();
+        (await admission.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
+
+        _env.RowState(ids[3]).ShouldBe("Enqueued", "the admission started it, with no other event");
+        _env.HangfireState(ids[3]).ShouldBe("Enqueued");
+        _env.RowState(ids[4]).ShouldBe("Waiting");
+        _env.RowState(added).ShouldBe("Waiting");
+        _env.Occupied().ShouldBe(3);
+    }
+
+    private async Task<string> PreparedIndexingJobAsync()
+    {
+        var record = IndexedJobPublicationRecord.ForImmediate(UserSlotsEnv.Payload(), DateTime.UtcNow, "tasks");
+        var id = _env.Client.Create(PublicationEnv.NewJob(), new IndexingState(record));
+        using var scope = _env.Scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IJobIndexWriter>()
+            .PrepareForPublicationAsync(id, record.Payload, record.CreatedAtUtc, "m");
+        return id;
+    }
+
+    /// <summary>A client that holds the change of one job until the test lets it go, as a slow holder of the lock does.</summary>
+    private sealed class GatedClient(Hangfire.IBackgroundJobClient inner, string gatedJobId, ManualResetEventSlim arrived,
+        ManualResetEventSlim go) : Hangfire.IBackgroundJobClient
+    {
+        public string Create(Hangfire.Common.Job job, IState state) => inner.Create(job, state);
+
+        public bool ChangeState(string jobId, IState state, string expectedState)
+        {
+            if (jobId == gatedJobId)
+            {
+                arrived.Set();
+                go.Wait();
+            }
+
+            return inner.ChangeState(jobId, state, expectedState);
+        }
+    }
 }

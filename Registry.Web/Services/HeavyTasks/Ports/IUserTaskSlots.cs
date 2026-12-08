@@ -10,6 +10,9 @@ namespace Registry.Web.Services.HeavyTasks.Ports;
 /// when another task of the user leaves its slot. Every move into a slot state and every start of a waiting task runs
 /// under one lock of the user and counts the slots from the job index, so concurrent submits and ends never take more
 /// slots than there are, and the start of the waiting tasks is caused by the end of a task alone: no timer, no polling.
+/// Whoever holds the lock of a user ends by starting the waiting tasks into the slots that are free, so a release that
+/// gave up waiting for the lock is made by the holder that kept it waiting: the end it reports was written to the job
+/// index before it began to wait, so that holder's last read sees the slot.
 /// </summary>
 public interface IUserTaskSlots
 {
