@@ -85,7 +85,7 @@ public interface IDdbWrapper
     /// (<c>DDBApplyDeltaEx</c>, ABI 2.0): libddb does not read those files again. <paramref name="verifiedHashes"/> maps a delta
     /// path (its exact spelling) to the lowercase hex SHA-256 the delta gives it; every other added file
     /// is hashed by libddb. An entry that is not a file the delta adds, or has another hash, fails the
-    /// call (<see cref="DroneDB.DdbInvalidArgumentsException"/>) before anything changes.
+    /// call (<see cref="DdbInvalidArgumentsException"/>) before anything changes.
     /// </summary>
     public List<string> ApplyDelta(Delta delta, string sourcePath, string ddbPath, MergeStrategy mergeStrategy,
         string? sourceMetaDump, IReadOnlyDictionary<string, string> verifiedHashes);
@@ -529,8 +529,11 @@ public interface IDdbWrapper
     /// <param name="inputPath">Path to the source raster.</param>
     /// <param name="bbox">[minX, minY, maxX, maxY] in <paramref name="bboxSrs"/>.</param>
     /// <param name="bboxSrs">CRS authority code (e.g. "EPSG:4326"). Empty/null defaults to EPSG:4326.</param>
-    /// <param name="width">Output width in pixels (1..4096).</param>
-    /// <param name="height">Output height in pixels (1..4096).</param>
+    /// <param name="width">Output width in pixels (1..8192).</param>
+    /// <param name="height">Output height in pixels (1..8192). What the render warps into memory, width x height x
+    /// the bands of the warp (the bands asked for, else the data bands, and the alpha band) x the bytes of a sample of
+    /// the raster, is at most 2 GiB: a larger request is refused before the warp with
+    /// <see cref="DdbInvalidArgumentsException"/> naming the size asked and the limit.</param>
     /// <param name="format">MIME type ("image/png", "image/jpeg", "image/webp")
     /// or shortcut ("png"/"jpeg"/"webp").</param>
     /// <param name="bands">Optional 1-based band selection (WCS RangeSubset).
@@ -556,8 +559,10 @@ public interface IDdbWrapper
     /// <c>indexLayer</c> (<see cref="GetRasterInfo"/>): libddb refuses the others.</param>
     /// <param name="bbox">[minX, minY, maxX, maxY] in <paramref name="bboxSrs"/>.</param>
     /// <param name="bboxSrs">CRS authority code; null/empty defaults to "EPSG:4326".</param>
-    /// <param name="width">Output width (1..4096).</param>
-    /// <param name="height">Output height (1..4096).</param>
+    /// <param name="width">Output width (1..8192).</param>
+    /// <param name="height">Output height (1..8192). What the render warps into memory, width x height x the bands
+    /// the formula reads and the alpha band x 4 bytes (Float32), is at most 2 GiB: a larger request is refused before
+    /// the warp with <see cref="DdbInvalidArgumentsException"/> naming the size asked and the limit.</param>
     /// <param name="format">MIME type or shortcut ("image/png" / "png" / etc.).</param>
     /// <param name="background">Optional opaque colour (0xRRGGBB) under the image, as for
     /// <see cref="RenderRasterRegion"/>.</param>

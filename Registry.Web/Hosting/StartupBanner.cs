@@ -81,4 +81,18 @@ public static class StartupBanner
               "(no dataset links, no link to the notification settings) and no logo or icon, not even the built-in one"
             : null;
     }
+
+    /// <summary>
+    /// The warning of a WCS coverage limit above what libddb renders: it is used as that most (null when it is not above).
+    /// </summary>
+    public static string? WcsCoverageSizeWarning(DownloadOptions downloads)
+    {
+        ArgumentNullException.ThrowIfNull(downloads);
+
+        return downloads.MaxWcsCoverageSizePixels > DownloadOptions.WcsCoverageSizePixelsLimit
+            ? $"AppSettings:MaxWcsCoverageSizePixels is {downloads.MaxWcsCoverageSizePixels}, more than the " +
+              $"{DownloadOptions.WcsCoverageSizePixelsLimit} pixels a side libddb renders: WCS coverages are limited to " +
+              $"{downloads.WcsCoverageSizeInForce()} pixels"
+            : null;
+    }
 }

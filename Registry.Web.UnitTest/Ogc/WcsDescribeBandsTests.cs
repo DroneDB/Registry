@@ -83,7 +83,7 @@ public class WcsDescribeBandsTests
 
     private sealed record WcsRaster(OgcContractWorld World, RasterCase Raster)
     {
-        public Registry.Web.Services.Managers.WcsManager Wcs => World.Wcs(maxPixels: 16384);
+        public Registry.Web.Services.Managers.WcsManager Wcs => World.Wcs();
     }
 
     private static QueryCollection Query(params (string Key, string Value)[] pairs) =>

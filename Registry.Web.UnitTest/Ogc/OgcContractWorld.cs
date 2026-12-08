@@ -24,7 +24,7 @@ using Entry = Registry.Ports.DroneDB.Entry;
 namespace Registry.Web.Test.Ogc;
 
 /// <summary>
-/// A dataset with one built raster (<c>ortho.tif</c>, 12544 x 10240 pixels over the degree [10, 40, 11, 41]) behind the
+/// A dataset with one built raster (<c>ortho.tif</c>, 6272 x 5120 pixels over the degree [10, 40, 11, 41]) behind the
 /// real OGC layer catalog, managers and WCS handlers: the contract tests of the OGC services (FR-XC-31) read what GetCapabilities
 /// and DescribeCoverage say and request what they offer.
 /// </summary>
@@ -33,8 +33,8 @@ internal sealed class OgcContractWorld
     public const string Org = "org";
     public const string Ds = "ds";
     public const string Layer = "ortho.tif";
-    public const int NativeWidth = 12544;
-    public const int NativeHeight = 10240;
+    public const int NativeWidth = 6272;
+    public const int NativeHeight = 5120;
     public static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
     public static readonly byte[] Tiff = [0x49, 0x49, 0x2A, 0x00, 9, 9];
 

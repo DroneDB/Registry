@@ -25,7 +25,7 @@ public class WcsCoverageSizeTests
 {
     private const string Layer = OgcContractWorld.Layer;
 
-    // The coverage is [10, 40, 11, 41] over 12544 x 10240 pixels: a pixel is 1/12544 degree wide and 1/10240 high
+    // The coverage is [10, 40, 11, 41] over 6272 x 5120 pixels: a pixel is 1/6272 degree wide and 1/5120 high
     private const double Dx = 1.0 / OgcContractWorld.NativeWidth;
     private const double Dy = 1.0 / OgcContractWorld.NativeHeight;
 
@@ -55,11 +55,11 @@ public class WcsCoverageSizeTests
     {
         var world = new OgcContractWorld();
 
-        var described = XDocument.Parse(await world.Wcs(maxPixels: 16384).DescribeCoverageAsync("org", "ds", "2.0.1", Layer));
+        var described = XDocument.Parse(await world.Wcs().DescribeCoverageAsync("org", "ds", "2.0.1", Layer));
         var high = described.Descendants().Single(e => e.Name.LocalName == "high").Value;
         high.ShouldBe($"{OgcContractWorld.NativeWidth - 1} {OgcContractWorld.NativeHeight - 1}");
 
-        await world.Wcs(maxPixels: 16384).GetCoverageAsync("org", "ds", "2.0.1",
+        await world.Wcs().GetCoverageAsync("org", "ds", "2.0.1",
             Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff")));
 
         RenderedSize(world).ShouldBe((OgcContractWorld.NativeWidth, OgcContractWorld.NativeHeight));
@@ -78,12 +78,12 @@ public class WcsCoverageSizeTests
             _ => Query(("COVERAGE", Layer), ("FORMAT", "GeoTIFF"), ("CRS", "EPSG:4326"), ("BBOX", "10,40,11,41"))
         };
 
-        var ex = await Should.ThrowAsync<OgcException>(() => world.Wcs().GetCoverageAsync("org", "ds", version, query));
+        var ex = await Should.ThrowAsync<OgcException>(() => world.Wcs(maxPixels: 4096).GetCoverageAsync("org", "ds", version, query));
 
         ex.Code.ShouldBe("InvalidParameterValue");
         ex.HttpStatusCode.ShouldBe(400);
         ex.Message.ShouldContain($"{OgcContractWorld.NativeWidth}x{OgcContractWorld.NativeHeight}");
-        ex.Message.ShouldContain("8192");
+        ex.Message.ShouldContain("4096");
         world.Wrapper.Verify(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), It.IsAny<string?>()), Times.Never);
     }
@@ -97,7 +97,7 @@ public class WcsCoverageSizeTests
             ? Query(("Identifier", Layer), ("FORMAT", "image/tiff"), ("BoundingBox", "10,40,11,41,urn:ogc:def:crs:EPSG::4326"))
             : Query(("COVERAGE", Layer), ("FORMAT", "GeoTIFF"), ("CRS", "EPSG:4326"), ("BBOX", "10,40,11,41"));
 
-        await world.Wcs(maxPixels: 16384).GetCoverageAsync("org", "ds", version, query);
+        await world.Wcs().GetCoverageAsync("org", "ds", version, query);
 
         RenderedSize(world).ShouldBe((OgcContractWorld.NativeWidth, OgcContractWorld.NativeHeight));
     }
@@ -293,6 +293,71 @@ public class WcsCoverageSizeTests
         await world.Wcs(maxPixels: 1000).GetCoverageAsync("org", "ds", "2.0.1",
             Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(1000),Lat(10)")));
         RenderedSize(world).ShouldBe((1000, 10));
+    }
+
+    // libddb renders at most 8192 pixels a side: a configured limit above is used as 8192, and the start says so
+    [Test]
+    public async Task AConfiguredLimitAboveWhatLibddbRenders_Is8192()
+    {
+        var world = new OgcContractWorld();
+        world.WcsService(maxPixels: 10000).MaxCoverageSizePixels.ShouldBe(8192);
+
+        var ex = await Should.ThrowAsync<OgcException>(() => world.Wcs(maxPixels: 10000).GetCoverageAsync("org", "ds",
+            "2.0.1", Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(8193),Lat(10)"))));
+        ex.Message.ShouldContain("limit of 8192");
+        world.Wrapper.Verify(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), It.IsAny<string?>(),
+            It.IsAny<uint?>()), Times.Never);
+
+        await world.Wcs(maxPixels: 10000).GetCoverageAsync("org", "ds", "2.0.1",
+            Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(8192),Lat(8192)")));
+        RenderedSize(world).ShouldBe((8192, 8192));
+
+        var warning = Registry.Web.Hosting.StartupBanner.WcsCoverageSizeWarning(
+            new DownloadOptions { MaxWcsCoverageSizePixels = 10000 });
+        warning.ShouldNotBeNull();
+        warning.ShouldContain("10000");
+        warning.ShouldContain("8192");
+        Registry.Web.Hosting.StartupBanner.WcsCoverageSizeWarning(new DownloadOptions()).ShouldBeNull();
+        new DownloadOptions { MaxWcsCoverageSizePixels = 10000 }.WcsCoverageSizeInForce().ShouldBe(8192);
+        new DownloadOptions { MaxWcsCoverageSizePixels = 5000 }.WcsCoverageSizeInForce().ShouldBe(5000);
+    }
+
+    // libddb refuses a render whose warp would be more than 2 GiB of raster data (many bands, Float32): the WCS client
+    // gets that refusal as an OGC exception, 400, with its text, and nothing is logged as an error or a warning
+    [Test]
+    public async Task TheRefusalOfLibddbOfMoreThan2GiB_IsAnOgcException400WithItsText_NotAnError()
+    {
+        const string refusal = "renderRasterRegion: the region would need 2.25 GiB of raster data (8192 x 8192 pixels, " +
+                               "9 bands of 4 bytes), more than the 2.00 GiB limit: ask a smaller size or fewer bands";
+        var world = new OgcContractWorld();
+        world.Wrapper.Setup(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), It.IsAny<string?>(),
+                It.IsAny<uint?>()))
+            .Throws(new Registry.Ports.DroneDB.DdbInvalidArgumentsException(refusal));
+
+        var ex = await Should.ThrowAsync<Registry.Ports.DroneDB.DdbInvalidArgumentsException>(() =>
+            world.Wcs().GetCoverageAsync("org", "ds", "2.0.1",
+                Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(8192),Lat(8192)"))));
+
+        var log = new Registry.Web.Test.Support.RecordingLogger<OgcExceptionFilter>();
+        var http = new DefaultHttpContext();
+        http.Request.Path = "/orgs/org/ds/ds/wcs";
+        http.Request.QueryString = new QueryString("?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage");
+        var context = new Microsoft.AspNetCore.Mvc.Filters.ExceptionContext(
+            new Microsoft.AspNetCore.Mvc.ActionContext(http, new Microsoft.AspNetCore.Routing.RouteData(),
+                new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor()), [])
+        {
+            Exception = ex
+        };
+
+        new OgcExceptionFilter(log).OnException(context);
+
+        var result = context.Result.ShouldBeOfType<Microsoft.AspNetCore.Mvc.ContentResult>();
+        result.StatusCode.ShouldBe(400);
+        result.Content.ShouldNotBeNull().ShouldContain("InvalidParameterValue");
+        result.Content.ShouldContain("more than the 2.00 GiB limit");
+        log.Entries.ShouldNotContain(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
     }
 
     [Test]

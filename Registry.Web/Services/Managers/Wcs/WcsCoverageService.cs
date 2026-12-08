@@ -45,11 +45,10 @@ public class WcsCoverageService : OgcManagerBase
 
     /// <summary>
     /// The largest GetCoverage output, in pixels on its longest side, for every WCS version
-    /// (<see cref="DownloadOptions.MaxWcsCoverageSizePixels"/>, D-029); the default when the key is not positive.
+    /// (<see cref="DownloadOptions.WcsCoverageSizeInForce"/>): the setting, the default when it is not positive,
+    /// and never more than libddb renders.
     /// </summary>
-    public int MaxCoverageSizePixels => _downloads.MaxWcsCoverageSizePixels > 0
-        ? _downloads.MaxWcsCoverageSizePixels
-        : DownloadOptions.DefaultMaxWcsCoverageSizePixels;
+    public int MaxCoverageSizePixels => _downloads.WcsCoverageSizeInForce();
 
     /// <summary>
     /// The native grid of a coverage whose WGS 84 extent is <paramref name="coverageBbox"/>: the size of the raster

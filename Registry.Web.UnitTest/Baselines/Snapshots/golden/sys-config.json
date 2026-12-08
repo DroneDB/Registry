@@ -1169,12 +1169,12 @@
             "currentValue": "8192",
             "defaultValue": "8192",
             "isSet": false,
-            "description": "Largest WCS GetCoverage output, in pixels on the longest side. A larger request is an OGC exception that states the limit.",
+            "description": "Largest WCS GetCoverage output, in pixels on the longest side, at most 8192 (a larger value is used as 8192). A larger request is an OGC exception that states the limit.",
             "fieldType": "number",
             "enumOptions": null,
             "sensitive": false,
             "minValue": 1,
-            "maxValue": null,
+            "maxValue": 8192,
             "unit": "pixels"
           }
         ]

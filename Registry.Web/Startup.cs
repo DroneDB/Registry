@@ -64,7 +64,7 @@ public class Startup
 
     public void Configure(IApplicationBuilder app, IWebHostEnvironment env, IHostApplicationLifetime lifetime,
         ILoggerFactory loggerFactory, IOptions<HttpHostOptions> http, IOptions<StorageOptions> storage,
-        IOptions<IdentityProviderOptions> identity, IOptions<SmtpSettings> smtp)
+        IOptions<IdentityProviderOptions> identity, IOptions<SmtpSettings> smtp, IOptions<DownloadOptions> downloads)
     {
         var logger = loggerFactory.CreateLogger(RegistryHost.StartupLogCategory);
 
@@ -260,6 +260,9 @@ public class Startup
 
             if (StartupBanner.EmailLinksWarning(smtp.Value, http.Value) is { } warning)
                 logger.LogWarning("{EmailWarning:l}", warning);
+
+            if (StartupBanner.WcsCoverageSizeWarning(downloads.Value) is { } wcsWarning)
+                logger.LogWarning("{WcsWarning:l}", wcsWarning);
         });
     }
 
