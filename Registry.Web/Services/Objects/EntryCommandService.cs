@@ -108,12 +108,8 @@ public sealed class EntryCommandService : IEntryCommandService
             !string.Equals(existing.Path, source, StringComparison.Ordinal))
             throw new NameClashException(existing.Path);
 
-        var destLocalPath = ddb.GetLocalPath(dest);
         _logger.LogInformation("Moving {Kind} '{Source}' to '{Dest}'", isFolder ? "directory" : "file", source, dest);
-        _fs.EnsureParentFolderExists(destLocalPath);
-        _fs.MoveEntry(ddb.GetLocalPath(source), destLocalPath, isFolder);
-
-        ddb.Move(source, dest);
+        MoveInDataset(ddb, source, dest, isFolder);
 
         var updatedEntry = ddb.GetEntry(dest) ?? throw new DdbException($"Cannot find destination '{dest}' after move");
 
@@ -134,6 +130,29 @@ public sealed class EntryCommandService : IEntryCommandService
             await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, [source, dest], queuedBuild);
 
         return updatedEntry.ToDto();
+    }
+
+    // The files go first (the index looks at the moved file to tell its type), then the index, which commits all of the
+    // move or none of it: when it refuses, the files go back, so index and disk stay as they were. A folder that is in
+    // the index only has no files to move.
+    private void MoveInDataset(IDDB ddb, string source, string dest, bool isFolder)
+    {
+        var sourceLocal = ddb.GetLocalPath(source);
+        var destLocal = ddb.GetLocalPath(dest);
+
+        var movedFiles = _fs.MoveEntry(sourceLocal, destLocal, isFolder);
+        try
+        {
+            ddb.Move(source, dest);
+        }
+        catch when (movedFiles)
+        {
+            // Never thrown over the failure of the index: what is left is logged
+            BestEffort.Run(() => _fs.MoveEntry(destLocal, sourceLocal, isFolder),
+                ex => _logger.LogError(ex, "Cannot put '{Dest}' back to '{Source}' after the index refused the move",
+                    destLocal, sourceLocal));
+            throw;
+        }
     }
 
     // The folder of `located` followed by the last segment of `requested`
