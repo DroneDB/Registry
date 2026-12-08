@@ -62,7 +62,7 @@ public sealed class PushSessions
         }
         else
         {
-            await _access.EnsureAccessAsync(ds, AccessType.Write);
+            await _access.EnsureAccessAsync(ds, PermissionMatrix.EntryUpload);
 
             validateChecksum = true;
         }
@@ -101,6 +101,9 @@ public sealed class PushSessions
             Entries = stamp.Entries ?? [],
             Meta = stamp.Meta
         }, ourStamp);
+
+        // A delta that removes entries is a delete, checked before the session is written
+        await PushRemovals.EnsureMayRemoveAsync(_access, ds, delta);
 
         // Compute locals (stops when the request goes away, before the session is written)
         Dictionary<string, bool> locals;

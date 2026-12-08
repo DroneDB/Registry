@@ -8,6 +8,7 @@ using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
@@ -87,10 +88,11 @@ public sealed class ShareBatchRollback
         await _context.Entry(ds).Reference(item => item.Organization).LoadAsync();
         var org = ds.Organization;
 
-        // Check the access the rollback needs (dropping the dataset or deleting its entries) before the status
-        // change below is committed: a denied rollback must leave the batch running
-        var requiredAccess = deleteDataset ? AccessType.Delete : AccessType.Write;
-        await _access.EnsureAccessAsync(ds, requiredAccess);
+        // Check the access the rollback needs before the status change below is committed: a denied rollback must leave
+        // the batch running. Dropping the dataset takes the right to delete it; taking back the files of the batch
+        // takes the right to upload them, which made them
+        var required = deleteDataset ? PermissionMatrix.DatasetDelete : PermissionMatrix.EntryUpload;
+        await _access.EnsureAccessAsync(ds, required);
 
         // I know we will have concurrency problems here because we could be in the middle of the rollback when another client calls for another one
         // To mitigate this issue we are going to commit the status change of the batch as soon as possible
@@ -114,16 +116,16 @@ public sealed class ShareBatchRollback
         else
         {
             foreach (var path in owned)
-                await _entries.DeleteAsync(org.Slug, ds.Slug, [path]);
+                await _entries.DeleteUploadedAsync(org.Slug, ds.Slug, [path]);
         }
     }
 
     /// <summary>Rolls back the running batches of <paramref name="dataset"/> (a new batch replaces them).</summary>
     public async Task RollbackRunningAsync(Dataset dataset)
     {
-        // A new batch replaces the running ones: only who may write to the dataset may do that, and not while a task
+        // A new batch replaces the running ones: only who may upload to the dataset may do that, and not while a task
         // imports it or rescans its index (refused before a running batch is touched)
-        await _access.EnsureAccessAsync(dataset, AccessType.Write);
+        await _access.EnsureAccessAsync(dataset, PermissionMatrix.EntryUpload);
         await _batches.EnsureNotBusyAsync(dataset);
 
         _logger.LogInformation("Checking for running batches");

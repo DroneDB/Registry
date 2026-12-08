@@ -18,6 +18,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Models.DTO;
@@ -75,6 +76,8 @@ public class DatasetManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.GetDatasetPermissions(It.IsAny<Dataset>()))
             .Returns(Task.FromResult(new DatasetPermissionsDto
             {
@@ -124,6 +127,8 @@ public class DatasetManagerTest : TestBase
         await using var context = GetTest1Context();
         _settingsOptions.Value = _settings;
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
+            .Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
             .Returns(Task.FromResult(true));
         var utils = TestPorts.All(context, TestSettings.Options<AccountOptions>(_settingsOptions), TestSettings.Options<HttpHostOptions>(_settingsOptions), _httpContextAccessorMock.Object, TestCaches.Summaries(_ddbFactoryMock.Object));
         var ddbMock = new Mock<IDDB>();
@@ -1125,6 +1130,8 @@ public class DatasetManagerTest : TestBase
         _settingsOptions.Value = _settings;
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Dataset>(), It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.GetDatasetPermissions(It.IsAny<Dataset>()))
             .Returns(Task.FromResult(new DatasetPermissionsDto { CanRead = true, CanWrite = canWrite, CanDelete = false }));
 

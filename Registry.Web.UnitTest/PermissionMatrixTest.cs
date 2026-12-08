@@ -13,6 +13,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities.Auth;
@@ -1062,6 +1063,8 @@ public class PermissionMatrixTest : TestBase
         _authManagerMock.Setup(x => x.CanListOrganizations(It.IsAny<User>())).ReturnsAsync(true);
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
             .ReturnsAsync(true);
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync(true);
 
         return TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_utilsMock.Object, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _utilsMock.Object, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(_context, _appContext, new UpperInvariantLookupNormalizer(),
                 NullLogger<OrganizationMembershipService>.Instance));
@@ -1692,6 +1695,164 @@ public class PermissionMatrixTest : TestBase
 
         await Should.ThrowAsync<NotFoundException>(
             manager.GetMembers("completely-nonexistent-org"));
+    }
+
+    #endregion
+
+    #region Rows of the permission matrix
+
+    /// <summary>The callers of the rows: the same users the access types are checked for above.</summary>
+    public enum Who
+    {
+        Anonymous,
+        NonMember,
+        ReadOnly,
+        ReadWrite,
+        ReadWriteDelete,
+        AdminMember,
+        Owner,
+        SystemAdmin,
+        DeactivatedMember,
+        DeactivatedOwner
+    }
+
+    private User? UserOf(Who who) => who switch
+    {
+        Who.Anonymous => null,
+        Who.NonMember => _nonMemberUser,
+        Who.ReadOnly => _readOnlyMember,
+        Who.ReadWrite => _readWriteMember,
+        Who.ReadWriteDelete => _readWriteDeleteMember,
+        Who.AdminMember => _adminMember,
+        Who.Owner => _ownerUser,
+        Who.SystemAdmin => _systemAdminUser,
+        Who.DeactivatedMember => _deactivatedMember,
+        Who.DeactivatedOwner => _deactivatedOwner,
+        _ => throw new ArgumentOutOfRangeException(nameof(who))
+    };
+
+    private static OrganizationPermissions? LevelOf(Who who) => who switch
+    {
+        Who.ReadOnly => OrganizationPermissions.ReadOnly,
+        Who.ReadWrite => OrganizationPermissions.ReadWrite,
+        Who.ReadWriteDelete => OrganizationPermissions.ReadWriteDelete,
+        Who.AdminMember => OrganizationPermissions.Admin,
+        _ => null
+    };
+
+    // The rules that are not levels come first, then the lowest level of the row from the table of the matrix
+    private static bool ExpectedForOrganizationRow(PermissionAction action, Who who) => who switch
+    {
+        Who.Anonymous or Who.NonMember or Who.DeactivatedMember or Who.DeactivatedOwner => false,
+        Who.Owner or Who.SystemAdmin => true,
+        _ => LevelOf(who)!.Value >= PermissionMatrixTable.LowestLevel[action.Id]
+    };
+
+    public static IEnumerable<TestCaseData> OrganizationRows() =>
+        from action in PermissionMatrix.All
+        where action.Scope == PermissionScope.Organization
+        from who in Enum.GetValues<Who>()
+        select new TestCaseData(action.Id, who).SetName($"OrgRow_{action.Id}_{who}");
+
+    [TestCaseSource(nameof(OrganizationRows))]
+    public async Task OrganizationRow_IsGrantedToTheCallersItsLowestLevelAndTheRulesLetIn(string actionId, Who who)
+    {
+        var action = PermissionMatrix.Get(actionId);
+
+        var result = await CreateOrgAccessControl().CanAccessOrganization(_privateOrg, action, UserOf(who)?.Id);
+
+        result.ShouldBe(ExpectedForOrganizationRow(action, who), $"{actionId} for {who}");
+    }
+
+    // A dataset row is checked by its capability on a private dataset of the organization: a deactivated account and an
+    // anonymous caller are refused, the owner and a server administrator pass, a member by level
+    private static bool ExpectedForDatasetRow(PermissionAction action, Who who) => who switch
+    {
+        Who.Anonymous or Who.NonMember or Who.DeactivatedMember or Who.DeactivatedOwner => false,
+        Who.Owner or Who.SystemAdmin => true,
+        _ => LevelOf(who)!.Value >= PermissionMatrixTable.LowestLevel[action.Id]
+    };
+
+    public static IEnumerable<TestCaseData> DatasetRows() =>
+        from action in PermissionMatrix.All
+        where action.Scope == PermissionScope.Dataset
+        from who in Enum.GetValues<Who>()
+        select new TestCaseData(action.Id, who).SetName($"DatasetRow_{action.Id}_{who}");
+
+    [TestCaseSource(nameof(DatasetRows))]
+    public async Task DatasetRow_IsGrantedToTheCallersItsLowestLevelAndTheRulesLetIn(string actionId, Who who)
+    {
+        var action = PermissionMatrix.Get(actionId);
+
+        var result = await CreateDatasetAccessControl().CanAccessDataset(_privateOrgPrivateDs, action.Capability, UserOf(who)?.Id);
+
+        result.ShouldBe(ExpectedForDatasetRow(action, who), $"{actionId} for {who}");
+    }
+
+    [TestCase(Who.Anonymous, true)]
+    [TestCase(Who.NonMember, true)]
+    [TestCase(Who.DeactivatedMember, false)]
+    public async Task ReadRows_OnAPublicDataset_AreOpenToWhoIsNotRefusedByAnAccountRule(Who who, bool expected)
+    {
+        foreach (var action in PermissionMatrix.All.Where(a => a.Scope == PermissionScope.Dataset))
+        {
+            var result = await CreateDatasetAccessControl().CanAccessDataset(_privateOrgPublicDs, action.Capability, UserOf(who)?.Id);
+
+            // Only a Read capability is open to a caller who is not a member
+            result.ShouldBe(expected && action.Capability == Capability.Read, $"{action.Id} for {who}");
+        }
+    }
+
+    [Test]
+    public async Task TheOwnerOfThePublicOrganization_IsRefusedItsDeletion_AndOnlyThat()
+    {
+        // The organization every instance has, owned by someone who is not a server administrator
+        var publicOrganization = new Organization
+        {
+            Slug = MagicStrings.PublicOrganizationSlug, Name = "Public", OwnerId = _ownerUser.Id,
+            CreationDate = DateTime.UtcNow, IsPublic = true, Users = new List<OrganizationUser>()
+        };
+        _context.Organizations.Add(publicOrganization);
+        await _context.SaveChangesAsync();
+        var control = CreateOrgAccessControl();
+
+        foreach (var action in PermissionMatrix.All.Where(a => a.Scope == PermissionScope.Organization))
+        {
+            var result = await control.CanAccessOrganization(publicOrganization, action, _ownerUser.Id);
+
+            // Edit, members and the creation of datasets stay with the owner; the deletion does not
+            result.ShouldBe(action != PermissionMatrix.OrganizationDelete, action.Id);
+        }
+
+        // The same refusal as always for the access type: a delete, and nothing else
+        (await control.CanAccessOrganization(publicOrganization, AccessType.Delete, _ownerUser.Id)).ShouldBeFalse();
+        (await control.CanAccessOrganization(publicOrganization, AccessType.Write, _ownerUser.Id)).ShouldBeTrue();
+        // An administrator of the instance deletes it, and any other organization is deleted by its owner
+        (await control.CanAccessOrganization(publicOrganization, PermissionMatrix.OrganizationDelete, _systemAdminUser.Id)).ShouldBeTrue();
+        (await control.CanAccessOrganization(_privateOrg, PermissionMatrix.OrganizationDelete, _ownerUser.Id)).ShouldBeTrue();
+    }
+
+    [Test]
+    public void EveryRowOfTheMatrix_IsInTheTable_AndTheOtherWayRound()
+    {
+        PermissionMatrixTable.LowestLevel.Keys.ShouldBe(PermissionMatrix.All.Select(a => a.Id), ignoreOrder: true);
+
+        foreach (var action in PermissionMatrix.All)
+            action.Capability.MinimumLevel().ShouldBe(PermissionMatrixTable.LowestLevel[action.Id], action.Id);
+    }
+
+    [Test]
+    public async Task AuthManager_AnswersARowForTheScopeOfTheRow_AndRefusesTheOtherScope()
+    {
+        using var world = new DatasetVisibilityWorld();
+        var auth = world.Auth(world.Owner);
+        var organization = await world.Context.Organizations.SingleAsync(o => o.Slug == DatasetVisibilityWorld.PrivateOrg);
+        var dataset = await world.Context.Datasets.Include(d => d.Organization).FirstAsync(d => d.Organization.Slug == DatasetVisibilityWorld.PrivateOrg);
+
+        (await auth.RequestAccess(organization, PermissionMatrix.OrganizationEdit)).ShouldBeTrue();
+        (await auth.RequestAccess(dataset, PermissionMatrix.EntryDelete)).ShouldBeTrue();
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => auth.RequestAccess(dataset, PermissionMatrix.OrganizationEdit));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => auth.RequestAccess(organization, PermissionMatrix.EntryDelete));
     }
 
     #endregion

@@ -518,6 +518,42 @@ public class ObjectsManagerCopyTransferTest : TestBase
         _ddbMock.Verify(x => x.Remove(It.IsAny<string>()), Times.Never);
     }
 
+    // The caller may write to the source dataset, not delete from it (a Read/Write member)
+    private void WriterWithoutDeleteOnTheSource()
+    {
+        ReadOnlySource();
+        _authManagerMock.Setup(x => x.RequestAccess(_ds, AccessType.Write)).ReturnsAsync(true);
+    }
+
+    /// <summary>
+    /// Taking the source away is a delete, so write access to the source is not enough either (red before: write access
+    /// moved the files out of a dataset whose members may not delete from it).
+    /// </summary>
+    [Test]
+    public async Task Transfer_WithoutKeepingTheSource_FromADatasetTheCallerMayWriteButNotDelete_IsForbidden_AndChangesNothing()
+    {
+        WriterWithoutDeleteOnTheSource();
+
+        await Should.ThrowAsync<ForbiddenException>(() => CreateManager().TransferAsync(OrgSlug, DsSlug, "src.jpg",
+            OrgSlug, OtherDsSlug, destPath: "src.jpg", overwrite: false, keepSource: false));
+
+        _ddbMock.Verify(x => x.Remove(It.IsAny<string>()), Times.Never);
+        _fsMock.Verify(x => x.Copy(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _otherDdbMock.Verify(x => x.AddRaw(It.IsAny<string>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Transfer_KeepingTheSource_FromADatasetTheCallerMayWriteButNotDelete_CopiesIt()
+    {
+        WriterWithoutDeleteOnTheSource();
+
+        await CreateManager().TransferAsync(OrgSlug, DsSlug, "src.jpg", OrgSlug, OtherDsSlug,
+            destPath: "src.jpg", overwrite: false, keepSource: true);
+
+        _otherDdbMock.Verify(x => x.AddRaw("src.jpg"), Times.Once);
+        _ddbMock.Verify(x => x.Remove(It.IsAny<string>()), Times.Never);
+    }
+
     [Test]
     public async Task Transfer_CopiesTheBuildThroughLibddb_NeverByHand()
     {

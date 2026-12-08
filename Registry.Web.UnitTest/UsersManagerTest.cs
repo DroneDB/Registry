@@ -15,6 +15,7 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -577,6 +578,8 @@ public class UsersManagerTest : TestBase
     private void SetupDefaultAuthManagerBehavior()
     {
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
+            .ReturnsAsync(true);
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
             .ReturnsAsync(true);
     }
 

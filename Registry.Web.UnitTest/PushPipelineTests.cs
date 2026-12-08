@@ -61,6 +61,7 @@ public class PushPipelineTests : TestBase
     private Delta _delta = null!;
     private string _checksum = "c1";
     private bool _quotaExceeded;
+    private bool _canDelete;
     private int _quotaChecks;
     private UserStorageInfo? _quota;
     private UploadQuotaLedger _ledger = null!;
@@ -72,6 +73,7 @@ public class PushPipelineTests : TestBase
         Directory.CreateDirectory(_root);
         _checksum = "c1";
         _quotaExceeded = false;
+        _canDelete = true;
         _quotaChecks = 0;
         _quota = null;
         _ledger = new UploadQuotaLedger(TimeSpan.FromMinutes(1));
@@ -142,6 +144,8 @@ public class PushPipelineTests : TestBase
         ddbManager.Setup(m => m.Get("org", _ds.InternalRef)).Returns(_ddb.Object);
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.RequestAccess(It.IsAny<Dataset>(), It.IsAny<AccessType>())).ReturnsAsync(true);
+        // A member who may upload and not delete: the access type of a delete is the one the test turns off
+        auth.Setup(a => a.RequestAccess(It.IsAny<Dataset>(), AccessType.Delete)).ReturnsAsync(() => _canDelete);
         auth.Setup(a => a.GetCurrentUser()).ReturnsAsync(new User { Id = "u", UserName = "u" });
         auth.Setup(a => a.GetCurrentUserId()).ReturnsAsync("u");
         var cache = _pendingCache;
@@ -449,6 +453,56 @@ public class PushPipelineTests : TestBase
         var ex = await Should.ThrowAsync<ConflictException>(() =>
             CreateManager().Commit("org", "ds", Guid.NewGuid().ToString()));
         ex.Message.ShouldContain("Push session not found");
+    }
+
+    /// <summary>
+    /// A push whose delta removes entries deletes them: it takes the right to delete, as a delete request does, and
+    /// is refused before its session is written; a push that only adds takes the right to upload (red before: write access was all it asked).
+    /// </summary>
+    [Test]
+    public async Task Init_OfADeltaThatRemovesEntries_NeedsTheRightToDelete()
+    {
+        _delta.Removes = [new RemoveAction("old/gone.txt", "h")];
+        _canDelete = false;
+
+        await Should.ThrowAsync<ForbiddenException>(() => CreateManager().Init("org", "ds", "c1", ClientStamp()));
+
+        _wrapper.Verify(w => w.ComputeDeltaLocals(It.IsAny<Delta>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Init_OfADeltaThatOnlyAdds_NeedsNoRightToDelete()
+    {
+        _canDelete = false;
+
+        var res = await CreateManager().Init("org", "ds", "c1", ClientStamp());
+
+        res.Token.ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task Init_OfADeltaThatRemovesEntries_PassesForWhoMayDelete()
+    {
+        _delta.Removes = [new RemoveAction("old/gone.txt", "h")];
+
+        var res = await CreateManager().Init("org", "ds", "c1", ClientStamp());
+
+        res.Token.ShouldNotBeNull();
+    }
+
+    /// <summary>The rights may change between Init and Commit: the removals are checked again, and nothing is applied.</summary>
+    [Test]
+    public async Task Commit_OfADeltaThatRemovesEntries_ChecksTheRightToDeleteAgain()
+    {
+        _delta.Removes = [new RemoveAction("old/gone.txt", "h")];
+        var mgr = CreateManager();
+        var token = await InitAndStage(mgr);
+        _canDelete = false;
+
+        await Should.ThrowAsync<ForbiddenException>(() => mgr.Commit("org", "ds", token));
+
+        _wrapper.Verify(w => w.ApplyDelta(It.IsAny<Delta>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<MergeStrategy>(), It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>()), Times.Never);
     }
 
     [Test]

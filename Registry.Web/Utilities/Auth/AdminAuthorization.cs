@@ -76,6 +76,16 @@ public sealed class AdminAuthorizationHandler : IAuthorizationHandler
             if (passes)
                 context.Succeed(requirement);
         }
+
+        // A deactivated account fails whatever the requirement: its session has ended (the refusal says only that)
+        if (!context.HasSucceeded && context.PendingRequirements.Any() && await IsDeactivatedAsync(context.User))
+            context.Fail(new AuthorizationFailureReason(this, AccessDeniedMessages.SessionEnded));
+    }
+
+    private async Task<bool> IsDeactivatedAsync(ClaimsPrincipal user)
+    {
+        var userId = user.FindFirst(ClaimTypes.Name)?.Value;
+        return userId != null && (await _snapshots.GetAsync(userId)).IsDeactivated;
     }
 }
 
@@ -121,7 +131,12 @@ public sealed class RegistryAuthorizationResultHandler : IAuthorizationMiddlewar
 
         if (authorizeResult.Forbidden)
         {
-            await WriteAsync(context, StatusCodes.Status403Forbidden, ForbiddenMessage(authorizeResult), noRetry: true);
+            // A deactivated account is refused by whatever rule: its session has ended, and the answer says only that
+            var sessionEnded = authorizeResult.AuthorizationFailure?.FailureReasons
+                .Any(r => r.Message == AccessDeniedMessages.SessionEnded) == true;
+            await WriteAsync(context, StatusCodes.Status403Forbidden,
+                sessionEnded ? AccessDeniedMessages.SessionEnded : ForbiddenMessage(authorizeResult), noRetry: true,
+                sessionEnded);
             return;
         }
 
@@ -135,12 +150,15 @@ public sealed class RegistryAuthorizationResultHandler : IAuthorizationMiddlewar
             ? AccessDeniedMessages.AdminRequired
             : AccessDeniedMessages.OperationRefused;
 
-    private async Task WriteAsync(HttpContext context, int status, string detail, bool noRetry)
+    private async Task WriteAsync(HttpContext context, int status, string detail, bool noRetry,
+        bool sessionEnded = false)
     {
         if (context.Response.HasStarted)
             return;
 
         var problem = _responder.Create(context, status, detail, noRetry);
+        if (sessionEnded)
+            ApiErrorResponder.MarkSessionEnded(problem);
         context.Response.StatusCode = status;
         await ApiErrorResponder.WriteAsync(context, _problemDetails, problem);
     }

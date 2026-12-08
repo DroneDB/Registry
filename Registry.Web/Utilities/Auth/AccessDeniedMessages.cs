@@ -1,4 +1,5 @@
 using System;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 
 namespace Registry.Web.Utilities.Auth;
@@ -25,12 +26,22 @@ public static class AccessDeniedMessages
     /// <summary>Message of the rules that only the members of an organization (and the administrators of the instance) pass.</summary>
     public const string OrganizationMemberRequired = "Only members of the organization can perform this operation";
 
+    /// <summary>
+    /// Message of the refusal of a user whose account is deactivated, on any rule: it says only that the session has
+    /// ended, never why, and names no dataset or organization.
+    /// </summary>
+    public const string SessionEnded = "The session has ended";
+
     /// <summary>The refusal of <paramref name="access"/> to a dataset.</summary>
     public static string Dataset(AccessType access) => $"The current user is not allowed to {Verb(access)} this dataset";
 
     /// <summary>The refusal of <paramref name="access"/> to an organization.</summary>
     public static string Organization(AccessType access) =>
         $"The current user is not allowed to {Verb(access)} this organization";
+
+    /// <summary>The refusal of <paramref name="capability"/> to an organization: the Admin capability has the message of the administrator rules.</summary>
+    public static string Organization(Capability capability) =>
+        capability.ToAccessType() is { } access ? Organization(access) : OrganizationAdminRequired;
 
     private static string Verb(AccessType access) => access switch
     {

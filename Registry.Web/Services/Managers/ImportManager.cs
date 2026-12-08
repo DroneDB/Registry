@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Import;
 using Registry.Web.Services.Ports;
@@ -59,9 +60,9 @@ public class ImportManager
         return _sources.AllowedTypes;
     }
 
-    // Every import operation needs write access to the destination organization
+    // Every import operation creates a dataset in the destination organization
     private async Task RequireImportAccess(string orgSlug, CancellationToken ct) =>
-        await _access.ResolveOrganizationAsync(orgSlug, AccessType.Write, ct: ct);
+        await _access.ResolveOrganizationAsync(orgSlug, PermissionMatrix.DatasetCreate, ct: ct);
 
     /// <summary>
     /// Verifies (probes) an import source: checks reachability/credentials and returns cheap metadata

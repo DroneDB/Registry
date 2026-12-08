@@ -53,8 +53,17 @@ public class DatasetAccessControl : AccessControlBase
     }
 
     /// <param name="userId">Id of an existing user, or null for anonymous access</param>
-    public async Task<bool> CanAccessDataset(Dataset dataset, AccessType access, string? userId) =>
-        await CanAccess(dataset, await GetDatasetVisibilityFromCache(dataset), access, userId);
+    public Task<bool> CanAccessDataset(Dataset dataset, AccessType access, string? userId) =>
+        CanAccessDataset(dataset, CapabilityOf(access), userId);
+
+    /// <summary>
+    /// Whether the user has <paramref name="capability"/> on the dataset: the rules that are not levels (a deactivated
+    /// account, the public and unlisted read, a server administrator, the owner) and then the level of a member. Every
+    /// dataset action of the permission matrix is checked by its capability alone.
+    /// </summary>
+    /// <param name="userId">Id of an existing user, or null for anonymous access</param>
+    public async Task<bool> CanAccessDataset(Dataset dataset, Capability capability, string? userId) =>
+        await CanAccess(dataset, await GetDatasetVisibilityFromCache(dataset), capability, userId);
 
     /// <summary>
     /// Whether a listing of datasets (the datasets of an organization, their map, the STAC catalog) shows
@@ -68,10 +77,10 @@ public class DatasetAccessControl : AccessControlBase
     {
         var visibility = await GetDatasetVisibilityFromCache(dataset);
         return await CanAccess(dataset, visibility == Visibility.Unlisted ? Visibility.Private : visibility,
-            AccessType.Read, userId);
+            Capability.Read, userId);
     }
 
-    private async Task<bool> CanAccess(Dataset dataset, Visibility visibility, AccessType access, string? userId)
+    private async Task<bool> CanAccess(Dataset dataset, Visibility visibility, Capability capability, string? userId)
     {
         var org = dataset.Organization;
         var isPublicOrUnlisted = visibility is Visibility.Public or Visibility.Unlisted;
@@ -81,7 +90,7 @@ public class DatasetAccessControl : AccessControlBase
         {
             // Anonymous users can access only public or unlisted datasets with Read access,
             // and only while the owner is not deactivated
-            if (access != AccessType.Read || !isPublicOrUnlisted) return false;
+            if (capability != Capability.Read || !isPublicOrUnlisted) return false;
 
             return await IsOwnerActive(org.OwnerId);
         }
@@ -114,10 +123,10 @@ public class DatasetAccessControl : AccessControlBase
         if (orgUser == null)
         {
             // Non-organization members can only read public or unlisted datasets
-            return access == AccessType.Read && isPublicOrUnlisted;
+            return capability == Capability.Read && isPublicOrUnlisted;
         }
 
-        // Check permission level against requested access
-        return orgUser.Permissions.HasAccess(access);
+        // Check permission level against requested capability
+        return capability.IsGrantedBy(orgUser.Permissions);
     }
 }

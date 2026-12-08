@@ -18,6 +18,7 @@ using Registry.Web.Exceptions;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Import;
@@ -70,9 +71,9 @@ public class ImportManagersTests
         _auth.Setup(a => a.GetCurrentUser()).ReturnsAsync(new User { Id = "u1", UserName = "alice" });
 
         _access = new Mock<IDatasetAccessResolver>();
-        _access.Setup(a => a.ResolveOrganizationAsync(Org, AccessType.Write, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _access.Setup(a => a.ResolveOrganizationAsync(Org, PermissionMatrix.DatasetCreate, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Organization { Slug = Org });
-        _access.Setup(a => a.ResolveAsync(Org, Ds, AccessType.Write, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        _access.Setup(a => a.ResolveAsync(Org, Ds, PermissionMatrix.EntryUpload, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatasetAccess(new Dataset { Slug = Ds, InternalRef = Guid.NewGuid() }, () => Mock.Of<IDDB>()));
 
         _submitted = null;
@@ -125,7 +126,7 @@ public class ImportManagersTests
         var types = await CreateImportManager().GetAvailableSourceTypes(Org);
 
         types.ShouldBe(["archive-url"]);
-        _access.Verify(a => a.ResolveOrganizationAsync(Org, AccessType.Write, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+        _access.Verify(a => a.ResolveOrganizationAsync(Org, PermissionMatrix.DatasetCreate, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.Uploads;
@@ -60,7 +61,7 @@ public sealed partial class UploadManager
         if (uploadId != null && !IsValidUploadId(uploadId))
             throw new BadRequestException("Invalid upload id: use 8 to 64 letters, digits, '-' or '_'");
 
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
         var ds = access.Dataset;
         var ddb = access.Ddb;
 
@@ -157,7 +158,7 @@ public sealed partial class UploadManager
         if (!IsValidUploadId(uploadId))
             throw new BadRequestException("Invalid upload id");
 
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
 
         return await _receipts.GetAsync(orgSlug, dsSlug, uploadId);
     }

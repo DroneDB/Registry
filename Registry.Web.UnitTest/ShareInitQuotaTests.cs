@@ -14,6 +14,7 @@ using Registry.Web.Exceptions;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Objects;
@@ -63,6 +64,8 @@ public class ShareInitQuotaTests
         auth.Setup(a => a.SafeGetCurrentUserName()).ReturnsAsync("alice");
         auth.Setup(a => a.RequestAccess(It.IsAny<Dataset>(), It.IsAny<AccessType>())).ReturnsAsync(true);
         auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>())).ReturnsAsync(true);
+        auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync(true);
 
         _datasets = new Mock<IDatasetsManager>();
         _datasets.Setup(d => d.AddNew(It.IsAny<string>(), It.IsAny<DatasetNewDto>(), It.IsAny<CancellationToken>()))
@@ -138,6 +141,7 @@ public class ShareInitQuotaTests
     public async Task Init_IntoAnOrganizationTheUserMayNotWriteTo_IsTheAccessError_Not507()
     {
         _auth.Setup(a => a.RequestAccess(It.Is<Organization>(o => o.Slug == "bobs"), It.IsAny<AccessType>())).ReturnsAsync(false);
+        _auth.Setup(a => a.RequestAccess(It.Is<Organization>(o => o.Slug == "bobs"), It.IsAny<PermissionAction>())).ReturnsAsync(false);
         _quota.Setup(q => q.CheckOwnerStorageAsync(It.IsAny<string?>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(QuotaExceededException.OwnerOverQuota(0));
 

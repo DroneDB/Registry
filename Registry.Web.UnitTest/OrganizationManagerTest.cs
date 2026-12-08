@@ -8,6 +8,7 @@ using Registry.Common;
 using Registry.Web.Data;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -1486,6 +1487,8 @@ public class OrganizationManagerTest : TestBase
         // Only allow access to owned organizations
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
             .ReturnsAsync((Organization org, AccessType _) => org.OwnerId == userId || org.IsPublic);
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync((Organization org, PermissionAction _) => org.OwnerId == userId || org.IsPublic);
 
         return standardUser;
     }
@@ -1496,6 +1499,8 @@ public class OrganizationManagerTest : TestBase
         _authManagerMock.Setup(x => x.IsUserAdmin()).ReturnsAsync(false);
         _authManagerMock.Setup(x => x.CanListOrganizations(It.IsAny<User>())).ReturnsAsync(false);
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
+            .ReturnsAsync(false);
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
             .ReturnsAsync(false);
     }
 
@@ -1576,6 +1581,8 @@ public class OrganizationManagerTest : TestBase
     {
         _authManagerMock.Setup(x => x.CanListOrganizations(It.IsAny<User>())).ReturnsAsync(true);
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
+            .ReturnsAsync(true);
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
             .ReturnsAsync(true);
         _authManagerMock.Setup(x => x.IsOwnerActive(It.IsAny<string?>())).ReturnsAsync(true);
     }

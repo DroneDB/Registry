@@ -1,4 +1,5 @@
 using System;
+using Registry.Web.Models;
 using Registry.Web.Services.Jobs;
 using System.IO;
 using System.Linq;
@@ -116,6 +117,8 @@ sealed class ShareManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
 
         _authManagerMock.Setup(o => o.GetCurrentUser()).Returns(Task.FromResult<User?>(user));
         _authManagerMock.Setup(o => o.UserExists(user.Id)).Returns(Task.FromResult(true));
@@ -218,6 +221,8 @@ sealed class ShareManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
 
         var attributes = TestJson.Props(("public", true));
 
@@ -306,6 +311,8 @@ sealed class ShareManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
 
         _authManagerMock.Setup(o => o.GetCurrentUser()).Returns(Task.FromResult<User?>(new User
         {
@@ -432,6 +439,8 @@ sealed class ShareManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
 
         _authManagerMock.Setup(o => o.GetCurrentUser()).Returns(Task.FromResult<User?>(new User
         {
@@ -575,6 +584,8 @@ sealed class ShareManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
 
         _authManagerMock.Setup(o => o.GetCurrentUser()).Returns(Task.FromResult<User?>(new User
         {
@@ -699,6 +710,8 @@ sealed class ShareManagerTest : TestBase
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(),
             It.IsAny<AccessType>())).Returns(Task.FromResult(true));
+        _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .Returns(Task.FromResult(true));
 
         _authManagerMock.Setup(o => o.GetCurrentUser()).Returns(Task.FromResult<User?>(new User
         {

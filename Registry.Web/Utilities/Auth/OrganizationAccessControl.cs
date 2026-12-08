@@ -21,8 +21,36 @@ public class OrganizationAccessControl : AccessControlBase
     {
     }
 
+    /// <summary>
+    /// Whether the user may do what <paramref name="access"/> asks to the organization: the rules of
+    /// <see cref="CanAccessOrganization(Organization, PermissionAction, string?)"/> for an access type that is no row of
+    /// the permission matrix (a read, or a write that no matrix action names).
+    /// </summary>
     /// <param name="userId">Id of an existing user, or null for anonymous access</param>
-    public async Task<bool> CanAccessOrganization(Organization org, AccessType access, string? userId)
+    public Task<bool> CanAccessOrganization(Organization org, AccessType access, string? userId)
+    {
+        var capability = CapabilityOf(access);
+        return CanAccessOrganization(org, capability, capability == Capability.Delete, userId);
+    }
+
+    /// <summary>
+    /// Whether the user may do <paramref name="action"/> to the organization. The rules that are not levels are here and
+    /// apply to every action, in this order: a deactivated account, the public read, a server administrator, the owner
+    /// (who is refused every Delete capability, and <see cref="PermissionMatrix.OrganizationDelete"/>, in the
+    /// <c>public</c> organization), and the level of a member against the capability of the action.
+    /// </summary>
+    /// <param name="userId">Id of an existing user, or null for anonymous access</param>
+    public Task<bool> CanAccessOrganization(Organization org, PermissionAction action, string? userId)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        var deletes = action.Capability == Capability.Delete || action == PermissionMatrix.OrganizationDelete;
+        return CanAccessOrganization(org, action.Capability, deletes, userId);
+    }
+
+    // deletesOrganization: the request removes what the owner may not remove from the public organization
+    private async Task<bool> CanAccessOrganization(Organization org, Capability capability, bool deletesOrganization,
+        string? userId)
     {
         ArgumentNullException.ThrowIfNull(org);
 
@@ -33,7 +61,7 @@ public class OrganizationAccessControl : AccessControlBase
             return false;
 
         // Public read: anyone, signed in or not, reads a Public organization while its owner is active (D-003)
-        if (access == AccessType.Read && org.IsPublic && await IsOwnerActive(org.OwnerId))
+        if (capability == Capability.Read && org.IsPublic && await IsOwnerActive(org.OwnerId))
             return true;
 
         // Anonymous users have no other access
@@ -51,7 +79,7 @@ public class OrganizationAccessControl : AccessControlBase
         if (isOwner)
         {
             // Owner can perform any action except delete on the public organization
-            return org.Slug != MagicStrings.PublicOrganizationSlug || access != AccessType.Delete;
+            return org.Slug != MagicStrings.PublicOrganizationSlug || !deletesOrganization;
         }
 
         // Load organization users if not already loaded
@@ -63,8 +91,7 @@ public class OrganizationAccessControl : AccessControlBase
         if (orgUser == null)
             return false;
 
-        // Check permission level against requested access
-        var permission = (OrganizationPermissions)orgUser.Permissions;
-        return permission.HasAccess(access);
+        // Check permission level against requested capability
+        return capability.IsGrantedBy((OrganizationPermissions)orgUser.Permissions);
     }
 }

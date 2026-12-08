@@ -1,6 +1,9 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Registry.Web.Data;
+using Registry.Web.Models;
+using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Utilities.Auth;
@@ -17,6 +20,10 @@ public abstract class AccessControlBase
         Context = context;
         Logger = logger;
     }
+
+    /// <summary>The capability an access type asks for: the rules are written once, over capabilities.</summary>
+    protected static Capability CapabilityOf(AccessType access) =>
+        access.ToCapability() ?? throw new ArgumentOutOfRangeException(nameof(access), access, "Not an access type");
 
     /// <summary>
     /// Checks if a user is deactivated

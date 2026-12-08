@@ -10,6 +10,7 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Caching;
@@ -46,7 +47,7 @@ public sealed class DatasetCommands
 
     public async Task<DatasetDto> AddNew(string orgSlug, DatasetNewDto dataset, CancellationToken ct = default)
     {
-        var org = await _access.ResolveOrganizationAsync(orgSlug, AccessType.Write, withTracking: true,
+        var org = await _access.ResolveOrganizationAsync(orgSlug, PermissionMatrix.DatasetCreate, withTracking: true,
             withDatasets: true, ct: ct);
 
         return (await _creation.CreateAsync(org, dataset, ct: ct)).Dataset;
@@ -58,7 +59,7 @@ public sealed class DatasetCommands
             throw new BadRequestException("Dataset is null");
 
         var ds = await _datasets.GetRequiredDatasetAsync(orgSlug, dsSlug, withTracking: true, ct: ct);
-        await _access.EnsureAccessAsync(ds, AccessType.Write);
+        await _access.EnsureAccessAsync(ds, PermissionMatrix.DatasetEdit);
 
         var ddb = _ddbManager.Get(orgSlug, ds.InternalRef);
         var meta = ddb.Meta.GetSafe();
@@ -86,7 +87,7 @@ public sealed class DatasetCommands
     public async Task Delete(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
         var ds = await _datasets.GetRequiredDatasetAsync(orgSlug, dsSlug, withTracking: true, ct: ct);
-        await _access.EnsureAccessAsync(ds, AccessType.Delete);
+        await _access.EnsureAccessAsync(ds, PermissionMatrix.DatasetDelete);
 
         await _removal.RemoveAsync(orgSlug, ds);
     }
@@ -106,7 +107,7 @@ public sealed class DatasetCommands
 
         // Access first: a caller who may not rename learns nothing about the other slugs
         var ds = await _datasets.GetRequiredDatasetAsync(orgSlug, dsSlug, withTracking: true, ct: ct);
-        await _access.EnsureAccessAsync(ds, AccessType.Write);
+        await _access.EnsureAccessAsync(ds, PermissionMatrix.DatasetEdit);
 
         // Its queued and running jobs name it by the old slug (the same rule as the slug repair)
         await _context.EnsureNoActiveJobsAsync(orgSlug, dsSlug, ct);
@@ -136,7 +137,7 @@ public sealed class DatasetCommands
             throw new BadRequestException("Attributes are null");
 
         // Write access first, also when there is nothing to change
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetEdit, ct: ct);
 
         if (attributes.IsPublic is { } isPublic)
             await Edit(orgSlug, dsSlug,

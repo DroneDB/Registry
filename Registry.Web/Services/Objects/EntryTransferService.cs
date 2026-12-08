@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
@@ -54,12 +55,12 @@ public sealed class EntryTransferService : IEntryTransferService
         if (sourceOrgSlug == destOrgSlug && sourceDsSlug == destDsSlug)
             throw new BadRequestException("Source and destination cannot be the same");
 
-        // A transfer that does not keep its source removes it from the source dataset: that takes write access to
-        // the source, as a delete there does; reading it is enough only for a copy. Both checks come before anything
-        // is written to the destination.
-        var sourceAccess = keepSource ? AccessType.Read : AccessType.Write;
-        var sourceDdb = (await _access.ResolveAsync(sourceOrgSlug, sourceDsSlug, sourceAccess, ct: ct)).Ddb;
-        var destAccess = await _access.ResolveAsync(destOrgSlug, destDsSlug, AccessType.Write, ct: ct);
+        // A transfer that does not keep its source removes it from the source dataset: that takes the right to delete
+        // there, as a delete does; reading it is enough only for a copy. Both checks come before anything is written
+        // to the destination, which takes the right to upload.
+        var sourceAction = keepSource ? PermissionMatrix.EntryCopyToDataset : PermissionMatrix.EntryDeleteSource;
+        var sourceDdb = (await _access.ResolveAsync(sourceOrgSlug, sourceDsSlug, sourceAction, ct: ct)).Ddb;
+        var destAccess = await _access.ResolveAsync(destOrgSlug, destDsSlug, PermissionMatrix.EntryUpload, ct: ct);
         var destDdb = destAccess.Ddb;
 
         // One transfer at a time in the datasets it reads and writes: two requests for the same entry never both
@@ -158,7 +159,8 @@ public sealed class EntryTransferService : IEntryTransferService
     public async Task<EntryDto> CopyAsync(string orgSlug, string dsSlug, string source, string dest,
         bool overwrite = false, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        // The copy is a new entry of the dataset, as an upload is
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
         var ddb = access.Ddb;
 
         _logger.LogInformation("Copy in '{OrgSlug}/{DsSlug}': '{Source}' -> '{Dest}', overwrite={Overwrite}",

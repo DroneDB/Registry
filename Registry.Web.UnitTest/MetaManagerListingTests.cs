@@ -6,6 +6,7 @@ using Moq;
 using NUnit.Framework;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data.Models;
+using Registry.Web.Models;
 using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -44,7 +45,7 @@ public class MetaManagerListingTests
         ddb.Setup(d => d.EntryExists(It.IsAny<string>())).Returns(true);
 
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync("org", "ds", AccessType.Write, null, It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ResolveAsync("org", "ds", PermissionMatrix.EntryEdit, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatasetAccess(_ds, () => ddb.Object));
 
         _listings = new Mock<IDatasetListingInvalidator>();

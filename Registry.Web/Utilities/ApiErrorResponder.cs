@@ -43,6 +43,12 @@ public sealed class ApiErrorResponder
     /// <summary>Extension member of an export over the limit (<see cref="ExportTooLargeException"/>): the limit, in bytes.</summary>
     public const string ExportLimitBytesMember = "exportLimitBytes";
 
+    /// <summary>
+    /// Extension member of the refusal of a deactivated account (<see cref="SessionEndedException"/>): always
+    /// <c>true</c>, and the only signal that the session has ended. A plain refusal has no such member.
+    /// </summary>
+    public const string SessionEndedMember = "sessionEnded";
+
     /// <summary>RFC 9457 media type of every error body.</summary>
     public const string ProblemJsonContentType = "application/problem+json";
 
@@ -76,6 +82,8 @@ public sealed class ApiErrorResponder
             : exception is RegistryException { FieldErrors.Count: > 0 } fieldRefusal
                 ? CreateFieldRefusal(httpContext, descriptor, fieldRefusal.FieldErrors)
                 : Create(httpContext, descriptor.StatusCode, descriptor.Message, descriptor.NoRetry);
+        if (problem != null && exception is SessionEndedException)
+            MarkSessionEnded(problem);
         if (problem != null && exception is NameClashException clash)
             problem.Extensions[ConflictPathMember] = clash.ConflictPath;
         if (problem != null && exception is DatasetBusyException busy)
@@ -91,6 +99,9 @@ public sealed class ApiErrorResponder
 
         return (descriptor, problem);
     }
+
+    /// <summary>Marks <paramref name="problem"/> as the refusal of a session that has ended (<see cref="SessionEndedMember"/>).</summary>
+    public static void MarkSessionEnded(ProblemDetails problem) => problem.Extensions[SessionEndedMember] = true;
 
     /// <summary>A ProblemDetails body for <paramref name="statusCode"/> with <paramref name="detail"/>.</summary>
     public ProblemDetails Create(HttpContext httpContext, int statusCode, string detail, bool noRetry)

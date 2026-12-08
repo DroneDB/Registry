@@ -56,7 +56,7 @@ public sealed class OrganizationMembers
         // An administrator, the owner or a member can view the members
         var currentUser = await _authManager.GetCurrentUser();
         if (!await _rights.IsMemberAsync(org, currentUser?.Id, ct))
-            throw new ForbiddenException("Access denied");
+            throw await _authManager.RefusalAsync("Access denied");
 
         var members = new List<OrganizationMemberDto>();
 
@@ -94,7 +94,7 @@ public sealed class OrganizationMembers
 
         var currentUser = await _authManager.GetCurrentUser();
         if (currentUser == null || !await _rights.CanManageAsync(org, currentUser.Id, ct))
-            throw new ForbiddenException("You don't have permission to manage members");
+            throw await _authManager.RefusalAsync("You don't have permission to manage members");
 
         if (!IsMemberManagementEnabled)
             throw new ForbiddenException("Organization member management is disabled");

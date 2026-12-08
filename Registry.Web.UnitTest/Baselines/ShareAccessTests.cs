@@ -93,6 +93,8 @@ public class ShareAccessTests
             .ReturnsAsync((Dataset ds, AccessType access) => BobCan(ds.Organization, access));
         _auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
             .ReturnsAsync((Organization org, AccessType access) => BobCan(org, access));
+        _auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync((Organization org, PermissionAction action) => BobCan(org, action));
 
         // The datasets manager adds the dataset where asked, and deletes it only with delete access, as the
         // real one does
@@ -140,6 +142,9 @@ public class ShareAccessTests
     // DatasetAccessControl for a non-admin: the owner can do anything, a member what its permission allows
     private bool BobCan(Organization org, AccessType access) =>
         org.OwnerId == BobId || (org.Slug == AliceOrg && _bobOnAliceOrg?.HasAccess(access) == true);
+
+    private bool BobCan(Organization org, PermissionAction action) =>
+        org.OwnerId == BobId || (org.Slug == AliceOrg && _bobOnAliceOrg is { } level && action.Capability.IsGrantedBy(level));
 
     private BatchStatus AliceBatchStatus() =>
         _context.Batches.AsNoTracking().Single(b => b.Token == AliceToken).Status;

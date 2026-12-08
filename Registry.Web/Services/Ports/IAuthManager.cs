@@ -3,6 +3,7 @@ using Registry.Common;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity.Models;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Managers;
 
@@ -34,6 +35,21 @@ public interface IAuthManager
     public Task<bool> UserExists(string userId);
     public Task<bool> RequestAccess<T>(T obj, AccessType access) where T : IRequestAccess;
 
+    /// <summary>
+    /// Whether the current user may do <paramref name="action"/> to <paramref name="obj"/>, an organization or a dataset
+    /// according to the scope of the row: the capability of the row against the rules of the access resolver (a
+    /// deactivated account, the public read, a server administrator, the owner, the level of a member), and the rule of
+    /// the row itself (the owner of the <c>public</c> organization does not delete it).
+    /// </summary>
+    /// <exception cref="System.ArgumentOutOfRangeException">The row is done on the other kind of resource.</exception>
+    public Task<bool> RequestAccess<T>(T obj, PermissionAction action) where T : IRequestAccess;
+
+    /// <summary>
+    /// Whether the current user is signed in with an account that is deactivated: whatever it asks, its session has ended.
+    /// False for an anonymous caller.
+    /// </summary>
+    public Task<bool> IsCurrentUserDeactivated();
+
     /// <summary>Whether <paramref name="user"/> may list organizations (false when null).</summary>
     public Task<bool> CanListOrganizations(User? user);
     public Task<bool> CanRefreshToken(User? user);
@@ -43,7 +59,7 @@ public interface IAuthManager
     /// <summary>
     /// Whether a listing of datasets shows <paramref name="dataset"/> to the current user: they can read it and, when
     /// it is unlisted, they own its organization, are a member of it or are an administrator. Reading an
-    /// unlisted dataset by its link takes <see cref="RequestAccess{T}"/>, not this.
+    /// unlisted dataset by its link takes <see cref="RequestAccess{T}(T, AccessType)"/>, not this.
     /// </summary>
     public Task<bool> CanListDataset(Dataset dataset);
 
@@ -64,6 +80,14 @@ public interface IAuthManager
 /// <summary>Lookups of the current user for operations that need one.</summary>
 public static class AuthManagerExtensions
 {
+    /// <summary>
+    /// The refusal of the current user, to throw: the end of the session (<see cref="SessionEndedException"/>) when the
+    /// account is deactivated, whatever rule refused it, else a <see cref="ForbiddenException"/> with
+    /// <paramref name="message"/>.
+    /// </summary>
+    public static async Task<ForbiddenException> RefusalAsync(this IAuthManager authManager, string message) =>
+        await authManager.IsCurrentUserDeactivated() ? new SessionEndedException() : new ForbiddenException(message);
+
     /// <summary>The current user; an anonymous caller (or the token of a deleted user) is unauthorized.</summary>
     public static async Task<User> GetRequiredCurrentUser(this IAuthManager authManager) =>
         await authManager.GetCurrentUser() ?? throw new UnauthorizedException("Unauthorized", noRetry: false);

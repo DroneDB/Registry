@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data.Models;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Entry = Registry.Ports.DroneDB.Entry;
 
@@ -14,6 +15,10 @@ namespace Registry.Web.Services.Ports;
 /// <see cref="Exceptions.ForbiddenException"/> with the one message of the rule
 /// (<see cref="Utilities.Auth.AccessDeniedMessages"/>: a 401 for an anonymous
 /// caller and a 403 for a signed-in one). The access rules themselves stay in <see cref="IAuthManager"/>.
+/// <para>A guarded action of the permission matrix (<see cref="PermissionMatrix"/>) is asked for by its row: the
+/// capability comes from the row, never from the call site, and a refusal is logged with the user, the organization,
+/// the dataset and the access the row needs. The refusal of a deactivated account is a
+/// <see cref="Exceptions.SessionEndedException"/> whatever the request asked.</para>
 /// <para>A grant is remembered for the scope (the request): the OGC authorization filter, the MVT
 /// endpoint and the managers of one request authorize a dataset once.</para>
 /// </summary>
@@ -34,11 +39,29 @@ public interface IDatasetAccessResolver
         CancellationToken ct = default);
 
     /// <summary>
+    /// The dataset <paramref name="dsSlug"/> of <paramref name="orgSlug"/>, after checking that the current user may do
+    /// <paramref name="action"/> to it (a row of the permission matrix whose scope is a dataset); the result is that of
+    /// <see cref="ResolveAsync(string, string, AccessType, string?, CancellationToken)"/>.
+    /// </summary>
+    /// <exception cref="Exceptions.BadRequestException">A slug is missing or invalid.</exception>
+    /// <exception cref="Exceptions.NotFoundException">There is no such dataset.</exception>
+    /// <exception cref="Exceptions.ForbiddenException">The current user may not do the action.</exception>
+    /// <exception cref="Exceptions.InvalidDatasetPathException">The path is not a dataset path.</exception>
+    Task<DatasetAccess> ResolveAsync(string orgSlug, string dsSlug, PermissionAction action, string? path = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Checks that the current user has <paramref name="access"/> to a dataset the caller already holds
     /// (a tracked entity it is about to change, the dataset of a share batch).
     /// </summary>
     /// <exception cref="Exceptions.ForbiddenException">The current user may not access it.</exception>
     Task EnsureAccessAsync(Dataset dataset, AccessType access);
+
+    /// <summary>
+    /// Checks that the current user may do <paramref name="action"/> to a dataset the caller already holds.
+    /// </summary>
+    /// <exception cref="Exceptions.ForbiddenException">The current user may not do the action.</exception>
+    Task EnsureAccessAsync(Dataset dataset, PermissionAction action);
 
     /// <summary>
     /// The organization <paramref name="orgSlug"/>, after checking that the current user has
@@ -50,10 +73,20 @@ public interface IDatasetAccessResolver
     /// <exception cref="Exceptions.ForbiddenException">The current user may not access it.</exception>
     Task<Organization> ResolveOrganizationAsync(string orgSlug, AccessType access, bool withTracking = false,
         bool withDatasets = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// The organization <paramref name="orgSlug"/>, after checking that the current user may do
+    /// <paramref name="action"/> to it (a row of the permission matrix whose scope is an organization).
+    /// </summary>
+    /// <exception cref="Exceptions.BadRequestException">The slug is missing or invalid.</exception>
+    /// <exception cref="Exceptions.NotFoundException">There is no such organization.</exception>
+    /// <exception cref="Exceptions.ForbiddenException">The current user may not do the action.</exception>
+    Task<Organization> ResolveOrganizationAsync(string orgSlug, PermissionAction action, bool withTracking = false,
+        bool withDatasets = false, CancellationToken ct = default);
 }
 
 /// <summary>
-/// A dataset the current user was granted access to (<see cref="IDatasetAccessResolver.ResolveAsync"/>).
+/// A dataset the current user was granted access to (<see cref="IDatasetAccessResolver.ResolveAsync(string, string, AccessType, string?, CancellationToken)"/>).
 /// </summary>
 public sealed class DatasetAccess
 {

@@ -10,6 +10,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -145,8 +146,8 @@ public sealed class ShareTargets
                 }
                 else
                 {
-                    // A new batch replaces the running ones (who may write to the dataset only)
-                    await _access.EnsureAccessAsync(existing, AccessType.Write);
+                    // A new batch replaces the running ones (who may upload to the dataset only)
+                    await _access.EnsureAccessAsync(existing, PermissionMatrix.EntryUpload);
                     await beforeWrite(existing.Organization.OwnerId);
                     await _rollback.RollbackRunningAsync(existing);
                     dataset = existing;
@@ -158,11 +159,11 @@ public sealed class ShareTargets
         return new ShareTarget(dataset, created);
     }
 
-    // The check of the creation of a dataset in the organization (write access, as DatasetsManager.AddNew makes it), then
+    // The check of the creation of a dataset in the organization (as DatasetsManager.AddNew makes it), then
     // beforeWrite with its owner
     private async Task EnsureMayCreateInAsync(Organization organization, Func<string?, Task> beforeWrite)
     {
-        await _access.ResolveOrganizationAsync(organization.Slug, AccessType.Write);
+        await _access.ResolveOrganizationAsync(organization.Slug, PermissionMatrix.DatasetCreate);
         await beforeWrite(organization.OwnerId);
     }
 

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Registry.Web.Data;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.OrganizationAssets;
@@ -119,10 +120,14 @@ public sealed class OrganizationCommands
         return await _queries.ToDtoWithOwnerNameAsync(org);
     }
 
-    /// <summary>Edits an organization (write access); only an administrator changes its owner.</summary>
+    /// <summary>
+    /// Edits an organization (<see cref="PermissionMatrix.OrganizationEdit"/>: its owner, an administrator of the
+    /// instance or a member with the Admin level); only an administrator changes its owner.
+    /// </summary>
     public async Task Edit(string orgSlug, OrganizationRequestDto organization, CancellationToken ct = default)
     {
-        var org = await _access.ResolveOrganizationAsync(orgSlug, AccessType.Write, withTracking: true, ct: ct);
+        var org = await _access.ResolveOrganizationAsync(orgSlug, PermissionMatrix.OrganizationEdit,
+            withTracking: true, ct: ct);
 
         // D-035: a name the edit keeps is not checked again (an organization named 'Москва' with the slug 'moskva' keeps
         // its description and visibility editable); a new name has the slug of the organization, which an edit keeps
@@ -149,12 +154,15 @@ public sealed class OrganizationCommands
         await _context.SaveChangesAsync(CancellationToken.None);
     }
 
-    /// <summary>Deletes an organization and its datasets (delete access).</summary>
+    /// <summary>
+    /// Deletes an organization and its datasets (<see cref="PermissionMatrix.OrganizationDelete"/>: its owner, except
+    /// for the <c>public</c> organization, an administrator of the instance or a member with the Admin level).
+    /// </summary>
     public async Task Delete(string orgSlug, CancellationToken ct = default)
     {
         // Honoured while the organization is looked up; its datasets are then deleted to the end
-        var org = await _access.ResolveOrganizationAsync(orgSlug, AccessType.Delete, withTracking: true,
-            withDatasets: true, ct: ct);
+        var org = await _access.ResolveOrganizationAsync(orgSlug, PermissionMatrix.OrganizationDelete,
+            withTracking: true, withDatasets: true, ct: ct);
 
         foreach (var ds in org.Datasets.ToArray())
         {

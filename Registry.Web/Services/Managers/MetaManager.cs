@@ -10,6 +10,7 @@ using DdbErrors = Registry.Ports.DroneDB.DdbErrors;
 using IDDB = Registry.Ports.DroneDB.IDDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Caching;
 using Registry.Web.Services.Ports;
@@ -46,7 +47,7 @@ public class MetaManager : IMetaManager
 
     public async Task<MetaDto> Add(string orgSlug, string dsSlug, string? key, string? data, string? path = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryEdit, ct: ct);
 
         _logger.LogInformation("In Add('{OrgSlug}/{DsSlug}', {Key}, {Path})", orgSlug, dsSlug, key, path);
 
@@ -62,7 +63,7 @@ public class MetaManager : IMetaManager
 
     public async Task<MetaDto> Set(string orgSlug, string dsSlug, string? key, string? data, string? path = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryEdit, ct: ct);
         var ds = access.Dataset;
 
         _logger.LogInformation("In Set('{OrgSlug}/{DsSlug}', {Key}, {Path})", orgSlug, dsSlug, key, path);
@@ -85,7 +86,7 @@ public class MetaManager : IMetaManager
 
     public async Task<int> Remove(string orgSlug, string dsSlug, string id, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryEdit, ct: ct);
 
         _logger.LogInformation("In Remove('{OrgSlug}/{DsSlug}', {Id})", orgSlug, dsSlug, id);
 
@@ -177,7 +178,7 @@ public class MetaManager : IMetaManager
 
     public async Task<int> Unset(string orgSlug, string dsSlug, string? key, string? path = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryEdit, ct: ct);
         var ds = access.Dataset;
 
         _logger.LogInformation("In Unset('{OrgSlug}/{DsSlug}', {Key}, {Path})", orgSlug, dsSlug, key, path);

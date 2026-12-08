@@ -9,6 +9,7 @@ using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Builds;
 using Registry.Web.Services.Caching;
@@ -44,7 +45,7 @@ public sealed class PushCommit
     public async Task Commit(string orgSlug, string dsSlug, string token, CancellationToken ct = default)
     {
         // Honoured while the dataset is resolved, and by the two native calls that read the pushed files below
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
 
         var ddb = access.Ddb;
 
@@ -66,6 +67,9 @@ public sealed class PushCommit
 
         // Unchanged dataset: the delta computed by Init still holds
         var delta = session.Delta;
+
+        // The removals it carries are deletes: checked again here, as the rights may have changed since Init
+        await PushRemovals.EnsureMayRemoveAsync(_access, access.Dataset, delta);
 
         // The uploads checked against the delta when they arrived, taken before the local
         // files are linked in: libddb hashes the linked ones, and nothing it was not told about

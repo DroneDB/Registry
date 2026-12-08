@@ -8,6 +8,7 @@ using Registry.Common;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Import;
 using Registry.Web.Services.Ports;
@@ -62,7 +63,7 @@ public class FileUrlImportManager
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
 
         var uri = FileImportPolicy.ParseHttpUrl(request.Url);
         var probe = await _downloader.ProbeAsync(uri, request.Username, request.Password, ct);
@@ -98,7 +99,7 @@ public class FileUrlImportManager
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
         var ds = access.Dataset;
 
         var uri = FileImportPolicy.ParseHttpUrl(request.Url);

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -36,7 +37,7 @@ public sealed class PushUploads
     public async Task<PushUpload> StreamUploadAsync(string orgSlug, string dsSlug, Stream source,
         long? expectedBytes, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
 
         // Reserved against one storage evaluation per window, as uploads are (the files of a push add up), in the quota of
         // the owner of the organization, whoever pushes (FR-XC-26): before writing when the size is known
@@ -109,7 +110,7 @@ public sealed class PushUploads
 
     public async Task SaveMeta(string orgSlug, string dsSlug, string token, string meta, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryUpload, ct: ct);
 
         var ddb = access.Ddb;
 

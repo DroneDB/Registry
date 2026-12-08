@@ -510,7 +510,8 @@ public sealed class OrganizationMembershipAccessTests : DatasetAccessFixture
         var edit = Seed.Organization(context, EditOrg, ownerId: UserIds[OwnerUser]);
         edit.Users = new List<OrganizationUser>
         {
-            new() { Organization = edit, OrganizationSlug = EditOrg, UserId = UserIds[WriterUser], Permissions = OrganizationPermissions.ReadWrite }
+            // An organization is edited by its administrators: this member is one
+            new() { Organization = edit, OrganizationSlug = EditOrg, UserId = UserIds[WriterUser], Permissions = OrganizationPermissions.Admin }
         };
 
         await context.SaveChangesAsync();
@@ -586,7 +587,7 @@ public sealed class OrganizationMembershipAccessTests : DatasetAccessFixture
     [Test]
     public async Task EditOrganization_WithoutOwner_KeepsTheOwner()
     {
-        // The Hub sends no owner: a read-write member and an administrator used to become the owner
+        // The Hub sends no owner: an Admin member and an administrator used to become the owner
         foreach (var caller in new[] { Caller.Writer, Caller.Admin })
         {
             var (response, body, _) = await SendAsync(Request(HttpMethod.Put, "/orgs/" + EditOrg, caller,

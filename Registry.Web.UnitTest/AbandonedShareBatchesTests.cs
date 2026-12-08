@@ -554,9 +554,12 @@ public class AbandonedShareBatchesTests
 
         StatusOf(token).ShouldBe(BatchStatus.Rolledback);
         datasets.Verify(d => d.Delete(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        entries.Verify(e => e.DeleteAsync(Org, "manual", It.Is<string[]>(p => p.SequenceEqual(new[] { "new.jpg" })),
+        entries.Verify(e => e.DeleteUploadedAsync(Org, "manual", It.Is<string[]>(p => p.SequenceEqual(new[] { "new.jpg" })),
             It.IsAny<CancellationToken>()), Times.Once);
-        entries.Verify(e => e.DeleteAsync(Org, "manual", It.Is<string[]>(p => p.Contains("map.tif")),
+        // The files of the batch go on the right to upload them, never on the right to delete
+        entries.Verify(e => e.DeleteAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string[]>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        entries.Verify(e => e.DeleteUploadedAsync(Org, "manual", It.Is<string[]>(p => p.Contains("map.tif")),
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -706,7 +709,7 @@ public class AbandonedShareBatchesTests
         await rollback.RollbackAsync(await store.GetRunningAsync(token));
 
         StatusOf(token).ShouldBe(BatchStatus.Rolledback);
-        entries.Verify(e => e.DeleteAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string[]>(),
+        entries.Verify(e => e.DeleteUploadedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string[]>(),
             It.IsAny<CancellationToken>()), Times.Never);
         datasets.Verify(d => d.Delete(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }

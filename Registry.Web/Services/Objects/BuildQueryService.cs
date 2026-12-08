@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO;
+using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Builds;
 using Registry.Web.Services.Managers;
@@ -52,8 +53,8 @@ public sealed class BuildQueryService
     public async Task BuildAsync(string orgSlug, string dsSlug, string? path, bool force = false,
         CancellationToken ct = default)
     {
-        // You need write access to build
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        // You need the right to build
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryBuild, ct: ct);
 
         // No path names no entry (the dataset root has none)
         path ??= string.Empty;
@@ -206,7 +207,7 @@ public sealed class BuildQueryService
     /// <summary>Deletes the record of the build jobs that succeeded or failed; returns how many.</summary>
     public async Task<int> ClearCompletedBuildsAsync(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryBuild, ct: ct);
 
         // The job index's own rule for concluded jobs, which also refreshes the dataset's task list
         var removed = await _jobIndex.DeleteTerminalForDatasetAsync(orgSlug, dsSlug, ct: ct);

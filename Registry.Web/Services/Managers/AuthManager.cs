@@ -12,6 +12,7 @@ using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities.Auth;
@@ -112,6 +113,31 @@ public class AuthManager : IAuthManager
         return await RequestAccessById(obj, access, await _currentUserIdLazy.Value);
     }
 
+    public async Task<bool> RequestAccess<T>(T obj, PermissionAction action) where T : IRequestAccess
+    {
+        ArgumentNullException.ThrowIfNull(obj);
+        ArgumentNullException.ThrowIfNull(action);
+
+        var userId = await _currentUserIdLazy.Value;
+
+        // The row says what it is done on: an action of the other scope is a mistake of the caller, not a refusal
+        return (obj, action.Scope) switch
+        {
+            (Organization organization, PermissionScope.Organization) =>
+                await _organizationAccess.CanAccessOrganization(organization, action, userId),
+            (Dataset dataset, PermissionScope.Dataset) =>
+                await _datasetAccess.CanAccessDataset(dataset, action.Capability, userId),
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action.Id,
+                $"The action is done on a {action.Scope.ToString().ToLowerInvariant()}, not on a {typeof(T).Name}")
+        };
+    }
+
+    public async Task<bool> IsCurrentUserDeactivated()
+    {
+        var userId = await _currentUserIdLazy.Value;
+        return await _resourceAccess.IsUserDeactivated(userId);
+    }
+
     public Task<bool> IsOwnerActive(string? ownerId) => _organizationAccess.IsOwnerActive(ownerId);
 
     public async Task<bool> CanListOrganizations(User? user)
@@ -144,9 +170,9 @@ public class AuthManager : IAuthManager
 
         return new DatasetPermissionsDto
         {
-            CanRead = await _datasetAccess.CanAccessDataset(dataset, AccessType.Read, userId),
-            CanWrite = await _datasetAccess.CanAccessDataset(dataset, AccessType.Write, userId),
-            CanDelete = await _datasetAccess.CanAccessDataset(dataset, AccessType.Delete, userId)
+            CanRead = await _datasetAccess.CanAccessDataset(dataset, Capability.Read, userId),
+            CanWrite = await _datasetAccess.CanAccessDataset(dataset, Capability.Write, userId),
+            CanDelete = await _datasetAccess.CanAccessDataset(dataset, Capability.Delete, userId)
         };
     }
 
@@ -154,7 +180,7 @@ public class AuthManager : IAuthManager
         await _datasetAccess.CanListDataset(dataset, await _currentUserIdLazy.Value);
 
     public Task<bool> IsReadableAnonymously(Dataset dataset) =>
-        _datasetAccess.CanAccessDataset(dataset, AccessType.Read, userId: null);
+        _datasetAccess.CanAccessDataset(dataset, Capability.Read, userId: null);
 }
 
 // Enum for different access levels

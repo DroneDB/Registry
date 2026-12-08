@@ -60,6 +60,8 @@ public class OrganizationMemberPermissionsTest : TestBase
         _authManagerMock.Setup(x => x.CanListOrganizations(It.IsAny<User>())).ReturnsAsync(true);
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>()))
             .ReturnsAsync(true);
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync(true);
     }
 
     private async Task SetupTestData()

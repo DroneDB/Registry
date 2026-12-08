@@ -9,8 +9,8 @@ using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
-using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
@@ -40,7 +40,7 @@ public sealed class EntryCommandService : IEntryCommandService
     public async Task<EntryDto> CreateFolderAsync(string orgSlug, string dsSlug, string? path,
         CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryCreateFolder, ct: ct)).Ddb;
 
         // libddb's path rule: no traversal, no absolute path, not reserved
         var folder = _paths.Normalize(path);
@@ -76,7 +76,7 @@ public sealed class EntryCommandService : IEntryCommandService
     public async Task<EntryDto> MoveAsync(string orgSlug, string dsSlug, string? sourcePath, string? destPath,
         CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryMove, ct: ct);
         var ddb = access.Ddb;
 
         var source = _paths.Normalize(sourcePath, "source path");
@@ -144,9 +144,17 @@ public sealed class EntryCommandService : IEntryCommandService
         return (folderEnd < 0 ? string.Empty : located[..(folderEnd + 1)]) + requested[nameStart..];
     }
 
-    public async Task DeleteAsync(string orgSlug, string dsSlug, string[] paths, CancellationToken ct = default)
+    public Task DeleteAsync(string orgSlug, string dsSlug, string[] paths, CancellationToken ct = default) =>
+        DeleteEntriesAsync(orgSlug, dsSlug, paths, PermissionMatrix.EntryDelete, ct);
+
+    public Task DeleteUploadedAsync(string orgSlug, string dsSlug, string[] paths, CancellationToken ct = default) =>
+        DeleteEntriesAsync(orgSlug, dsSlug, paths, PermissionMatrix.EntryUpload, ct);
+
+    // What the request needs is the row it is made for: a delete of the user, or the undo of an upload of their own
+    private async Task DeleteEntriesAsync(string orgSlug, string dsSlug, string[] paths, PermissionAction required,
+        CancellationToken ct)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, required, ct: ct);
         var ddb = access.Ddb;
 
         _logger.LogInformation("Deleting {PathCount} path(s) from '{OrgSlug}/{DsSlug}'", paths.Length, orgSlug, dsSlug);
@@ -169,7 +177,7 @@ public sealed class EntryCommandService : IEntryCommandService
     public async Task<DeleteBatchResponse> DeleteBatchAsync(string orgSlug, string dsSlug, string[] paths,
         CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Write, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryDelete, ct: ct);
         var ddb = access.Ddb;
 
         _logger.LogInformation("Deleting a batch of {Count} path(s) from '{OrgSlug}/{DsSlug}'", paths.Length,

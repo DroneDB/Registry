@@ -38,7 +38,7 @@ public sealed class OrganizationRights
     {
         var org = await _datasets.GetRequiredOrganizationAsync(orgSlug, ct: ct);
         if (!await IsMemberAsync(org, await _authManager.GetCurrentUserId(), ct))
-            throw new ForbiddenException(AccessDeniedMessages.OrganizationMemberRequired);
+            throw await _authManager.RefusalAsync(AccessDeniedMessages.OrganizationMemberRequired);
     }
 
     /// <summary>
@@ -50,16 +50,17 @@ public sealed class OrganizationRights
     {
         var org = await _datasets.GetRequiredOrganizationAsync(orgSlug, ct: ct);
         if (!await CanManageAsync(org, await _authManager.GetCurrentUserId(), ct))
-            throw new ForbiddenException(AccessDeniedMessages.OrganizationAdminRequired);
+            throw await _authManager.RefusalAsync(AccessDeniedMessages.OrganizationAdminRequired);
     }
 
     /// <summary>
     /// Whether the user <paramref name="userId"/> (null: anonymous) is an administrator of <paramref name="org"/>: an
-    /// administrator of the instance, its owner, or a member whose permission is <c>Admin</c>.
+    /// administrator of the instance, its owner, or a member whose level grants the capability of
+    /// <see cref="PermissionMatrix.OrganizationManageMembers"/>. A deactivated account is none of them.
     /// </summary>
     public async Task<bool> CanManageAsync(Organization org, string? userId, CancellationToken ct = default)
     {
-        if (userId == null)
+        if (userId == null || await _authManager.IsCurrentUserDeactivated())
             return false;
 
         // System admin can always manage
@@ -70,16 +71,16 @@ public sealed class OrganizationRights
 
         // Check if member has Admin permission
         var membership = await MembershipAsync(org, userId, ct);
-        return membership != null && membership.Permissions.CanManageMembers();
+        return membership != null && PermissionMatrix.OrganizationManageMembers.Capability.IsGrantedBy(membership.Permissions);
     }
 
     /// <summary>
     /// Whether the user <paramref name="userId"/> (null: anonymous) is a member of <paramref name="org"/>, whatever the
-    /// permission: an administrator of the instance, its owner, or one of its members.
+    /// permission: an administrator of the instance, its owner, or one of its members. A deactivated account is none of them.
     /// </summary>
     public async Task<bool> IsMemberAsync(Organization org, string? userId, CancellationToken ct = default)
     {
-        if (userId == null)
+        if (userId == null || await _authManager.IsCurrentUserDeactivated())
             return false;
 
         if (await _authManager.IsUserAdmin() || org.OwnerId == userId)

@@ -66,6 +66,8 @@ public class ShareInitVisibilityTests
         auth.Setup(a => a.IsUserAdmin()).ReturnsAsync(false);
         auth.Setup(a => a.RequestAccess(It.IsAny<Dataset>(), It.IsAny<AccessType>())).ReturnsAsync(true);
         auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<AccessType>())).ReturnsAsync(true);
+        auth.Setup(a => a.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
+            .ReturnsAsync(true);
 
         _datasets = new Mock<IDatasetsManager>();
         _datasets.Setup(d => d.AddNew(It.IsAny<string>(), It.IsAny<DatasetNewDto>(), It.IsAny<CancellationToken>()))

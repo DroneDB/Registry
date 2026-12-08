@@ -22,6 +22,13 @@ public interface IEntryCommandService
     /// </summary>
     Task DeleteAsync(string orgSlug, string dsSlug, string[] paths, CancellationToken ct = default);
 
+    /// <summary>
+    /// Deletes the entries that an upload of the current user created, to undo it (the rollback of its share batch):
+    /// the right to upload them is enough, as it was to create them, where <see cref="DeleteAsync"/> needs the right to
+    /// delete. The rest is that of <see cref="DeleteAsync"/>.
+    /// </summary>
+    Task DeleteUploadedAsync(string orgSlug, string dsSlug, string[] paths, CancellationToken ct = default);
+
     /// <summary>Deletes each path on its own and reports which were deleted and why the others were not.</summary>
     Task<DeleteBatchResponse> DeleteBatchAsync(string orgSlug, string dsSlug, string[] paths,
         CancellationToken ct = default);
