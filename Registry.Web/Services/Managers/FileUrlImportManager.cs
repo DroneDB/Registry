@@ -104,6 +104,11 @@ public class FileUrlImportManager
 
         var uri = FileImportPolicy.ParseHttpUrl(request.Url);
 
+        // A name the request gives is refused when it is not one file name, as written and before the sanitizing
+        // that would turn it into another one; the name derived from the URL is sanitized
+        if (!string.IsNullOrWhiteSpace(request.FileName))
+            _paths.RequireEntryName(request.FileName);
+
         var fileName = !string.IsNullOrWhiteSpace(request.FileName)
             ? FileImportPolicy.SanitizeFileName(request.FileName)
             : FileImportPolicy.DeriveFileName(uri);
@@ -111,7 +116,8 @@ public class FileUrlImportManager
         if (!_settings.IsExtensionAllowed(fileName))
             throw new BadRequestException($"Files of this type are not allowed: '{fileName}'.");
 
-        var folder = _paths.NormalizeFolder(request.Folder);
+        // An absolute folder is refused: the same rule as an upload path
+        var folder = _paths.NormalizeRelativeFolder(request.Folder);
 
         var toolParams = BuildToolParams(uri, fileName, folder, request);
 

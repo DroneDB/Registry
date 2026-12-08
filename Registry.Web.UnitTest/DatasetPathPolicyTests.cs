@@ -152,6 +152,69 @@ public class DatasetPathPolicyTests
     public void NormalizeFolder_Rejected(string folder, string rejection) =>
         Should.Throw<InvalidDatasetPathException>(() => Policy.NormalizeFolder(folder)).Rejection.ShouldBe(rejection);
 
+    [TestCase(null, "")]
+    [TestCase("", "")]
+    [TestCase("  ", "")]
+    [TestCase(" photos/2024 ", "photos/2024")]
+    [TestCase(@"photos\2024", "photos/2024")]
+    [TestCase("./photos//2024/", "photos/2024")]
+    public void NormalizeRelativeFolder_BlankIsTheRoot_AndARelativeFolderIsNormalized(string? folder, string expected) =>
+        Policy.NormalizeRelativeFolder(folder).ShouldBe(expected);
+
+    // The rule of an upload path: where NormalizeFolder forgives the leading '/', this one refuses it
+    [TestCase("/srv/abs", EntryPathRejection.Absolute)]
+    [TestCase("/", EntryPathRejection.Absolute)]
+    [TestCase("/photos", EntryPathRejection.Absolute)]
+    [TestCase(@"\photos", EntryPathRejection.Absolute)]
+    [TestCase(@"C:\photos", EntryPathRejection.Absolute)]
+    [TestCase("C:/photos", EntryPathRejection.Absolute)]
+    [TestCase("//server/share", EntryPathRejection.Absolute)]
+    [TestCase("../photos", EntryPathRejection.Traversal)]
+    [TestCase("a/../../b", EntryPathRejection.Traversal)]
+    [TestCase(".uploads", EntryPathRejection.Reserved)]
+    [TestCase("photos/.ddb", EntryPathRejection.Reserved)]
+    public void NormalizeRelativeFolder_Rejected(string folder, string rejection) =>
+        Should.Throw<InvalidDatasetPathException>(() => Policy.NormalizeRelativeFolder(folder)).Rejection.ShouldBe(rejection);
+
+    [Test]
+    public void NormalizeRelativeFolder_AnAbsoluteFolder_SaysSoLikeAnUpload()
+    {
+        Should.Throw<InvalidDatasetPathException>(() => Policy.NormalizeRelativeFolder("/srv/abs")).Message
+            .ShouldBe("Invalid path '/srv/abs': absolute paths are not allowed.");
+        // The same words as the upload of a file to that path
+        Should.Throw<InvalidDatasetPathException>(() => Policy.Normalize("/srv/abs")).Message
+            .ShouldBe("Invalid path '/srv/abs': absolute paths are not allowed.");
+    }
+
+    [TestCase("photo.jpg")]
+    [TestCase("report 2024.final.pdf")]
+    [TestCase(".gitignore")]
+    [TestCase("ddb~1.txt")]
+    public void RequireEntryName_OneFileName_IsReturnedAsWritten(string name) =>
+        Policy.RequireEntryName(name).ShouldBe(name);
+
+    [TestCase("../q2.html", "Invalid file name '../q2.html': path traversal is not allowed.")]
+    [TestCase("../../up.html", "Invalid file name '../../up.html': path traversal is not allowed.")]
+    [TestCase("..", "Invalid file name '..': path traversal is not allowed.")]
+    [TestCase("a..b.txt", "Invalid file name 'a..b.txt': path traversal is not allowed.")]
+    [TestCase(".ddb", "'.ddb' is a reserved path.")]
+    [TestCase("/abs.txt", "Invalid file name '/abs.txt': absolute paths are not allowed.")]
+    [TestCase(@"C:\abs.txt", @"Invalid file name 'C:\abs.txt': absolute paths are not allowed.")]
+    [TestCase("", "The file name is empty.")]
+    [TestCase("a/b.txt", "Invalid file name: it cannot contain a path separator ('/' or '\\'), it names one file.")]
+    [TestCase(@"a\b.txt", "Invalid file name: it cannot contain a path separator ('/' or '\\'), it names one file.")]
+    public void RequireEntryName_NotOneFileName_IsRefusedWithItsReason(string name, string message)
+    {
+        var ex = Should.Throw<BadRequestException>(() => Policy.RequireEntryName(name));
+        ex.Message.ShouldBe(message);
+        ex.NoRetry.ShouldBeTrue();
+    }
+
+    [Test]
+    public void RequireEntryName_NamesTheSubjectOfTheRequest() =>
+        Should.Throw<InvalidDatasetPathException>(() => Policy.RequireEntryName("../x", "output name")).Message
+            .ShouldBe("Invalid output name '../x': path traversal is not allowed.");
+
     [TestCase("a.txt", "a.txt")]
     [TestCase("/a/b.txt", "a/b.txt")]                     // leading separators stripped, as archive tools do
     [TestCase(@"\\server\share\x.txt", "server/share/x.txt")] // idem (today's behaviour)

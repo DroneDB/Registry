@@ -120,14 +120,20 @@ public sealed class FileUrlImportTool : HeavyToolBase<FileUrlImportTool.Paramete
     {
         var uri = FileImportPolicy.ParseHttpUrl(args.Url);
 
-        // Fast SSRF rejection at submit time (re-validated at connect time during download).
-        await _transfer.AssertHostAllowedAsync(uri.Host, ct);
+        // What the request says about the file is judged before the host is looked up: a name that is not one file
+        // name is refused as it was written, before the sanitizing that would turn it into another one ("../q2.html"
+        // is not "q2.html"; the names that come from a URL are sanitized), and so is an absolute folder
+        if (!string.IsNullOrWhiteSpace(args.FileName))
+            _paths.RequireEntryName(args.FileName);
 
         var fileName = FileImportPolicy.SanitizeFileName(args.FileName);
         if (!_importSettings.IsExtensionAllowed(fileName))
             throw new ArgumentException($"Files of type '{Path.GetExtension(fileName)}' are not allowed.");
 
         var target = TargetPath(args.Folder, fileName);
+
+        // Fast SSRF rejection at submit time (re-validated at connect time during download).
+        await _transfer.AssertHostAllowedAsync(uri.Host, ct);
 
         // An existing file is replaced only when the request says so (409 otherwise, D-040); the file an
         // earlier attempt of this task moved into place is its own
@@ -192,10 +198,10 @@ public sealed class FileUrlImportTool : HeavyToolBase<FileUrlImportTool.Paramete
     }
 
     // The dataset path of the (already sanitized) file name in the optional folder: libddb's path
-    // rule on the whole path, so a reserved result (the root ".uploads", any ".ddb") is refused
+    // rule on the whole path, so an absolute folder and a reserved result (the root ".uploads", any ".ddb") are refused
     private string TargetPath(string? folder, string fileName)
     {
-        var f = _paths.NormalizeFolder(folder);
+        var f = _paths.NormalizeRelativeFolder(folder);
         return _paths.Normalize(f.Length == 0 ? fileName : $"{f}/{fileName}", "destination path");
     }
 

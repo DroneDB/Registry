@@ -107,6 +107,52 @@ public class FileUrlImportToolTests
             await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
     }
 
+    // The upload rule: an absolute folder is refused, in the words of an upload path, where it used to be taken as
+    // relative to the dataset root
+    [TestCase("/root/abs2", "Invalid path '/root/abs2': absolute paths are not allowed.")]
+    [TestCase("/", "Invalid path '/': absolute paths are not allowed.")]
+    [TestCase(@"C:\Users\abs", @"Invalid path 'C:\Users\abs': absolute paths are not allowed.")]
+    [TestCase(@"\\host\share", @"Invalid path '\\host\share': absolute paths are not allowed.")]
+    public async Task ValidateAsync_AbsoluteFolder_IsRefusedAsAnAbsolutePath(string folder, string message)
+    {
+        var tool = CreateTool();
+        var req = Req(new { url = "http://download.test/cloud.laz", fileName = "cloud.laz", folder, overwrite = false });
+
+        var ex = await Should.ThrowAsync<InvalidDatasetPathException>(async () =>
+            await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
+        ex.Message.ShouldBe(message);
+        ex.Rejection.ShouldBe(EntryPathRejection.Absolute);
+    }
+
+    // A file name that is not one file name is refused as written: it is never made into another name, which
+    // "../q2.html" would be ("q2.html"), written where nobody asked
+    [TestCase("../q2.html", "Invalid file name '../q2.html': path traversal is not allowed.")]
+    [TestCase("../../up.html", "Invalid file name '../../up.html': path traversal is not allowed.")]
+    [TestCase("..", "Invalid file name '..': path traversal is not allowed.")]
+    [TestCase(".ddb", "'.ddb' is a reserved path.")]
+    [TestCase("sub/q2.html", "Invalid file name: it cannot contain a path separator ('/' or '\\'), it names one file.")]
+    [TestCase(@"sub\q2.html", "Invalid file name: it cannot contain a path separator ('/' or '\\'), it names one file.")]
+    [TestCase("/q2.html", "Invalid file name '/q2.html': absolute paths are not allowed.")]
+    public async Task ValidateAsync_UnsafeFileName_IsRefusedWithItsReason(string fileName, string message)
+    {
+        var tool = CreateTool();
+        var req = Req(new { url = "http://download.test/cloud.laz", fileName, folder = "", overwrite = false });
+
+        var ex = await Should.ThrowAsync<BadRequestException>(async () =>
+            await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
+        ex.Message.ShouldBe(message);
+    }
+
+    // The names that come from a URL or a header are still sanitized, not refused (see FileImportPolicy.SanitizeFileName)
+    [Test]
+    public async Task ValidateAsync_OneFileName_Passes()
+    {
+        var tool = CreateTool();
+        var req = Req(new { url = "http://download.test/x.pdf", fileName = "my report.pdf", folder = "scans", overwrite = false });
+
+        await Should.NotThrowAsync(async () => await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
+    }
+
     /// <summary>
     /// The destination applies the shared reserved rule (<see cref="Registry.Web.Utilities.DatasetPathPolicy.IsReserved"/>):
     /// a segment a file system opens as the ".ddb" folder, at any depth (libddb never indexes it),

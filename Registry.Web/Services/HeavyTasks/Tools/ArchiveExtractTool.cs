@@ -104,8 +104,8 @@ public sealed class ArchiveExtractTool : HeavyToolBase<ArchiveExtractTool.Parame
             throw new ArgumentException("A source archive path is required.");
         sourcePath = _paths.Normalize(sourcePath, "archive path");
 
-        // Destination: libddb's path rule ("" is the dataset root)
-        var destPath = _paths.NormalizeFolder(args.DestPath);
+        // Destination: libddb's path rule ("" is the dataset root), an absolute folder is refused
+        var destPath = _paths.NormalizeRelativeFolder(args.DestPath);
 
         // Source must exist, be a file (not a directory) and a supported archive.
         var entry = ctx.Ddb.GetEntry(sourcePath)
@@ -161,7 +161,7 @@ public sealed class ArchiveExtractTool : HeavyToolBase<ArchiveExtractTool.Parame
     {
         if (string.IsNullOrWhiteSpace(p.SourcePath))
             return null;
-        var dest = _paths.NormalizeFolder(p.DestPath);
+        var dest = _paths.NormalizeRelativeFolder(p.DestPath);
         return $"{_paths.Normalize(p.SourcePath, "archive path")} \u2192 {(dest.Length == 0 ? "/" : dest + "/")}";
     }
 
@@ -194,7 +194,7 @@ public sealed class ArchiveExtractTool : HeavyToolBase<ArchiveExtractTool.Parame
                 // (FR-XC-26). Known cheaply only with the estimate (random-access formats)
                 if (estimate is > 0 && (args.Overwrite ?? false))
                     replaced = ReplacedBytes(ctx.Ddb, localArchive,
-                        DestinationFolder(ctx.Ddb, _paths.NormalizeFolder(args.DestPath)), overwrite: true);
+                        DestinationFolder(ctx.Ddb, _paths.NormalizeRelativeFolder(args.DestPath)), overwrite: true);
             }
         }
         catch
@@ -229,7 +229,7 @@ public sealed class ArchiveExtractTool : HeavyToolBase<ArchiveExtractTool.Parame
         CancellationToken ct)
     {
         var sourcePath = _paths.Normalize(args.SourcePath, "archive path");
-        var destPath = DestinationFolder(ctx.Ddb, _paths.NormalizeFolder(args.DestPath));
+        var destPath = DestinationFolder(ctx.Ddb, _paths.NormalizeRelativeFolder(args.DestPath));
         var deleteArchive = args.DeleteArchive ?? false;
         var overwrite = args.Overwrite ?? false;
 

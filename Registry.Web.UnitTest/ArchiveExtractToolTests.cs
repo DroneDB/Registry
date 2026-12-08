@@ -200,6 +200,36 @@ public class ArchiveExtractToolTests
                 Ctx(ddb.Object), CancellationToken.None));
     }
 
+    // The upload rule: a folder that starts with a separator or a drive names a place outside the dataset, and is
+    // refused with the words of an upload path, where it used to be taken as relative to the dataset root
+    [TestCase("/srv/abs", "Invalid path '/srv/abs': absolute paths are not allowed.")]
+    [TestCase("/", "Invalid path '/': absolute paths are not allowed.")]
+    [TestCase(@"C:\srv\abs", @"Invalid path 'C:\srv\abs': absolute paths are not allowed.")]
+    [TestCase("//host/share", "Invalid path '//host/share': absolute paths are not allowed.")]
+    public void ValidateAsync_AbsoluteDestPath_IsRefusedAsAnAbsolutePath(string destPath, string message)
+    {
+        var local = Path.Combine(_dir, "flight.zip");
+        CreateZip(local, "a.txt", "hello");
+        var ddb = MockDdb("flight.zip", local);
+
+        var (tool, _) = CreateTool();
+
+        var ex = Should.Throw<InvalidDatasetPathException>(async () =>
+            await tool.ValidateAsync(Request(new { sourcePath = "flight.zip", destPath }),
+                Ctx(ddb.Object), CancellationToken.None));
+        ex.Message.ShouldBe(message);
+        ex.Rejection.ShouldBe(EntryPathRejection.Absolute);
+    }
+
+    [Test]
+    public void Label_OfAnAbsoluteDestPath_IsRefusedToo()
+    {
+        var (tool, _) = CreateTool();
+        var request = Request(new { sourcePath = "flight.zip", destPath = "/srv/abs" });
+
+        Should.Throw<InvalidDatasetPathException>(() => tool.Label(request));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ValidateAsync_DestPathIsFile_Is409WithItsPath_WhateverOverwriteSays(bool overwrite)

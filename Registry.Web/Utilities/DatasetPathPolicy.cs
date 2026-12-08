@@ -106,6 +106,46 @@ public sealed class DatasetPathPolicy
     }
 
     /// <summary>
+    /// A destination folder of a request that must not be absolute: "" (the dataset root) when it is null or blank,
+    /// otherwise trimmed and <see cref="Normalize"/>d, the rule of an upload path. "/srv/abs", "C:\x" and "\\host\x" are
+    /// refused, where <see cref="NormalizeFolder"/> drops a leading '/' and takes the rest as relative. Used where
+    /// an absolute path is a mistake to refuse and not a spelling to forgive (the tasks that write into a folder).
+    /// </summary>
+    /// <exception cref="InvalidDatasetPathException">The folder breaks the rule, an absolute one included (400).</exception>
+    public string NormalizeRelativeFolder(string? folder)
+    {
+        var trimmed = folder?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? string.Empty : Normalize(trimmed);
+    }
+
+    /// <summary>
+    /// <paramref name="name"/> as the name of one entry a request gives to a file it creates, written as it is
+    /// received: a name that is not one entry name is refused and never made into one (no directory stripped, no
+    /// character replaced). The path rule judges it first (an empty name, a NUL, a drive, a ".." segment, ".ddb"), then a
+    /// separator ('/' or '\') or ".." anywhere in the name is refused. The sanitizing of names that come from a URL or a
+    /// header (<see cref="FileImportPolicy.SanitizeFileName"/>) is not this.
+    /// </summary>
+    /// <param name="name">The name as received.</param>
+    /// <param name="subject">What the name is, for the message.</param>
+    /// <returns>The name, unchanged.</returns>
+    /// <exception cref="InvalidDatasetPathException">The name is not the name of one entry (400).</exception>
+    public string RequireEntryName(string? name, string subject = "file name")
+    {
+        var result = Check(name);
+        if (result.Rejected is { } rejected)
+            throw new InvalidDatasetPathException(name, rejected, subject);
+
+        if (name!.IndexOfAny(Separators) >= 0)
+            throw new BadRequestException(
+                $"Invalid {subject}: it cannot contain a path separator ('/' or '\\'), it names one file.", noRetry: true);
+
+        if (name.Contains("..", StringComparison.Ordinal))
+            throw new InvalidDatasetPathException(name, EntryPathRejection.Traversal, subject);
+
+        return name;
+    }
+
+    /// <summary>
     /// <paramref name="relative"/> (normalized, or a single name) inside the normalized folder
     /// <paramref name="folder"/> ("" for the dataset root), checked as a whole: the result may be
     /// reserved even when neither part is (<c>""</c> + <c>".uploads/x"</c>).
