@@ -1841,6 +1841,46 @@ public class PermissionMatrixTest : TestBase
     }
 
     [Test]
+    public async Task TheOwnerOfThePublicOrganization_KeepsItsEditAndMembers_AndEveryActionOnItsDatasets()
+    {
+        var publicOrganization = new Organization
+        {
+            Slug = MagicStrings.PublicOrganizationSlug, Name = "Public", OwnerId = _ownerUser.Id,
+            CreationDate = DateTime.UtcNow, IsPublic = true, Users = new List<OrganizationUser>()
+        };
+        var dataset = new Dataset
+        {
+            Slug = "public-ds", InternalRef = Guid.NewGuid(), CreationDate = DateTime.UtcNow,
+            Organization = publicOrganization
+        };
+        _context.Organizations.Add(publicOrganization);
+        _context.Datasets.Add(dataset);
+        await _context.SaveChangesAsync();
+        var organizations = CreateOrgAccessControl();
+        var datasets = CreateDatasetAccessControl();
+
+        (await organizations.CanAccessOrganization(publicOrganization, PermissionMatrix.OrganizationDelete, _ownerUser.Id))
+            .ShouldBeFalse();
+        (await organizations.CanAccessOrganization(publicOrganization, PermissionMatrix.OrganizationEdit, _ownerUser.Id))
+            .ShouldBeTrue();
+        (await organizations.CanAccessOrganization(publicOrganization, PermissionMatrix.OrganizationManageMembers, _ownerUser.Id))
+            .ShouldBeTrue();
+
+        // The refusal is the deletion of the organization only: the files and the datasets in it are the owner's to delete
+        foreach (var action in PermissionMatrix.All.Where(a => a.Scope == PermissionScope.Dataset))
+            (await datasets.CanAccessDataset(dataset, action.Capability, _ownerUser.Id)).ShouldBeTrue(action.Id);
+    }
+
+    // The owner of the public organization is refused the deletion of the organization alone because no other action of
+    // that scope deletes: a row that did would have to say whether that owner keeps it
+    [Test]
+    public void NoActionOnAnOrganization_HasTheDeleteCapability()
+    {
+        PermissionMatrix.All.Where(a => a.Scope == PermissionScope.Organization && a.Capability == Capability.Delete)
+            .ShouldBeEmpty();
+    }
+
+    [Test]
     public void EveryRowOfTheMatrix_IsInTheTable_AndTheOtherWayRound()
     {
         PermissionMatrixTable.LowestLevel.Keys.ShouldBe(PermissionMatrix.All.Select(a => a.Id), ignoreOrder: true);
