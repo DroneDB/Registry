@@ -66,6 +66,30 @@ public class EntryFilesTests
     }
 
     [Test]
+    public void MissingFoldersAbove_AreTheFoldersUpToTheFirstOneOnTheDisk_TheInnermostFirst()
+    {
+        _fs.Setup(f => f.FolderExists("/data/ds")).Returns(true);
+
+        _fs.Object.MissingFoldersAbove("/data/ds/new1/new2/a.txt").ShouldBe(["/data/ds/new1/new2", "/data/ds/new1"]);
+    }
+
+    [Test]
+    public void RemoveEmptyFolders_StopsAtTheFirstFolderThatHoldsAnything_AndNeverDeletesItsContent()
+    {
+        _fs.Setup(f => f.FolderExists(It.IsAny<string>())).Returns(true);
+        _fs.Setup(f => f.EnumerateFileSystemEntries("/data/ds/new1/new2", "*", System.IO.SearchOption.TopDirectoryOnly))
+            .Returns([]);
+        _fs.Setup(f => f.EnumerateFileSystemEntries("/data/ds/new1", "*", System.IO.SearchOption.TopDirectoryOnly))
+            .Returns(["/data/ds/new1/other.txt"]);
+
+        _fs.Object.RemoveEmptyFolders(["/data/ds/new1/new2", "/data/ds/new1", "/data/ds/new0"]);
+
+        _fs.Verify(f => f.FolderDelete("/data/ds/new1/new2", false), Times.Once);
+        _fs.Verify(f => f.FolderDelete("/data/ds/new1", It.IsAny<bool>()), Times.Never);
+        _fs.Verify(f => f.FolderDelete("/data/ds/new0", It.IsAny<bool>()), Times.Never);
+    }
+
+    [Test]
     public void CopyEntry_OfAFolderThatIsNotOnTheDisk_MakesAnEmptyFolder()
     {
         _fs.Setup(f => f.FolderExists(Source)).Returns(false);

@@ -134,13 +134,25 @@ public sealed class EntryCommandService : IEntryCommandService
 
     // The files go first (the index looks at the moved file to tell its type), then the index, which commits all of the
     // move or none of it: when it refuses, the files go back, so index and disk stay as they were. A folder that is in
-    // the index only has no files to move.
+    // the index only has no files to move. The folders the move made above the destination go too when it fails, if
+    // nothing else is in them: a folder that was there before is never removed
     private void MoveInDataset(IDDB ddb, string source, string dest, bool isFolder)
     {
         var sourceLocal = ddb.GetLocalPath(source);
         var destLocal = ddb.GetLocalPath(dest);
+        var createdFolders = _fs.MissingFoldersAbove(destLocal);
 
-        var movedFiles = _fs.MoveEntry(sourceLocal, destLocal, isFolder);
+        bool movedFiles;
+        try
+        {
+            movedFiles = _fs.MoveEntry(sourceLocal, destLocal, isFolder);
+        }
+        catch
+        {
+            RemoveCreatedFolders(createdFolders);
+            throw;
+        }
+
         try
         {
             ddb.Move(source, dest);
@@ -151,8 +163,18 @@ public sealed class EntryCommandService : IEntryCommandService
             BestEffort.Run(() => _fs.MoveEntry(destLocal, sourceLocal, isFolder),
                 ex => _logger.LogError(ex, "Cannot put '{Dest}' back to '{Source}' after the index refused the move",
                     destLocal, sourceLocal));
+            RemoveCreatedFolders(createdFolders);
             throw;
         }
+    }
+
+    // Never thrown over the failure of the move: a folder that cannot be removed is logged and stays (empty)
+    private void RemoveCreatedFolders(IReadOnlyList<string> folders)
+    {
+        if (folders.Count == 0) return;
+        BestEffort.Run(() => _fs.RemoveEmptyFolders(folders),
+            ex => _logger.LogWarning(ex, "Cannot remove the folders '{Folders}' a failed move created",
+                string.Join("', '", folders)));
     }
 
     // The folder of `located` followed by the last segment of `requested`

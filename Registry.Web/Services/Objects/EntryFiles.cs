@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Registry.Ports;
 
 namespace Registry.Web.Services.Objects;
@@ -46,6 +49,36 @@ internal static class EntryFiles
         else
             fs.Move(source, destination);
         return true;
+    }
+
+    /// <summary>
+    /// The folders above <paramref name="path"/> that are not on the disk, the innermost first: those a move to
+    /// <paramref name="path"/> creates (<see cref="MoveEntry"/>), so that a move that fails can take them away again
+    /// (<see cref="RemoveEmptyFolders"/>).
+    /// </summary>
+    public static IReadOnlyList<string> MissingFoldersAbove(this IFileSystem fs, string path)
+    {
+        var missing = new List<string>();
+        for (var folder = Path.GetDirectoryName(path); !string.IsNullOrEmpty(folder) && !fs.FolderExists(folder);
+             folder = Path.GetDirectoryName(folder))
+            missing.Add(folder);
+        return missing;
+    }
+
+    /// <summary>
+    /// Deletes the folders of <paramref name="folders"/>, the innermost first, that are still on the disk and empty,
+    /// and stops at the first one that holds anything (the folders above it hold it too): what undoes the folders a
+    /// failed move created. A folder that is not empty is never deleted, also when something lands in it meanwhile
+    /// (the delete is not recursive).
+    /// </summary>
+    public static void RemoveEmptyFolders(this IFileSystem fs, IReadOnlyList<string> folders)
+    {
+        foreach (var folder in folders)
+        {
+            if (!fs.FolderExists(folder)) continue;
+            if (fs.EnumerateFileSystemEntries(folder).Any()) return;
+            fs.FolderDelete(folder, recursive: false);
+        }
     }
 
     /// <summary>Deletes the entry at <paramref name="path"/>, when it exists.</summary>

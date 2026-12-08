@@ -222,6 +222,49 @@ public sealed class EmptyFolderMoveHttpTests : IDisposable
         OnDisk(dest).ShouldBeFalse("the files were left at the destination");
     }
 
+    // The folders the move made above the destination go with the files that go back, and a folder that was on the
+    // disk before stays
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Move_WhenTheIndexRefuses_RemovesTheFoldersItCreatedAboveTheDestination(bool isFolder)
+    {
+        string source;
+        if (isFolder)
+        {
+            File("album/a.txt", "a");
+            source = "album";
+        }
+        else
+        {
+            File("a.txt", "a");
+            source = "a.txt";
+        }
+
+        Directory.CreateDirectory(Path.Combine(_folder, "kept"));
+        _indexRefusesMove = true;
+
+        var (status, _) = await PutAsync(source, $"kept/new1/new2/{source}");
+
+        status.ShouldBe(HttpStatusCode.InternalServerError);
+        Read(isFolder ? "album/a.txt" : "a.txt").ShouldBe("a");
+        OnDisk("kept/new1").ShouldBeFalse("the folders the failed move created were left on the disk");
+        OnDisk("kept").ShouldBeTrue("a folder that was on the disk before the move is not the move's to remove");
+    }
+
+    // A disk move that fails leaves no folder it made for the destination either
+    [Test]
+    public async Task Move_WhenTheDiskMoveFails_RemovesTheFoldersItCreatedAboveTheDestination()
+    {
+        File("album/a.txt", "a");
+        _fs.FolderMoveFailure = new IOException("The disk failed");
+
+        var (status, _) = await PutAsync("album", "new1/new2/album");
+
+        status.ShouldBe(HttpStatusCode.InternalServerError);
+        Read("album/a.txt").ShouldBe("a");
+        OnDisk("new1").ShouldBeFalse("the folders the failed move created were left on the disk");
+    }
+
     // What cannot be put back is logged and never hides why the move failed
     [Test]
     public async Task Move_WhenTheIndexRefusesAndTheFilesCannotGoBack_AnswersTheFailureOfTheIndex()
