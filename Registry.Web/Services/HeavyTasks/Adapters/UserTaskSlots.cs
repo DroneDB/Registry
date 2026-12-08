@@ -70,17 +70,19 @@ public sealed class UserTaskSlots : IUserTaskSlots
         ArgumentNullException.ThrowIfNull(destination);
 
         using var lease = _lock.Acquire(userId);
-        var running = (await ReadAsync(userId, jobId, ct)).Occupied;
+
+        // The tasks that wait go first, oldest first, into the slots that are free (an end can be in the index before
+        // its release has the lock): the task admitted here never overtakes them, it takes a slot only if one is left
+        var running = StartWaiting(userId, await ReadAsync(userId, jobId, ct));
         var waits = running >= Limit;
 
-        if (!_client.ChangeState(jobId, waits ? new WaitingState() : destination, expectedState))
-            return false;
-
-        if (waits)
+        var moved = _client.ChangeState(jobId, waits ? new WaitingState() : destination, expectedState);
+        if (moved && waits)
             _log.LogInformation(
                 "Task {TaskId} of user {UserId} waits: the user has {Running} running tasks, the most it runs at once is {Limit}",
                 jobId, userId, running, Limit);
-        return true;
+
+        return moved;
     }
 
     /// <inheritdoc />
@@ -89,14 +91,19 @@ public sealed class UserTaskSlots : IUserTaskSlots
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         using var lease = _lock.Acquire(userId);
-        var slots = await ReadAsync(userId, null, ct);
-        var running = slots.Occupied;
+        StartWaiting(userId, await ReadAsync(userId, null, ct));
+    }
 
-        // Oldest first. A task that cannot be moved was cancelled (or lost) meanwhile: the next one goes in its place
+    // Starts the oldest waiting tasks while the user has free slots, and returns how many slots it holds after that. Under
+    // the lock of the user, from a read of the job index made under it. A task that cannot be moved was cancelled (or
+    // lost) meanwhile: the next one goes in its place
+    private int StartWaiting(string userId, UserSlots slots)
+    {
+        var running = slots.Occupied;
         foreach (var task in slots.Waiting)
         {
             if (running >= Limit)
-                return;
+                break;
 
             if (!_client.ChangeState(task.JobId, new EnqueuedState(QueueOf(task)), WaitingState.StateName))
             {
@@ -110,6 +117,8 @@ public sealed class UserTaskSlots : IUserTaskSlots
                 task.JobId, userId, running, Limit);
             running++;
         }
+
+        return running;
     }
 
     /// <inheritdoc />

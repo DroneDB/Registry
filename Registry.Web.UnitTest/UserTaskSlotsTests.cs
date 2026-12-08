@@ -410,4 +410,44 @@ public class UserTaskSlotsTests
         _env.Run(ids[1]);
         _env.RowState(ids[3]).ShouldBe("Enqueued");
     }
+
+    // ---------------------------------------------------------------- the order of the queue
+
+    // An end can be in the index before its release has the lock of the user. A task submitted then sees a free slot, and
+    // the tasks that wait are older: they take the free slots first, and the new task waits behind them
+    [Test]
+    public async Task ANewSubmit_NeverOvertakesTheWaitingTasks_WhenAnEndIsInTheIndexBeforeItsRelease()
+    {
+        var ids = _env.Submit(5);
+        await EndInTheIndexOnlyAsync(ids[0]);
+        _env.Occupied().ShouldBe(2, "a slot is free");
+
+        var added = _env.Submit();
+
+        _env.RowState(ids[3]).ShouldBe("Enqueued", "the oldest waiting task takes the free slot");
+        _env.HangfireState(ids[3]).ShouldBe("Enqueued");
+        _env.RowState(ids[4]).ShouldBe("Waiting");
+        _env.RowState(added).ShouldBe("Waiting", "the new task waits behind the older ones");
+        _env.Occupied().ShouldBe(3);
+    }
+
+    [Test]
+    public async Task ANewSubmit_TakesTheFreeSlotsThatTheWaitingTasksLeave()
+    {
+        var ids = _env.Submit(4);
+        await EndInTheIndexOnlyAsync(ids[0]);
+        await EndInTheIndexOnlyAsync(ids[1]);
+
+        var added = _env.Submit();
+
+        _env.RowState(ids[3]).ShouldBe("Enqueued");
+        _env.RowState(added).ShouldBe("Enqueued", "two slots were free and one task waited");
+        _env.Waiting().ShouldBe(0);
+    }
+
+    private async Task EndInTheIndexOnlyAsync(string jobId)
+    {
+        using var scope = _env.Scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IJobIndexWriter>().UpdateStateAsync(jobId, "Succeeded", DateTime.UtcNow);
+    }
 }
