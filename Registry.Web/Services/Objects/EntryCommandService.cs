@@ -226,15 +226,25 @@ public sealed class EntryCommandService : IEntryCommandService
 
         foreach (var path in paths)
             if (!ddb.EntryExists(path))
-                throw new BadRequestException($"Path '{path}' not found in dataset");
+                throw PathNotFound(path);
 
-        // A failure of the index keeps its own type (busy: 503, other: 500)
-        foreach (var path in paths)
-            RemoveEntry(ddb, path);
+        // A failure of the index keeps its own type (busy: 503, other: 500). A path that another request removed
+        // since the check above is answered as a path that was not there; what this request removed is still notified
+        var removed = paths.Where(path => RemoveEntry(ddb, path)).ToArray();
 
-        await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, paths);
-        await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, paths);
+        if (removed.Length > 0)
+            await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, removed);
+        await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, removed);
+
+        // A path this request removed itself (listed twice, or inside a folder it removed) is not one that was gone
+        bool RemovedHere(string path) =>
+            removed.Any(done => path == done || path.StartsWith(done + "/", StringComparison.Ordinal));
+        if (paths.FirstOrDefault(path => !RemovedHere(path)) is { } gone)
+            throw PathNotFound(gone);
     }
+
+    // The answer to a path the dataset does not have (any more)
+    private static BadRequestException PathNotFound(string path) => new($"Path '{path}' not found in dataset");
 
     public async Task<DeleteBatchResponse> DeleteBatchAsync(string orgSlug, string dsSlug, string[] paths,
         CancellationToken ct = default)
@@ -262,13 +272,13 @@ public sealed class EntryCommandService : IEntryCommandService
             var path = check.Path;
             BestEffort.Run(() =>
             {
-                if (!ddb.EntryExists(path))
+                // Not there, or removed by another request since this check
+                if (!ddb.EntryExists(path) || !RemoveEntry(ddb, path))
                 {
                     failed[requested] = "Path not found in dataset";
                     return;
                 }
 
-                RemoveEntry(ddb, path);
                 deleted.Add(path);
             }, ex =>
             {
@@ -294,13 +304,24 @@ public sealed class EntryCommandService : IEntryCommandService
     /// the name is free again (the name rule finds a folder that is only on the disk). A missing or undeletable file or
     /// folder is not critical, it is logged and a later cleanup removes it.
     /// </summary>
-    private void RemoveEntry(IDDB ddb, string path)
+    /// <returns>False when the index no longer had the path: another request removed it after the caller found it (its
+    /// removal refuses a path that matches no entry, and removes all it is asked for or nothing). Nothing is deleted
+    /// then: the files are the other request's to delete.</returns>
+    private bool RemoveEntry(IDDB ddb, string path)
     {
         var isFolder = ddb.GetEntry(path)?.Type == EntryType.Directory;
         var files = ddb.FindSummaries(EntryQuery.Under(path)).Where(item => item.Type != EntryType.Directory).ToArray();
 
         _logger.LogInformation("Removing from DDB: {ObjPath}", path);
-        ddb.Remove(path);
+        try
+        {
+            ddb.Remove(path);
+        }
+        catch (InvalidOperationException) when (!ddb.EntryExists(path))
+        {
+            _logger.LogInformation("{ObjPath} was removed by another request", path);
+            return false;
+        }
 
         _logger.LogInformation("Deleting {FilesCount} files for path {ObjPath}", files.Length, path);
         foreach (var file in files)
@@ -316,9 +337,10 @@ public sealed class EntryCommandService : IEntryCommandService
 
         // A folder made with New folder is in the index only: nothing to delete on the disk
         if (!isFolder)
-            return;
+            return true;
         var folder = ddb.GetLocalPath(path);
         BestEffort.Run(() => _fs.RemoveEntry(folder, isFolder: true),
             ex => _logger.LogWarning("Cannot delete local folder {ObjPath}: {Reason}", folder, ex.Message));
+        return true;
     }
 }
