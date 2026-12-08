@@ -61,7 +61,8 @@ public class UserSlotsRestartTests
     }
 
     private UserSlotsStartupTask BootTask(UserSlotsEnv env) =>
-        new(new JobIndexQuery(new RegistryContext(_env.Db.Options)), env.Slots, NullLogger<UserSlotsStartupTask>.Instance);
+        new(new JobIndexQuery(new RegistryContext(_env.Db.Options)), env.Slots, Sweep(env.Slots, env.Storage),
+            NullLogger<UserSlotsStartupTask>.Instance);
 
     // ---------------------------------------------------------------- the start of a host
 
@@ -123,7 +124,7 @@ public class UserSlotsRestartTests
             .ThrowsAsync(new Registry.Web.Exceptions.TransientException("busy"));
         busy.Setup(s => s.ReleaseAsync("user-b", It.IsAny<CancellationToken>()))
             .Returns((string user, CancellationToken ct) => restarted.Slots.ReleaseAsync(user, ct));
-        await new UserSlotsStartupTask(NewQuery(), busy.Object, log).ExecuteAsync(CancellationToken.None);
+        await new UserSlotsStartupTask(NewQuery(), busy.Object, Sweep(busy.Object), log).ExecuteAsync(CancellationToken.None);
 
         restarted.RowState(second[3]).ShouldBe("Enqueued");
         restarted.RowState(first[3]).ShouldBe("Waiting");
@@ -136,8 +137,8 @@ public class UserSlotsRestartTests
 
     // ---------------------------------------------------------------- the sweep of lost jobs
 
-    private JobIndexSyncService Sweep(IUserTaskSlots? slots = null) =>
-        new(NewQuery(), NewWriter(), _env.Storage, NullLogger<JobIndexSyncService>.Instance, null, slots);
+    private JobIndexSyncService Sweep(IUserTaskSlots? slots = null, JobStorage? storage = null) =>
+        new(NewQuery(), NewWriter(), storage ?? _env.Storage, NullLogger<JobIndexSyncService>.Instance, null, slots);
 
     private static readonly DateTime FarFuture = DateTime.UtcNow.AddHours(1);
 
@@ -199,6 +200,81 @@ public class UserSlotsRestartTests
         _env.RowState(ids[0]).ShouldBe("Succeeded");
         _env.RowState(ids[3]).ShouldBe("Enqueued");
         _env.HangfireState(ids[3]).ShouldBe("Enqueued");
+    }
+
+    // ---------------------------------------------------------------- an end the job index never received
+
+    // The task ends in the job store, and the write of the index filter fails (it logs and swallows the failure): its
+    // row stays in the slot state it had
+    private void EndWithoutTheIndex(string jobId)
+    {
+        var client = new BackgroundJobClient(_env.Storage, new JobFilterCollection());
+        client.ChangeState(jobId, new SucceededState(null, 0, 0), ProcessingState.StateName).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task TheSync_ThatFindsAnEndedTaskStillHoldingASlot_FreesIt_AndTheWaitingTaskStarts()
+    {
+        var ids = _env.Submit(4);
+        _env.Process(ids[0]);
+        EndWithoutTheIndex(ids[0]);
+        _env.RowState(ids[0]).ShouldBe("Processing");
+        _env.RowState(ids[3]).ShouldBe("Waiting");
+
+        var result = await Sweep(_env.Slots).SyncAsync();
+
+        result.Freed.ShouldBe(1);
+        _env.RowState(ids[0]).ShouldBe("Succeeded");
+        _env.RowState(ids[3]).ShouldBe("Enqueued");
+        _env.HangfireState(ids[3]).ShouldBe("Enqueued");
+        _env.Occupied().ShouldBe(3);
+
+        // A second pass finds nothing more to do
+        (await Sweep(_env.Slots).SyncAsync()).Freed.ShouldBe(0);
+        _env.Entered(ids[3], "Enqueued").ShouldBe(1);
+    }
+
+    [Test]
+    public async Task TheBoot_FreesTheSlotOfAnEndedTaskTheIndexStillHolds_AndStartsTheWaitingTask()
+    {
+        var ids = _env.Submit(4);
+        _env.Process(ids[0]);
+        EndWithoutTheIndex(ids[0]);
+        using var restarted = new UserSlotsEnv(storage: _env.Storage, db: _env.Db);
+
+        await BootTask(restarted).ExecuteAsync(CancellationToken.None);
+
+        restarted.RowState(ids[0]).ShouldBe("Succeeded");
+        restarted.RowState(ids[3]).ShouldBe("Enqueued");
+        restarted.Entered(ids[3], "Enqueued").ShouldBe(1);
+    }
+
+    /// <summary>
+    /// Only an ended job frees its slot: a row still in a slot state with its job running, a row whose job the store
+    /// does not have (the sweep of lost jobs ends those) and a row written after the state of its job (the state filter
+    /// writes the row before the job store commits) are left as they are.
+    /// </summary>
+    [Test]
+    public async Task TheSync_LeavesTheRowsOfRunningTasks_OfLostJobs_AndRowsAheadOfTheirJob()
+    {
+        var ids = _env.Submit(4);
+        _env.Process(ids[0]);
+        SeedRowWithoutJob("lost", "Processing");
+        // The job ended before its row was written by a newer change (a retry the filter has written, not committed yet)
+        EndWithoutTheIndex(ids[0]);
+        using (var context = new RegistryContext(_env.Db.Options))
+        {
+            var row = context.JobIndices.Single(j => j.JobId == ids[0]);
+            row.LastStateChangeUtc = DateTime.UtcNow.AddMinutes(5);
+            context.SaveChanges();
+        }
+
+        (await Sweep(_env.Slots).SyncAsync()).Freed.ShouldBe(0);
+
+        _env.RowState(ids[0]).ShouldBe("Processing");
+        _env.RowState(ids[1]).ShouldBe("Enqueued");
+        _env.RowState("lost").ShouldBe("Processing");
+        _env.RowState(ids[3]).ShouldBe("Waiting");
     }
 
     private void SeedRowWithoutJob(string jobId, string state, string user = UserSlotsEnv.User)

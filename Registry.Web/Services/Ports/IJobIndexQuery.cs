@@ -101,6 +101,13 @@ public interface IJobIndexQuery
     Task<IReadOnlyList<string>> GetUsersWithWaitingTasksAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The tasks of users (<see cref="HeavyTasks.UserTasks.AreUserTasks"/>) in one of <paramref name="states"/>, oldest
+    /// first: a user has at most <c>MaxQueuedTasksPerUser</c> unfinished tasks, so the read of the rows that hold their
+    /// slots is small.
+    /// </summary>
+    Task<JobIndex[]> GetUserTasksInStatesAsync(IReadOnlyCollection<string> states, CancellationToken ct = default);
+
+    /// <summary>
     /// The output paths of the tasks of the dataset that have not finished (<see cref="HeavyTasks.TaskStateCatalog.Active"/>,
     /// including <c>Indexing</c>), from their <c>OutputPathsJson</c>. Reads only the active rows that declare outputs.
     /// </summary>

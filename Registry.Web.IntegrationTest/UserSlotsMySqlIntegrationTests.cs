@@ -167,7 +167,10 @@ public class UserSlotsMySqlIntegrationTests
         restarted.HangfireState(ids[3]).ShouldBe(WaitingState.StateName);
 
         using var db = new Registry.Web.Data.RegistryContext(_env.Db.Options);
-        await new UserSlotsStartupTask(new JobIndexQuery(db), restarted.Slots, NullLogger<UserSlotsStartupTask>.Instance)
+        var sync = new JobIndexSyncService(new JobIndexQuery(db),
+            new JobIndexWriter(db, NullLogger<JobIndexWriter>.Instance, Mock.Of<Registry.Web.Services.Caching.IRecordCache>()),
+            _storage, NullLogger<JobIndexSyncService>.Instance, null, restarted.Slots);
+        await new UserSlotsStartupTask(new JobIndexQuery(db), restarted.Slots, sync, NullLogger<UserSlotsStartupTask>.Instance)
             .ExecuteAsync(CancellationToken.None);
 
         restarted.HangfireState(ids[3]).ShouldBe("Enqueued");

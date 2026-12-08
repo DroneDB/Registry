@@ -294,6 +294,14 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
             .Distinct()
             .ToArrayAsync(ct);
 
+    public async Task<JobIndex[]> GetUserTasksInStatesAsync(IReadOnlyCollection<string> states,
+        CancellationToken ct = default) =>
+        await db.JobIndices.AsNoTracking()
+            .Where(UserTasks.AreUserTasks)
+            .Where(x => states.Contains(x.CurrentState))
+            .OrderBy(x => x.CreatedAtUtc)
+            .ToArrayAsync(ct);
+
     private const string WaitingStateName = TaskStateCatalog.Waiting;
 
     public async Task<long> CountActiveUserTasksAsync(string? orgSlug = null, string? userId = null,

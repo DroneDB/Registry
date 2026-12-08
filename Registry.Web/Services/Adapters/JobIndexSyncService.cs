@@ -19,7 +19,8 @@ namespace Registry.Web.Services.Adapters;
 
 /// <summary>
 /// The recurring JobIndex state synchronization: reconciles JobIndex rows still in
-/// <see cref="SyncedStates"/> with the live state of their job in the configured Hangfire storage.
+/// <see cref="SyncedStates"/> with the live state of their job in the configured Hangfire storage, and the rows of the
+/// tasks of users that still hold a slot of their user after their job ended (<see cref="SyncSlotsAsync"/>).
 /// </summary>
 /// <remarks>
 /// One run at a time across the hosts: an hourly run over many rows can outlast the hour, and two
@@ -36,6 +37,12 @@ public class JobIndexSyncService
     /// the legacy initial state and the initial state of an indexed job publication.
     /// </summary>
     internal static readonly string[] SyncedStates = ["Created", IndexingState.StateName];
+
+    /// <summary>
+    /// The slot states (<see cref="TaskStateCatalog.Slot"/>) of a task that has been published, which
+    /// <see cref="SyncSlotsAsync"/> reconciles: the others are <see cref="SyncedStates"/>.
+    /// </summary>
+    private static readonly string[] PublishedSlotStates = [.. TaskStateCatalog.Slot.Except(SyncedStates)];
 
     private readonly IJobIndexQuery _jobIndexQuery;
     private readonly IJobIndexWriter _jobIndexWriter;
@@ -67,7 +74,8 @@ public class JobIndexSyncService
         {
             var result = await SyncAsync(cancellationToken);
             console.Info("JobIndex state synchronization completed. Updated: {Updated}, Not found: {NotFound}, " +
-                         "Changed concurrently: {Skipped}", result.Updated, result.NotFound, result.Skipped);
+                         "Changed concurrently: {Skipped}, Slots freed: {Freed}", result.Updated, result.NotFound,
+                result.Skipped, result.Freed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -76,8 +84,8 @@ public class JobIndexSyncService
         }
     }
 
-    /// <summary>Counts of a synchronization pass.</summary>
-    internal readonly record struct SyncResult(int Updated, int NotFound, int Skipped);
+    /// <summary>Counts of a synchronization pass; <paramref name="Freed"/>: the slots of users it freed (<see cref="SyncSlotsAsync"/>).</summary>
+    internal readonly record struct SyncResult(int Updated, int NotFound, int Skipped, int Freed);
 
     /// <summary>
     /// Reconciles JobIndex rows still in <see cref="SyncedStates"/> with the live state of their job.
@@ -124,7 +132,62 @@ public class JobIndexSyncService
             }
         }
 
-        return new SyncResult(updated, notFound, skipped);
+        return new SyncResult(updated, notFound, skipped, await SyncSlotsAsync(ct));
+    }
+
+    /// <summary>
+    /// Brings in line with the job store the rows of the tasks of users that hold a slot of their user
+    /// (<see cref="PublishedSlotStates"/>) while their job is in a state that holds none: it ended (or waits) and the
+    /// index filter could not write it (it logs and swallows the failure). Such a row held the slot for good, and the
+    /// waiting tasks of its user waited for it; the row takes the state of its job, and those tasks start. A row whose
+    /// job is not in the store is left to the sweep of lost jobs, and a row newer than the state of its job is ahead of
+    /// it, not behind (the state filter writes the row before the job store commits the change). Run by the
+    /// synchronization and at the start of a host (<see cref="Initialization.UserSlotsStartupTask"/>).
+    /// </summary>
+    /// <returns>The number of slots freed.</returns>
+    internal async Task<int> SyncSlotsAsync(CancellationToken ct = default)
+    {
+        var rows = await _jobIndexQuery.GetUserTasksInStatesAsync(PublishedSlotStates, ct);
+        var monitoringApi = _storage.GetMonitoringApi();
+        var freed = 0;
+
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            // A row that fails is left as it is: the next run reads it again
+            if (await BestEffort.GetAsync(() => SyncSlotRowAsync(monitoringApi, row, ct), ex =>
+                {
+                    _logger.LogWarning(ex, "Error reconciling the slot of task {JobId}", row.JobId);
+                    return false;
+                }, ct))
+                freed++;
+        }
+
+        return freed;
+    }
+
+    // One row that holds a slot, against the state of its job: moved to that state when it holds no slot
+    private async Task<bool> SyncSlotRowAsync(IMonitoringApi monitoringApi, Data.Models.JobIndex row,
+        CancellationToken ct)
+    {
+        if (monitoringApi.JobDetails(row.JobId)?.History is not { Count: > 0 } history)
+            return false;
+
+        var latest = history[0];
+        if (TaskStateCatalog.Slot.Contains(latest.StateName) ||
+            (row.LastStateChangeUtc ?? row.CreatedAtUtc) > latest.CreatedAt)
+            return false;
+
+        if (!await _jobIndexWriter.UpdateStateIfCurrentAsync(row.JobId, [row.CurrentState], latest.StateName,
+                latest.CreatedAt, ct))
+            return false;
+
+        _logger.LogWarning("Task {JobId} of user {UserId} is {State} in the job store but was still {RowState} in the " +
+                           "job index, holding a slot of its user: the index follows the job store", row.JobId,
+            row.UserId, latest.StateName, row.CurrentState);
+        await ReleaseSlotAsync(row.JobId, [row.CurrentState], ct);
+        return true;
     }
 
     private enum RowSync
