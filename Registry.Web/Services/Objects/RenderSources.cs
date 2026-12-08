@@ -43,7 +43,7 @@ public sealed class RenderSources
 
     /// <summary>The dataset's index, after checking read access (the dataset thumbnail).</summary>
     public async Task<IDDB> OpenReadableAsync(string orgSlug, string dsSlug, CancellationToken ct = default) =>
-        (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
     /// <summary>The entry at <paramref name="path"/> and the file a renderer reads for it.</summary>
     /// <exception cref="InvalidDatasetPathException">The path is not a dataset path (a missing one is empty).</exception>
@@ -58,7 +58,7 @@ public sealed class RenderSources
         CancellationToken ct)
     {
         // A render names an entry: no path is the empty path (400 with the path rule's message)
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, path ?? string.Empty, ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, path ?? string.Empty, ct);
         var normalized = access.Path!;
 
         if (normalized.Contains('*') || normalized.Contains('?'))
@@ -89,7 +89,7 @@ public sealed class RenderSources
     public async Task<RenderSource> ResolveSourceFileAsync(string orgSlug, string dsSlug, string? path,
         CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, path ?? string.Empty, ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, path ?? string.Empty, ct);
         var normalized = access.Path!;
 
         if (normalized.Contains('*') || normalized.Contains('?'))

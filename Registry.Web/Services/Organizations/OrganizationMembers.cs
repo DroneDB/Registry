@@ -92,9 +92,8 @@ public sealed class OrganizationMembers
     {
         var org = await _memberships.GetWithMembersAsync(orgSlug, ct);
 
-        var currentUser = await _authManager.GetCurrentUser();
-        if (currentUser == null || !await _rights.CanManageAsync(org, currentUser.Id, ct))
-            throw await _authManager.RefusalAsync("You don't have permission to manage members");
+        await _rights.RequireAdministratorAsync(org);
+        var currentUser = await _authManager.GetRequiredCurrentUser();
 
         if (!IsMemberManagementEnabled)
             throw new ForbiddenException("Organization member management is disabled");

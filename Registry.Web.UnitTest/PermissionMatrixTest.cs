@@ -1074,13 +1074,21 @@ public class PermissionMatrixTest : TestBase
     {
         _authManagerMock.Setup(x => x.GetCurrentUser()).ReturnsAsync(user);
         _authManagerMock.Setup(x => x.IsUserAdmin()).ReturnsAsync(false);
+        ManageMembersByTheRules(user.Id);
     }
 
     private void SetupManagerAsSystemAdmin()
     {
         _authManagerMock.Setup(x => x.GetCurrentUser()).ReturnsAsync(_systemAdminUser);
         _authManagerMock.Setup(x => x.IsUserAdmin()).ReturnsAsync(true);
+        ManageMembersByTheRules(_systemAdminUser.Id);
     }
+
+    // Who manages the members is the row organization.manageMembers, answered by the access rules of the organization
+    private void ManageMembersByTheRules(string userId) =>
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), PermissionMatrix.OrganizationManageMembers))
+            .Returns((Organization org, PermissionAction action) =>
+                CreateOrgAccessControl().CanAccessOrganization(org, action, userId));
 
     [Test]
     public async Task Manager_AddMember_AsReadOnlyMember_ThrowsForbidden()

@@ -7,6 +7,7 @@ using Registry.Web.Services.Datasets;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Models;
 
 namespace Registry.Web.Filters;
 
@@ -72,7 +73,7 @@ public sealed class DatasetBusyFilter : IAsyncResourceFilter
         if (await _activity.GetAsync(orgSlug, dsSlug, ct) is not { } busy)
             return;
 
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         throw DatasetActivity.Refusal(orgSlug, dsSlug, busy);
     }
 }

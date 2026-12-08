@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Managers;
 
@@ -45,7 +46,7 @@ public sealed class TasksManager : ITasksManager
 
     public async Task<IDisposable> SubscribeAsync(string orgSlug, string dsSlug, Action onChange)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead);
 
         return _changes?.Subscribe(orgSlug, dsSlug, onChange)
                ?? throw new InvalidOperationException("Task change notifications are not configured");

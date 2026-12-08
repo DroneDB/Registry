@@ -15,6 +15,7 @@ using Registry.Web.Services.Organizations;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Reports;
 
@@ -62,7 +63,7 @@ public sealed class ReportSettingsManager
     /// <summary>The templates and the schema, for a reader of the dataset (read access to it).</summary>
     public async Task<ReportSettingsDto> GetForDataset(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var current = await LoadAsync(orgSlug, tracking: false, ct);
         return new ReportSettingsDto
         {
@@ -84,7 +85,7 @@ public sealed class ReportSettingsManager
     public async Task<ReportLogoFile> GetLogoForDataset(string orgSlug, string dsSlug, string templateId,
         CancellationToken ct = default)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         return LogoOf(orgSlug, await LoadAsync(orgSlug, tracking: false, ct), templateId);
     }
 

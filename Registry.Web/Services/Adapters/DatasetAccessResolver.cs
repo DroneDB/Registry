@@ -108,10 +108,9 @@ public sealed class DatasetAccessResolver : IDatasetAccessResolver
             throw await _authManager.RefusalAsync(AccessDeniedMessages.Organization(access));
     }
 
-    /// <summary>Checks that the current user may do <paramref name="action"/> to the organization.</summary>
-    /// <exception cref="ForbiddenException">The current user may not do the action.</exception>
     public async Task EnsureAccessAsync(Organization organization, PermissionAction action)
     {
+        RequireScope(action, PermissionScope.Organization);
         if (await _authManager.RequestAccess(organization, action))
             return;
 

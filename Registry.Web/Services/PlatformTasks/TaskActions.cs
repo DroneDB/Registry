@@ -54,8 +54,9 @@ public static class TaskActions
 /// </summary>
 public sealed record TaskCaller(string? UserId, bool OwnsDataset, bool CanWrite, IReadOnlySet<string>? ReadTools = null)
 {
-    /// <summary>The ownership rule of <see cref="TaskAuthorizer.LoadAsync"/>: a system task, the task's owner, the
-    /// dataset's owner or an admin.</summary>
+    /// <summary>The ownership rule of
+    /// <see cref="TaskAuthorizer.LoadAsync(string, string, string, Managers.AccessType, System.Threading.CancellationToken)"/>:
+    /// a system task, the task's owner, the dataset's owner or an admin.</summary>
     /// <param name="taskUserId">The user the task belongs to (null: a system task).</param>
     public bool MayTouch(string? taskUserId) =>
         taskUserId is null || (UserId is not null && taskUserId == UserId) || OwnsDataset;

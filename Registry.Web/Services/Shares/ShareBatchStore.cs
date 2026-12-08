@@ -13,6 +13,7 @@ using Registry.Web.Services.Datasets;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Entry = Registry.Web.Data.Models.Entry;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Shares;
 
@@ -51,7 +52,7 @@ public sealed class ShareBatchStore
         if (batch == null)
             throw new NotFoundException("Cannot find batch");
 
-        await _access.EnsureAccessAsync(batch.Dataset, AccessType.Read);
+        await _access.EnsureAccessAsync(batch.Dataset, PermissionMatrix.DatasetRead);
 
         // A batch names its dataset by its token, not by the route the busy-dataset gate reads: every use of a running
         // batch (its info, uploads, commit and rollback) comes through here
@@ -153,7 +154,7 @@ public sealed class ShareBatchStore
 
     public async Task<IEnumerable<BatchDto>> ListBatches(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var ds = access.Dataset;
 
         _logger.LogInformation("Listing batches of '{OrgSlug}/{DsSlug}'", orgSlug, dsSlug);

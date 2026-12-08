@@ -15,6 +15,7 @@ using Registry.Web.Utilities.Ogc;
 using Shouldly;
 using AccessType = Registry.Web.Services.Managers.AccessType;
 using Registry.Web.Services.Objects;
+using Registry.Web.Models;
 
 namespace Registry.Web.Test.Ogc;
 
@@ -49,7 +50,7 @@ public class OgcApiTilesManagerTests
     {
         var dataset = new Dataset { Slug = Ds, InternalRef = Guid.NewGuid(), Organization = new Organization { Slug = Org } };
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync(Org, Ds, AccessType.Read, null, It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ResolveAsync(Org, Ds, PermissionMatrix.DatasetRead, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatasetAccess(dataset, () => Mock.Of<IDDB>()));
         var catalog = new Mock<IOgcLayerCatalog>();
         catalog.Setup(c => c.ResolveAsync(Org, Ds, Layer.Name, It.IsAny<string?>(), It.IsAny<bool>()))

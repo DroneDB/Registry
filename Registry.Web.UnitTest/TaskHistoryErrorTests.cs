@@ -16,6 +16,7 @@ using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Shouldly;
+using Registry.Web.Models;
 
 namespace Registry.Web.Test;
 
@@ -53,7 +54,7 @@ public class TaskHistoryErrorTests
         var ddb = new Mock<IDDB>();
         ddb.Setup(d => d.GetPendingBuildInfo()).Returns([]);
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync("org", "ds", AccessType.Read, null, It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ResolveAsync("org", "ds", PermissionMatrix.DatasetRead, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(
                 new Dataset { Slug = "ds", Organization = new Organization { Slug = "org" } }, () => ddb.Object));
         return new TaskHistory(new JobIndexQuery(_db), Mock.Of<IRecordCache>(),

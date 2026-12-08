@@ -12,6 +12,7 @@ using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.Stac;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Managers;
 
@@ -66,7 +67,7 @@ public class StacManager
     public async Task<JsonNode> GetStacChild(string orgSlug, string dsSlug, string? path = null,
         CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var ds = access.Dataset;
         var ddb = access.Ddb;
 
@@ -197,14 +198,14 @@ public class StacManager
 
     public async Task<JsonNode> GetCollection(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         return Collection(access.Dataset, access.Ddb);
     }
 
     public async Task<JsonNode> GetCollectionItems(string orgSlug, string dsSlug, double[]? bbox = null,
         string? datetime = null, int? limit = null, int? offset = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var ds = access.Dataset;
 
         var lim = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
@@ -234,7 +235,7 @@ public class StacManager
     public async Task<JsonNode> GetCollectionItem(string orgSlug, string dsSlug, string featureId,
         CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
 
         // An undecodable feature id simply identifies a feature that does not exist (404),
         // not a malformed request (400).

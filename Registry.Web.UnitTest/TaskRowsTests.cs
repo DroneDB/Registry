@@ -25,6 +25,7 @@ using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Shouldly;
+using Registry.Web.Models;
 
 namespace Registry.Web.Test;
 
@@ -134,6 +135,8 @@ public class TaskRowsTests
         var dataset = new Dataset { Slug = Ds, Organization = new Organization { Slug = Org } };
         var access = new Mock<IDatasetAccessResolver>();
         access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<AccessType>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DatasetAccess(dataset, () => ddb.Object));
+        access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<PermissionAction>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(dataset, () => ddb.Object));
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.GetCurrentUser()).ReturnsAsync(user!);
@@ -410,6 +413,8 @@ public class TaskRowsTests
         var dataset = new Dataset { Slug = Ds, Organization = new Organization { Slug = Org } };
         var access = new Mock<IDatasetAccessResolver>();
         access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<AccessType>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DatasetAccess(dataset, Mock.Of<IDDB>));
+        access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<PermissionAction>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(dataset, Mock.Of<IDDB>));
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.GetCurrentUser()).ReturnsAsync(new User { Id = userId });

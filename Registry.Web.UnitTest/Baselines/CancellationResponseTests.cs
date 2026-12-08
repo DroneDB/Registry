@@ -24,6 +24,7 @@ using Registry.Web.Utilities;
 using Registry.Web.Utilities.Ogc;
 using Shouldly;
 using Registry.Web.Services.Objects;
+using Registry.Web.Models;
 
 namespace Registry.Web.Test.Baselines;
 
@@ -125,7 +126,7 @@ public sealed class CancellationResponseTests
     {
         var http = GoneClient("/orgs/org/ds/ds/wms");
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync(Org, Ds, AccessType.Read, null, It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ResolveAsync(Org, Ds, PermissionMatrix.DatasetRead, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
         var routes = new RouteData { Values = { ["orgSlug"] = Org, ["dsSlug"] = Ds } };
         var context = new AuthorizationFilterContext(new ActionContext(http, routes, new ActionDescriptor()),
@@ -183,7 +184,7 @@ public sealed class CancellationResponseTests
     {
         var dataset = new Dataset { Slug = Ds, InternalRef = Guid.NewGuid(), Organization = new Organization { Slug = Org } };
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync(Org, Ds, AccessType.Read, null, It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ResolveAsync(Org, Ds, PermissionMatrix.DatasetRead, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatasetAccess(dataset, () => Mock.Of<IDDB>()));
         return access.Object;
     }

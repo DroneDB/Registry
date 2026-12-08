@@ -7,6 +7,7 @@ using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Organizations;
 
@@ -86,7 +87,7 @@ public sealed class OrganizationLogos
     /// <exception cref="ForbiddenException">The current user may not read the dataset.</exception>
     public async Task<OrganizationLogoFile> OpenForDatasetAsync(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         return Find(orgSlug);
     }
 

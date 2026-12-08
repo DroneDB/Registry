@@ -8,13 +8,14 @@ using Registry.Web.Exceptions;
 using Registry.Web.Filters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
+using Registry.Web.Models;
 
 namespace Registry.Web.Utilities.Ogc;
 
 /// <summary>
 /// Common authorization for the OGC controllers and the MVT endpoint: resolves the dataset of the
 /// {orgSlug}/{dsSlug} route values through <see cref="IDatasetAccessResolver"/> with
-/// <see cref="AccessType.Read"/>, whose scoped grant the managers of the request then reuse. Re-uses the
+/// <see cref="PermissionMatrix.DatasetRead"/>, whose scoped grant the managers of the request then reuse. Re-uses the
 /// JWT cookie auth pipeline and accepts Basic auth (handled by BasicAuthFilter: each controller declares
 /// <see cref="Filters.BasicAuthenticationAttribute"/>, which runs before this filter, so the access check
 /// sees the Basic user). A refusal or a client error is written in the OGC exception envelope of the
@@ -51,7 +52,7 @@ public class OgcAuthorizationFilter : IAsyncAuthorizationFilter
 
         try
         {
-            await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: context.HttpContext.RequestAborted);
+            await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: context.HttpContext.RequestAborted);
         }
         catch (ForbiddenException)
         {

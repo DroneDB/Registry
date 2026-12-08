@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks.Models;
 
 namespace Registry.Web.Services.HeavyTasks.Ports;
@@ -25,6 +26,14 @@ public interface IHeavyTool
 
     /// <summary>Access level required on the target dataset.</summary>
     HeavyToolPermission RequiredAccess { get; }
+
+    /// <summary>
+    /// The row of the permission matrix that a submit of the tool is, when the tool is the surface of a guarded action
+    /// (an import from a URL is <see cref="PermissionMatrix.EntryUpload"/>): the submit takes its capability from the row,
+    /// which grants what <see cref="RequiredAccess"/> says. Null for a tool that is no action of the matrix, whose submit
+    /// asks <see cref="RequiredAccess"/>.
+    /// </summary>
+    PermissionAction? SubmitAction => null;
 
     /// <summary>Whether the tool produces a downloadable artifact.</summary>
     bool ProducesArtifact { get; }

@@ -137,7 +137,7 @@ public sealed class BuildQueryService
     {
         // libddb's path rule first (a refused path is a 400 whoever asks), then read access
         entryPath = _paths.Normalize(entryPath);
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         var entry = ddb.GetEntry(entryPath)
                     ?? throw new NotFoundException($"Entry '{entryPath}' does not exist in the dataset.");
@@ -188,7 +188,7 @@ public sealed class BuildQueryService
     public async Task<IEnumerable<PendingBuildInfoDto>> GetPendingBuildsAsync(string orgSlug, string dsSlug,
         CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         var pending = ddb.GetPendingBuildInfo();
         // The artifacts that exist (an earlier build's), one manifest call for every pending entry
@@ -223,7 +223,7 @@ public sealed class BuildQueryService
     private async Task<(IDDB Ddb, string Path)> ResolveBuildFilePathAsync(string orgSlug, string dsSlug, string? path,
         CancellationToken ct)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         if (string.IsNullOrWhiteSpace(path) || path.Contains('*') || path.Contains('?'))
             throw new BadRequestException("Wildcards or empty paths are not supported");

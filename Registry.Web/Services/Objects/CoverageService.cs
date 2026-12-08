@@ -50,7 +50,7 @@ public sealed class CoverageService
     public async Task<List<CoverageResult>> FindAsync(string orgSlug, string dsSlug, CoverageRequestDto? request,
         CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         if (request == null)
             throw new BadRequestException("Request body is required");
 

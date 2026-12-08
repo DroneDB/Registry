@@ -9,6 +9,7 @@ using Registry.Web.Models.DTO;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.PlatformTasks;
 
@@ -32,7 +33,7 @@ public sealed class TaskSubmission
     /// <summary>The tools available for the dataset, with the per-organization feature gating applied (read access).</summary>
     public async Task<TaskToolDto[]> GetToolsAsync(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
 
         return await Task.WhenAll(_registry.All.Select(async t =>
         {
@@ -55,9 +56,13 @@ public sealed class TaskSubmission
             throw new BadRequestException($"Tool '{body.ToolId}' is not available");
 
         // The access to the dataset first: a refusal of the caller (the end of the session of a deactivated account
-        // among them) comes before what the tool allows, so a client always learns that its session has ended
+        // among them) comes before what the tool allows, so a client always learns that its session has ended. A tool
+        // that is the surface of a row of the permission matrix takes the row's capability
         var requiredAccess = tool.RequiredAccess == HeavyToolPermission.Write ? AccessType.Write : AccessType.Read;
-        await _access.ResolveAsync(orgSlug, dsSlug, requiredAccess, ct: ct);
+        if (tool.SubmitAction is { } action)
+            await _access.ResolveAsync(orgSlug, dsSlug, action, ct: ct);
+        else
+            await _access.ResolveAsync(orgSlug, dsSlug, requiredAccess, ct: ct);
 
         // Feature gating: reject hidden/disabled tools (or role/org-denied) server-side,
         // independent of the client UI.

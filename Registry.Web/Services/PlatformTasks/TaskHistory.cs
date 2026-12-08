@@ -17,6 +17,7 @@ using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.PlatformTasks;
 
@@ -53,7 +54,7 @@ public sealed class TaskHistory
     public async Task<TaskListPage> ListPageAsync(string orgSlug, string dsSlug, string? toolId, string? state,
         int skip, int take, CancellationToken ct = default)
     {
-        var dataset = await _authorizer.ResolveDatasetAsync(orgSlug, dsSlug, AccessType.Read, ct);
+        var dataset = await _authorizer.ResolveDatasetAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct);
         // The actions of a row are the caller's (D-024): they are added after the cache, which every reader of the
         // dataset shares, and the entity tag is that of the page the caller gets
         var caller = await _authorizer.CallerAsync(dataset.Dataset);
@@ -108,9 +109,9 @@ public sealed class TaskHistory
     public async Task<TaskStatusDto> GetStatusAsync(string orgSlug, string dsSlug, string id,
         CancellationToken ct = default)
     {
-        var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, AccessType.Read, ct);
+        var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, PermissionMatrix.DatasetRead, ct);
         var missing = await MissingFilesOfAsync(job, orgSlug, dsSlug, ct);
-        var dataset = await _authorizer.ResolveDatasetAsync(orgSlug, dsSlug, AccessType.Read, ct);
+        var dataset = await _authorizer.ResolveDatasetAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct);
         var caller = await _authorizer.CallerAsync(dataset.Dataset);
         var cancelledBy = await CancelledByAsync(job, ct);
 
@@ -163,7 +164,7 @@ public sealed class TaskHistory
         if (!BuildTaskWaits.CanWait(job))
             return null;
 
-        var dataset = await _authorizer.ResolveDatasetAsync(orgSlug, dsSlug, AccessType.Read, ct);
+        var dataset = await _authorizer.ResolveDatasetAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct);
         return _waits.Find([job], () => dataset.Ddb).MissingFilesOf(job.JobId);
     }
 
@@ -171,7 +172,7 @@ public sealed class TaskHistory
     public async Task<TaskLogDto> GetLogAsync(string orgSlug, string dsSlug, string id, long since,
         CancellationToken ct = default)
     {
-        var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, AccessType.Read, ct);
+        var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, PermissionMatrix.DatasetRead, ct);
 
         var snapshot = LogTailSnapshot.Parse(job.LogTailJson);
         var (cursor, allLines) = LogOf(job, await CancelledByAsync(job, ct));
@@ -190,7 +191,7 @@ public sealed class TaskHistory
     public async Task<TaskArtifactFile> GetResultAsync(string orgSlug, string dsSlug, string id,
         CancellationToken ct = default)
     {
-        var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, AccessType.Read, ct);
+        var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, PermissionMatrix.DatasetRead, ct);
 
         if (job.CurrentState != "Succeeded" || job.ArtifactSizeBytes is null)
             throw new NotFoundException("Task has no downloadable result");

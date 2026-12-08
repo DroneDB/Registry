@@ -24,6 +24,7 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models;
 using Registry.Web.Test.Support;
+using Registry.Web.Utilities.Auth;
 using Serilog.Core;
 using Shouldly;
 using Entry = Registry.Ports.DroneDB.Entry;
@@ -577,6 +578,32 @@ public sealed class PermissionMatrixHttpTests : IDisposable
         line.Message.ShouldContain("Delete");
     }
 
+    /// <summary>
+    /// The read routes of a dataset ask the dataset.read row of the matrix, not a capability of their own: a refused read
+    /// is logged with the row, as the refusal of any guarded action is.
+    /// </summary>
+    [TestCase("")]
+    [TestCase("/list")]
+    [TestCase("/meta/list")]
+    [TestCase("/tasks")]
+    [TestCase("/builds/pending")]
+    [TestCase("/stac")]
+    public async Task ARefusedReadOfADataset_IsARefusalOfTheDatasetReadRow(string suffix)
+    {
+        var world = await NewWorldAsync();
+        // The dataset is private: only the members read it
+        lock (_gate)
+            _publicRefs.RemoveWhere(world.DsFolder.Contains);
+
+        var (status, body) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + suffix), OutsiderUser);
+
+        status.ShouldBe(403, body);
+        _logs.Records.ShouldContain(r => r.Level == LogLevel.Information &&
+                                         r.Message.StartsWith("Refused \"dataset.read\"", StringComparison.Ordinal) &&
+                                         r.Message.Contains(OutsiderUser) && r.Message.Contains(world.Ds) &&
+                                         r.Message.Contains("Read"));
+    }
+
     #endregion
 
     #region Transfers
@@ -644,6 +671,34 @@ public sealed class PermissionMatrixHttpTests : IDisposable
         _logs.Records.ShouldContain(r => r.Level == LogLevel.Information &&
                                          r.Message.StartsWith("Refused \"organization.edit\"", StringComparison.Ordinal) &&
                                          r.Message.Contains(user) && r.Message.Contains(world.Org) &&
+                                         r.Message.Contains("Admin"));
+    }
+
+    /// <summary>
+    /// The management of the members and the logo of an organization ask the organization.manageMembers row of the
+    /// access resolver: a refusal is logged with the row, the user and the organization, and answers the one message of
+    /// the administrator rule.
+    /// </summary>
+    [TestCase("POST member")]
+    [TestCase("DELETE logo")]
+    public async Task ARefusedManagementOfAnOrganization_IsARefusalOfItsRow_Logged(string route)
+    {
+        var world = await NewWorldAsync();
+        var request = route == "POST member"
+            ? new HttpRequestMessage(HttpMethod.Post, $"/orgs/{world.Org}/members")
+            {
+                Content = JsonContent.Create(new { userName = NewMemberUser, permissions = 0 })
+            }
+            : new HttpRequestMessage(HttpMethod.Delete, $"/orgs/{world.Org}/logo");
+
+        var (status, body) = await SendAsync(request, ReadWriteDeleteUser);
+
+        status.ShouldBe(403, body);
+        JsonNode.Parse(body)!["detail"]!.GetValue<string>().ShouldBe(AccessDeniedMessages.OrganizationAdminRequired);
+        _logs.Records.ShouldContain(r => r.Level == LogLevel.Information &&
+                                         r.Message.StartsWith("Refused \"organization.manageMembers\"",
+                                             StringComparison.Ordinal) &&
+                                         r.Message.Contains(ReadWriteDeleteUser) && r.Message.Contains(world.Org) &&
                                          r.Message.Contains("Admin"));
     }
 

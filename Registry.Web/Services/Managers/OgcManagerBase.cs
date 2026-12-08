@@ -12,6 +12,7 @@ using Registry.Web.Models.DTO.Ogc;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities.Ogc;
 using Registry.Web.Services.Caching;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Managers;
 
@@ -92,7 +93,7 @@ public abstract class OgcManagerBase
         // OgcAuthorizationFilter (applied at controller level) granted read access to this request's
         // dataset through the same scoped resolver, which reuses the grant. A manager invoked outside an
         // authorized OGC request is checked here.
-        var access = await Access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await Access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         return (access.Dataset, access.Ddb);
     }
 

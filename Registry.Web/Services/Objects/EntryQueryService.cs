@@ -43,7 +43,7 @@ public sealed class EntryQueryService : IEntryQueryService
     public async Task<IEnumerable<EntryDto>> ListAsync(string orgSlug, string dsSlug, string? path = null,
         bool recursive = false, EntryType? type = null, CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         _logger.LogInformation("Listing '{OrgSlug}/{DsSlug}' in '{Path}'", orgSlug, dsSlug, path);
 
@@ -60,7 +60,7 @@ public sealed class EntryQueryService : IEntryQueryService
         string? path = null, bool recursive = true, EntryType? type = null, int? limit = null,
         CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         _logger.LogInformation("Searching '{OrgSlug}/{DsSlug}' in '{Path}' -> {Query} ({Recursive})", orgSlug, dsSlug,
             path, query, recursive ? 'r' : 'n');
@@ -86,7 +86,7 @@ public sealed class EntryQueryService : IEntryQueryService
 
     public async Task<StorageEntryDto> GetAsync(string orgSlug, string dsSlug, string? path, CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         if (string.IsNullOrWhiteSpace(path))
             throw new BadRequestException("Path should not be null");
@@ -110,14 +110,14 @@ public sealed class EntryQueryService : IEntryQueryService
     public async Task<EntryType?> GetEntryTypeAsync(string orgSlug, string dsSlug, string path,
         CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
         return ddb.GetEntry(path)?.Type;
     }
 
     public async Task<FileStreamDescriptor> DownloadAsync(string orgSlug, string dsSlug, string[]? paths,
         CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         _logger.LogInformation("Download from '{OrgSlug}/{DsSlug}'", orgSlug, dsSlug);
 
@@ -162,7 +162,7 @@ public sealed class EntryQueryService : IEntryQueryService
 
     public async Task<FileStreamDescriptor> GetDdbAsync(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         await EnsureBulkDownloadAllowedAsync(orgSlug, dsSlug, FileDescriptorType.Dataset, null);
 

@@ -8,6 +8,7 @@ using Registry.Web.Services.Managers;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.Ports;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.PlatformTasks;
 
@@ -36,13 +37,24 @@ public sealed class TaskAuthorizer
 
     /// <summary>
     /// The dataset of the tasks, once the caller's <paramref name="access"/> to it is checked: the dataset side of the
-    /// authorization of the tasks, for what reads or changes the tasks of a dataset without loading one of them.
+    /// authorization of the tasks, for what reads or changes the tasks of a dataset without loading one of them. Only for
+    /// an access that is no row of the permission matrix (a change of the tasks); a read takes the row.
     /// </summary>
     /// <exception cref="NotFoundException">The dataset does not exist.</exception>
     /// <exception cref="ForbiddenException">The caller does not have that access to the dataset.</exception>
     public Task<DatasetAccess> ResolveDatasetAsync(string orgSlug, string dsSlug, AccessType access,
         CancellationToken ct) =>
         _access.ResolveAsync(orgSlug, dsSlug, access, ct: ct);
+
+    /// <summary>
+    /// The dataset of the tasks, once the caller may do <paramref name="action"/> to it (a row of the permission matrix:
+    /// a read of the tasks is <see cref="PermissionMatrix.DatasetRead"/>).
+    /// </summary>
+    /// <exception cref="NotFoundException">The dataset does not exist.</exception>
+    /// <exception cref="ForbiddenException">The caller may not do the action.</exception>
+    public Task<DatasetAccess> ResolveDatasetAsync(string orgSlug, string dsSlug, PermissionAction action,
+        CancellationToken ct) =>
+        _access.ResolveAsync(orgSlug, dsSlug, action, ct: ct);
 
     /// <summary>
     /// The delete check of a task that deletes sources (<see cref="TaskSourceDeletion"/>), for the request it was
@@ -58,11 +70,27 @@ public sealed class TaskAuthorizer
     /// </summary>
     /// <exception cref="NotFoundException">The dataset or the task does not exist.</exception>
     /// <exception cref="ForbiddenException">The caller owns neither the task nor the dataset.</exception>
-    public async Task<JobIndex> LoadAsync(string orgSlug, string dsSlug, string id, AccessType access, CancellationToken ct)
+    public Task<JobIndex> LoadAsync(string orgSlug, string dsSlug, string id, AccessType access, CancellationToken ct) =>
+        LoadAsync(_access.ResolveAsync(orgSlug, dsSlug, access, ct: ct), orgSlug, dsSlug, id, ct);
+
+    /// <summary>
+    /// Resolves a task as <see cref="LoadAsync(string, string, string, AccessType, CancellationToken)"/> does, the dataset
+    /// access being a row of the permission matrix (a read of a task is <see cref="PermissionMatrix.DatasetRead"/>).
+    /// </summary>
+    /// <exception cref="NotFoundException">The dataset or the task does not exist.</exception>
+    /// <exception cref="ForbiddenException">The caller owns neither the task nor the dataset.</exception>
+    public Task<JobIndex> LoadAsync(string orgSlug, string dsSlug, string id, PermissionAction action,
+        CancellationToken ct) =>
+        LoadAsync(_access.ResolveAsync(orgSlug, dsSlug, action, ct: ct), orgSlug, dsSlug, id, ct);
+
+    // The task of the dataset the access check resolves, for its owner, the owner of the dataset or an admin, or anybody
+    // for a system task
+    private async Task<JobIndex> LoadAsync(Task<DatasetAccess> resolving, string orgSlug, string dsSlug, string id,
+        CancellationToken ct)
     {
         // A missing/unknown dataset surfaces as an unhandled exception; the global
         // classifier maps it to the same 404 the per-action build used to produce.
-        var ds = (await _access.ResolveAsync(orgSlug, dsSlug, access, ct: ct)).Dataset;
+        var ds = (await resolving).Dataset;
 
         var job = await _query.GetByJobIdAsync(orgSlug, dsSlug, id, ct)
                   ?? throw new NotFoundException("Task not found");
@@ -79,7 +107,8 @@ public sealed class TaskAuthorizer
     }
 
     /// <summary>
-    /// Resolves a task to cancel. A caller with write access to the dataset cancels as <see cref="LoadAsync"/> allows
+    /// Resolves a task to cancel. A caller with write access to the dataset cancels as
+    /// <see cref="LoadAsync(string, string, string, AccessType, CancellationToken)"/> allows
     /// with <see cref="AccessType.Write"/>. A caller without it cancels only a task it started of a tool that needs only
     /// read access (a contour run, a raster export: NFR-001, FR-XC-15); anything else is refused as before, by the write
     /// check.
@@ -88,7 +117,7 @@ public sealed class TaskAuthorizer
     /// <exception cref="ForbiddenException">The caller may not cancel the task.</exception>
     public async Task<JobIndex> LoadToCancelAsync(string orgSlug, string dsSlug, string id, CancellationToken ct)
     {
-        var ds = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Dataset;
+        var ds = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Dataset;
         if (!await _authManager.RequestAccess(ds, AccessType.Write))
         {
             var job = await _query.GetByJobIdAsync(orgSlug, dsSlug, id, ct);
@@ -107,7 +136,7 @@ public sealed class TaskAuthorizer
     /// <summary>
     /// Who reads the tasks of <paramref name="ds"/>, which the caller already resolved: the user, whether they own the
     /// dataset (or are an admin) and whether they may write to it. The actions of each task follow from it
-    /// (<see cref="TaskCaller.ActionsOn"/>), by the rule of <see cref="LoadAsync"/>.
+    /// (<see cref="TaskCaller.ActionsOn"/>), by the rule of <see cref="LoadAsync(string, string, string, AccessType, CancellationToken)"/>.
     /// </summary>
     public async Task<TaskCaller> CallerAsync(Dataset ds)
     {

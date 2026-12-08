@@ -692,6 +692,8 @@ public class HeavyTaskRunnerTests
         var access = new Mock<IDatasetAccessResolver>();
         access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<AccessType>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(dataset, Mock.Of<IDDB>));
+        access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<PermissionAction>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DatasetAccess(dataset, Mock.Of<IDDB>));
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.IsOwnerOrAdmin(It.IsAny<Dataset>())).ReturnsAsync(true);
         var writer = new Mock<IJobIndexWriter>();

@@ -15,6 +15,7 @@ using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Shouldly;
+using Registry.Web.Models;
 
 namespace Registry.Web.Test;
 
@@ -51,7 +52,7 @@ public class TaskHistoryBackgroundTests
         Add("legacy", () => null);
         // The list asks who reads it (the actions of its rows, D-024): an anonymous reader
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync("org", "ds", AccessType.Read, null, It.IsAny<System.Threading.CancellationToken>()))
+        access.Setup(a => a.ResolveAsync("org", "ds", PermissionMatrix.DatasetRead, null, It.IsAny<System.Threading.CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(new Dataset { Slug = "ds" }, Mock.Of<Registry.Ports.DroneDB.IDDB>));
         var history = new TaskHistory(new JobIndexQuery(_db),
             Mock.Of<IRecordCache>(), new TaskAuthorizer(access.Object, new JobIndexQuery(_db), Mock.Of<IAuthManager>()),

@@ -72,7 +72,7 @@ public class MvtController : ControllerBaseEx
             throw new BadRequestException("Invalid tile coordinates");
 
         // The filter granted read access: the resolver reuses the grant
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var tilePath = _artifacts.FindArtifactFile(access.Ddb, hash, ArtifactRoles.VectorMvt, MvtTiles.Tile(z, x, y));
         if (tilePath == null)
         {
@@ -122,7 +122,7 @@ public class MvtController : ControllerBaseEx
         [FromRoute, Required] string dsSlug,
         [FromRoute, Required] string hash, CancellationToken ct)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
         // The pyramid's descriptor (metadata.json)
         var path = _artifacts.FindArtifactFile(ddb, hash, ArtifactRoles.VectorMvt);
         if (path == null) return NotFound();

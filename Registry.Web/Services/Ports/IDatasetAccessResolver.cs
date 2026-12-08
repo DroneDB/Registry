@@ -29,6 +29,9 @@ public interface IDatasetAccessResolver
     /// user has <paramref name="access"/> to it. With a <paramref name="path"/>, the result also carries
     /// the normalized dataset-relative path (<see cref="Utilities.DatasetPathPolicy.NormalizeRequestPath"/>:
     /// libddb's path rule, one leading '/' dropped) and the entry at that path, if any.
+    /// <para>Only for a route that is no action of the permission matrix (a write no row names: a task cancel or retry,
+    /// a raster merge): a guarded action, the read of a dataset among them (<see cref="PermissionMatrix.DatasetRead"/>),
+    /// takes its row through <see cref="ResolveAsync(string, string, PermissionAction, string?, CancellationToken)"/>.</para>
     /// </summary>
     /// <exception cref="Exceptions.BadRequestException">A slug is missing or invalid.</exception>
     /// <exception cref="Exceptions.NotFoundException">There is no such dataset.</exception>
@@ -52,7 +55,8 @@ public interface IDatasetAccessResolver
 
     /// <summary>
     /// Checks that the current user has <paramref name="access"/> to a dataset the caller already holds
-    /// (a tracked entity it is about to change, the dataset of a share batch).
+    /// (a tracked entity it is about to change, the dataset of a share batch). Only for a route that is no action of the
+    /// permission matrix: a guarded action takes its row through <see cref="EnsureAccessAsync(Dataset, PermissionAction)"/>.
     /// </summary>
     /// <exception cref="Exceptions.ForbiddenException">The current user may not access it.</exception>
     Task EnsureAccessAsync(Dataset dataset, AccessType access);
@@ -66,7 +70,8 @@ public interface IDatasetAccessResolver
     /// <summary>
     /// The organization <paramref name="orgSlug"/>, after checking that the current user has
     /// <paramref name="access"/> to it. <paramref name="withTracking"/> and <paramref name="withDatasets"/>
-    /// are those of <see cref="IDatasetResolver.GetOrganizationAsync"/>.
+    /// are those of <see cref="IDatasetResolver.GetOrganizationAsync"/>. Only for a route that is no action of the
+    /// permission matrix: the read of an organization (no row names it), a write no row names.
     /// </summary>
     /// <exception cref="Exceptions.BadRequestException">The slug is missing or invalid.</exception>
     /// <exception cref="Exceptions.NotFoundException">There is no such organization.</exception>
@@ -83,6 +88,13 @@ public interface IDatasetAccessResolver
     /// <exception cref="Exceptions.ForbiddenException">The current user may not do the action.</exception>
     Task<Organization> ResolveOrganizationAsync(string orgSlug, PermissionAction action, bool withTracking = false,
         bool withDatasets = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// Checks that the current user may do <paramref name="action"/> to an organization the caller already holds (a row
+    /// of the permission matrix whose scope is an organization).
+    /// </summary>
+    /// <exception cref="Exceptions.ForbiddenException">The current user may not do the action.</exception>
+    Task EnsureAccessAsync(Organization organization, PermissionAction action);
 }
 
 /// <summary>

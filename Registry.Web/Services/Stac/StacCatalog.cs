@@ -11,6 +11,7 @@ using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Stac;
 
@@ -58,7 +59,7 @@ public sealed class StacCatalog
     /// too, for a request that names its collections (a caller with the link of an unlisted dataset knows its id).
     /// </summary>
     public Task<List<Dataset>> ReadableDatasetsAsync(CancellationToken ct = default) =>
-        DatasetsWhereAsync(ds => _authManager.RequestAccess(ds, AccessType.Read), ct);
+        DatasetsWhereAsync(ds => _authManager.RequestAccess(ds, PermissionMatrix.DatasetRead), ct);
 
     private async Task<List<Dataset>> DatasetsWhereAsync(Func<Dataset, Task<bool>> shown, CancellationToken ct)
     {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks.Models;
 
 namespace Registry.Web.Services.HeavyTasks.Ports;
@@ -18,6 +19,9 @@ public abstract class HeavyToolBase<TParams> : IHeavyTool where TParams : class
     public abstract string Version { get; }
     public abstract string Title { get; }
     public abstract HeavyToolPermission RequiredAccess { get; }
+
+    /// <inheritdoc cref="IHeavyTool.SubmitAction"/>
+    public virtual PermissionAction? SubmitAction => null;
     public abstract bool ProducesArtifact { get; }
     public virtual bool RunsNativeBuild => false;
 

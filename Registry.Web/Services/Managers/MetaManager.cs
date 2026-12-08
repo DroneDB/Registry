@@ -100,7 +100,7 @@ public class MetaManager : IMetaManager
 
     public async Task<JsonElement> Get(string orgSlug, string dsSlug, string key, string? path = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
 
         _logger.LogInformation("In Get('{OrgSlug}/{DsSlug}', {Key}, {Path})", orgSlug, dsSlug, key, path);
 
@@ -199,7 +199,7 @@ public class MetaManager : IMetaManager
 
     public async Task<IEnumerable<MetaListItemDto>> List(string orgSlug, string dsSlug, string? path = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
 
         _logger.LogInformation("In List('{OrgSlug}/{DsSlug}', {Path})", orgSlug, dsSlug, path);
 
@@ -213,7 +213,7 @@ public class MetaManager : IMetaManager
 
     public async Task<IEnumerable<MetaDumpDto>> Dump(string orgSlug, string dsSlug, string? ids = null, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
 
         _logger.LogInformation("In Dump('{OrgSlug}/{DsSlug}', {Ids})", orgSlug, dsSlug, ids);
 

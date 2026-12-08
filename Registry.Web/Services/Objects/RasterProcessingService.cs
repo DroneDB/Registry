@@ -12,6 +12,7 @@ using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Objects;
 
@@ -49,7 +50,7 @@ public sealed class RasterProcessingService
         CancellationToken ct = default)
     {
         RequirePaths(paths);
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
         paths = NormalizeAll(paths);
 
         return await _gate.RunAsync(NativeLane.Heavy, () => ddb.ValidateMergeMultispectral(paths), ct);
@@ -60,7 +61,7 @@ public sealed class RasterProcessingService
         string? previewBands = null, int thumbSize = 512, CancellationToken ct = default)
     {
         RequirePaths(paths);
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
         paths = NormalizeAll(paths);
 
         var size = ThumbnailOptions.Bounded(thumbSize);
@@ -123,7 +124,7 @@ public sealed class RasterProcessingService
         if (string.IsNullOrWhiteSpace(referencePath))
             throw new BadRequestException("referencePath is required");
 
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         sourcePath = _paths.Normalize(sourcePath, "source path");
         referencePath = _paths.Normalize(referencePath, "reference path");
@@ -135,7 +136,7 @@ public sealed class RasterProcessingService
     public async Task<MaskBordersCheckResponseDto> CheckMaskedFileExistsAsync(string orgSlug, string dsSlug,
         string path, CancellationToken ct = default)
     {
-        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct)).Ddb;
+        var ddb = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Ddb;
 
         var outputPath = MaskedOutputPath(_paths.Normalize(path));
         var existing = DatasetEntryLookup.FindExisting(ddb, outputPath);

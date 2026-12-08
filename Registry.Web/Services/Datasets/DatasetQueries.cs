@@ -147,7 +147,7 @@ public sealed class DatasetQueries
 
     public async Task<DatasetDto> GetDataset(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var dataset = access.Dataset;
 
         var ddb = access.Ddb;
@@ -166,7 +166,7 @@ public sealed class DatasetQueries
 
     public async Task<EntryDto[]> GetEntry(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
         var dataset = access.Dataset;
 
         var ddb = access.Ddb;
@@ -194,7 +194,7 @@ public sealed class DatasetQueries
 
     public async Task<StampDto> GetStamp(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
-        var access = await _access.ResolveAsync(orgSlug, dsSlug, AccessType.Read, ct: ct);
+        var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
 
         // The id is the dataset's, not the stamp's: the stamp comes from libddb, which does not know InternalRef
         var stamp = access.Ddb.GetStamp().ToDto();

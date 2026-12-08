@@ -9,6 +9,7 @@ using Registry.Web.Identity;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities.Auth;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Adapters;
 
@@ -53,7 +54,8 @@ public sealed class IdentityUserDatasetAccess : IUserDatasetAccess
             .FirstOrDefaultAsync(d => d.Organization.Slug == orgSlug && d.Slug == dsSlug, ct)
             .ConfigureAwait(false);
 
-        return dataset != null && await _access.CanAccessDataset(dataset, AccessType.Read, userId).ConfigureAwait(false);
+        return dataset != null && await _access.CanAccessDataset(dataset, PermissionMatrix.DatasetRead.Capability, userId)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

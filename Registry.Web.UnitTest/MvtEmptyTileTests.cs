@@ -19,6 +19,7 @@ using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Registry.Web.Utilities.Ogc;
 using Shouldly;
+using Registry.Web.Models;
 
 namespace Registry.Web.Test;
 
@@ -67,7 +68,7 @@ public class MvtEmptyTileTests
     {
         var dataset = new Dataset { Slug = "ds", InternalRef = Guid.NewGuid(), Organization = new Organization { Slug = "org" } };
         var access = new Mock<IDatasetAccessResolver>();
-        access.Setup(a => a.ResolveAsync("org", "ds", AccessType.Read, null, It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ResolveAsync("org", "ds", PermissionMatrix.DatasetRead, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatasetAccess(dataset, () => Mock.Of<IDDB>()));
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.IsReadableAnonymously(dataset)).ReturnsAsync(true);

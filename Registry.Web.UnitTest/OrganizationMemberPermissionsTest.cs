@@ -408,17 +408,26 @@ public class OrganizationMemberPermissionsTest : TestBase
                 NullLogger<OrganizationMembershipService>.Instance));
     }
 
+    // Who may manage the members is the row organization.manageMembers, which the access rules answer (their cases are
+    // in PermissionMatrixHttpTests): here the owner of the test organization and an administrator of the instance; no
+    // member of it has the Admin level
     private void SetupAsUser(User user)
     {
         _authManagerMock.Setup(x => x.GetCurrentUser()).ReturnsAsync(user);
         _authManagerMock.Setup(x => x.IsUserAdmin()).ReturnsAsync(false);
+        ManagesMembers(user.Id == _testOrg.OwnerId);
     }
 
     private void SetupAsAdmin(User user)
     {
         _authManagerMock.Setup(x => x.GetCurrentUser()).ReturnsAsync(user);
         _authManagerMock.Setup(x => x.IsUserAdmin()).ReturnsAsync(true);
+        ManagesMembers(true);
     }
+
+    private void ManagesMembers(bool may) =>
+        _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), PermissionMatrix.OrganizationManageMembers))
+            .ReturnsAsync(may);
 
     private static async Task<RegistryContext> CreateTestRegistryContext()
     {

@@ -16,6 +16,7 @@ using Registry.Web.Services.Import;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.HeavyTasks.Tools;
 
@@ -104,6 +105,9 @@ public sealed class FileUrlImportTool : HeavyToolBase<FileUrlImportTool.Paramete
 
     /// <inheritdoc />
     public override HeavyToolPermission RequiredAccess => HeavyToolPermission.Write;
+
+    /// <summary>The "Import from URL" of the Hub: an upload of the file into the dataset.</summary>
+    public override PermissionAction? SubmitAction => PermissionMatrix.EntryUpload;
 
     /// <inheritdoc />
     public override bool ProducesArtifact => false;
