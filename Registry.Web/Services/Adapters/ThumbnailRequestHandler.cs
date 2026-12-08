@@ -135,17 +135,19 @@ internal sealed class ThumbnailRequestHandler
             // Nobody reads the answer: not an error
             _logger.LogDebug("Thumbnail request for {FilePath} canceled by the client", filePath);
         }
-        catch (Exception e) when (ApiExceptionClassifier.IsClientError(e))
-        {
-            // The path and the size are checked above: what is left is the file (its reader refused its content). An
-            // answer, not a failure of the host: the client adapter raises it again for the API to answer
-            _logger.LogInformation("No thumbnail of {FilePath}: {Reason}", filePath, e.Message);
-            context.Response.StatusCode = ThumbnailHostContract.RefusedFileStatus;
-            context.Response.ContentType = "text/plain; charset=utf-8";
-            await context.Response.WriteAsync(e.Message, context.RequestAborted);
-        }
         catch (Exception e)
         {
+            // The path and the size are checked above: a client error left is the file (its reader refused its content).
+            // An answer, not a failure of the host: the client adapter raises it again for the API to answer
+            if (ApiExceptionClassifier.IsClientError(e))
+            {
+                _logger.LogInformation("No thumbnail of {FilePath}: {Reason}", filePath, e.Message);
+                context.Response.StatusCode = ThumbnailHostContract.RefusedFileStatus;
+                context.Response.ContentType = "text/plain; charset=utf-8";
+                await context.Response.WriteAsync(e.Message, context.RequestAborted);
+                return;
+            }
+
             _logger.LogError(e, "Error while generating thumbnail: {Message}", e.Message);
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
         }
