@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 using Registry.Adapters;
@@ -17,6 +18,7 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Services.Managers;
 using Registry.Web.Test.Support;
+using Serilog.Core;
 using Shouldly;
 
 namespace Registry.Web.Test;
@@ -42,17 +44,21 @@ public sealed class EmptyFolderMoveHttpTests : IDisposable
     private string _folder = null!;
     private readonly Dictionary<string, EntryType> _index = [];
     private readonly List<string> _moves = [];
+    private readonly LogCapture _logs = new();
     private bool _indexRefusesMove;
 
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
         _fs = new FaultyFileSystem();
-        _factory = new RegistryWebFactory(configureServices: services =>
-        {
-            services.RemoveAll<IFileSystem>();
-            services.AddSingleton<IFileSystem>(_fs);
-        });
+        _factory = new RegistryWebFactory(
+            new Dictionary<string, string> { ["Serilog:LevelSwitches:$controlSwitch"] = "Information" },
+            services =>
+            {
+                services.RemoveAll<IFileSystem>();
+                services.AddSingleton<IFileSystem>(_fs);
+                services.AddSingleton<ILogEventSink>(_logs);
+            });
         // A dataset without visibility metadata is private (native ddb throws on a missing key)
         _factory.DdbWrapper.Setup(d => d.MetaGet(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
             .Throws(new DdbException("Key not found"));
@@ -97,6 +103,7 @@ public sealed class EmptyFolderMoveHttpTests : IDisposable
     {
         _index.Clear();
         _moves.Clear();
+        _logs.Clear();
         _indexRefusesMove = false;
         _fs.FolderMoveFailure = null;
         _fs.FolderMoveFailureAfter = 0;
@@ -174,6 +181,30 @@ public sealed class EmptyFolderMoveHttpTests : IDisposable
         _moves.ShouldBeEmpty();
         _index.ShouldContainKey("drafts");
         Read("taken.txt").ShouldBe("taken");
+    }
+
+    // A file cannot hold anything: a destination below one is refused before the disk or the index is touched, with
+    // the reason, and is not a server fault (the disk refused to create the folder below the file: 500)
+    [TestCase("b.txt/x/a.txt")]
+    [TestCase("b.txt/a.txt")]
+    public async Task Move_BelowAFile_Is409WithTheReason_AndChangesNothing(string dest)
+    {
+        File("a.txt", "a");
+        File("b.txt", "b");
+
+        var (status, body) = await PutAsync("a.txt", dest);
+
+        status.ShouldBe(HttpStatusCode.Conflict);
+        body["detail"]!.GetValue<string>().ShouldBe($"Cannot place '{dest}': 'b.txt' is a file, not a folder");
+        body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        body.ContainsKey("conflictPath").ShouldBeFalse("no replace makes the path possible");
+        _moves.ShouldBeEmpty();
+        _index.Keys.ShouldBe(["a.txt", "b.txt"], ignoreOrder: true);
+        Read("a.txt").ShouldBe("a");
+        Read("b.txt").ShouldBe("b");
+        Directory.EnumerateFileSystemEntries(_folder).Select(Path.GetFileName).Where(n => n != ".ddb")
+            .ShouldBe(["a.txt", "b.txt"], ignoreOrder: true);
+        _logs.AtLeast(LogLevel.Error).ShouldBeEmpty();
     }
 
     // The files move first: when the move of the disk fails the index was never asked to change

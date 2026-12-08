@@ -36,6 +36,15 @@ public static class DatasetEntryLookup
     /// <returns>The existing entry, or null when the name is free.</returns>
     public static ExistingEntry? FindExisting(IDDB ddb, string path) => Locate(ddb, path).Existing;
 
+    /// <summary>
+    /// Refuses <paramref name="path"/> when a folder it is in is a file: the placement rule of <see cref="Locate"/> for a
+    /// writer that decides on the existing entry itself (a copy, a transfer).
+    /// </summary>
+    /// <param name="ddb">The dataset.</param>
+    /// <param name="path">A normalized dataset path.</param>
+    /// <exception cref="ConflictException">A folder the path is in is a file (409, noRetry).</exception>
+    public static void RequirePlaceable(IDDB ddb, string path) => _ = Locate(ddb, path);
+
     /// <summary>The indexed entry at <paramref name="path"/>: the one "the entry must exist" check of the requests that act on an entry.</summary>
     /// <param name="ddb">The dataset.</param>
     /// <param name="path">A normalized dataset path (the dataset root, "", has no entry).</param>
@@ -55,6 +64,8 @@ public static class DatasetEntryLookup
     /// <param name="ddb">The dataset.</param>
     /// <param name="path">A normalized dataset path.</param>
     /// <returns>The path to write and the existing entry (null when the name is free).</returns>
+    /// <exception cref="ConflictException">A folder the path is in is a file (409, noRetry): nothing can be placed
+    /// there, whoever writes it (a new folder, an upload, a move, a copy, a tool output).</exception>
     public static EntryLocation Locate(IDDB ddb, string path)
     {
         ArgumentNullException.ThrowIfNull(ddb);
@@ -110,18 +121,32 @@ public static class DatasetEntryLookup
     // The lookup of one name in the index and then on disk, a segment at a time (Locate): each segment costs one index
     // query filtered by the name and, when the index has no such entry, one folder enumeration filtered by it. Returns
     // whether every segment matched, the path in the case of the segments that did followed by the others, and the
-    // indexed type of the last one (null when only the disk has it)
+    // indexed type of the last one (null when only the disk has it). A segment above the last that is a file refuses
+    // the path (FileInPath)
     private static (bool Found, string Path, EntryType? IndexedType) WalkIgnoringCase(IDDB ddb, string path)
     {
         EntryType? indexedType = null;
-        var (found, located) = Walk(path, (folder, name, _) =>
+        var (found, located) = Walk(path, (folder, name, isLast) =>
         {
             var indexed = IndexedChild(ddb, folder, name);
             indexedType = indexed?.Type;
-            return indexed is null ? NameOnDisk(ddb.GetLocalPath(folder), name) : NameOf(indexed.Path);
+            var held = indexed is null ? NameOnDisk(ddb.GetLocalPath(folder), name) : NameOf(indexed.Path);
+            if (held is null || isLast)
+                return held;
+
+            var heldPath = Join(folder, held);
+            var isFolder = indexed is null
+                ? Directory.Exists(ddb.GetLocalPath(heldPath))
+                : indexed.Type == EntryType.Directory;
+            return isFolder ? held : throw FileInPath(path, heldPath);
         });
         return (found, located, indexedType);
     }
+
+    // A file cannot hold anything: the request names a path below it. A conflict with what the dataset holds (409), with
+    // no conflictPath, as no "replace" can make the path possible
+    private static ConflictException FileInPath(string path, string file) =>
+        new($"Cannot place '{path}': '{file}' is a file, not a folder") { NoRetry = true };
 
     // The one walk of a path under the name rule, a segment at a time: `child` gives the name, in its own letter case, of
     // the entry of the folder (the path so far, in that case) that holds the segment (the exact name first), or null when

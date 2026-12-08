@@ -111,6 +111,25 @@ public sealed class UploadNameClashHttpTests : IDisposable
         NoTempFiles();
     }
 
+    // A file cannot hold anything, whether the index lists it or not: an upload below one is refused before a byte is
+    // stored, with the reason, and no "replace" is offered
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Upload_BelowAFile_Is409WithTheReason_AndStoresNothing(bool indexed)
+    {
+        var holder = indexed ? "holder-indexed.txt" : "holder-loose.txt";
+        Existing(holder, "kept", indexed);
+
+        var (status, body) = await SendAsync("/obj", File(holder + "/inside.txt", "new"));
+
+        status.ShouldBe(HttpStatusCode.Conflict);
+        body!["detail"]!.GetValue<string>().ShouldBe($"Cannot place '{holder}/inside.txt': '{holder}' is a file, not a folder");
+        body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        body.AsObject().ContainsKey("conflictPath").ShouldBeFalse();
+        Read(holder).ShouldBe("kept");
+        NoTempFiles();
+    }
+
     [Test]
     public async Task Upload_WithOverwrite_ReplacesTheFile()
     {
