@@ -129,6 +129,7 @@ public class FileUrlImportToolTests
     [TestCase("../q2.html", "Invalid file name '../q2.html': path traversal is not allowed.")]
     [TestCase("../../up.html", "Invalid file name '../../up.html': path traversal is not allowed.")]
     [TestCase("..", "Invalid file name '..': path traversal is not allowed.")]
+    [TestCase(".", "The file name is empty.")]
     [TestCase(".ddb", "'.ddb' is a reserved path.")]
     [TestCase("sub/q2.html", "Invalid file name: it cannot contain a path separator ('/' or '\\'), it names one file.")]
     [TestCase(@"sub\q2.html", "Invalid file name: it cannot contain a path separator ('/' or '\\'), it names one file.")]
@@ -144,11 +145,14 @@ public class FileUrlImportToolTests
     }
 
     // The names that come from a URL or a header are still sanitized, not refused (see FileImportPolicy.SanitizeFileName)
-    [Test]
-    public async Task ValidateAsync_OneFileName_Passes()
+    // Two dots inside one name are part of it: only a whole ".." segment climbs
+    [TestCase("my report.pdf")]
+    [TestCase("a..b.pdf")]
+    [TestCase("report..final.tif")]
+    public async Task ValidateAsync_OneFileName_Passes(string fileName)
     {
         var tool = CreateTool();
-        var req = Req(new { url = "http://download.test/x.pdf", fileName = "my report.pdf", folder = "scans", overwrite = false });
+        var req = Req(new { url = "http://download.test/x.pdf", fileName, folder = "scans", overwrite = false });
 
         await Should.NotThrowAsync(async () => await tool.ValidateAsync(req, Ctx(), CancellationToken.None));
     }

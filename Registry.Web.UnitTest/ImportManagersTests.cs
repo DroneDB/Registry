@@ -382,6 +382,31 @@ public class ImportManagersTests
         _submitted.Params.TryGetProperty("sizeBytes", out _).ShouldBeFalse();
     }
 
+    // Two dots inside one name are part of it: only a whole ".." segment climbs, and the name has no separator
+    [TestCase("a..b.pdf")]
+    [TestCase("report..final.tif")]
+    public async Task FileImport_ANameWithTwoDotsInside_IsSubmittedAsWritten(string fileName)
+    {
+        await CreateFileUrlManager().ImportAsync(Org, Ds, new UrlImportRequestDto
+        {
+            Url = "https://example.org/a.tif", FileName = fileName
+        }, CancellationToken.None);
+
+        _submitted!.Params.GetProperty("fileName").GetString().ShouldBe(fileName);
+    }
+
+    [TestCase("..", "Invalid file name '..': path traversal is not allowed.")]
+    [TestCase(".", "The file name is empty.")]
+    [TestCase("../q2.html", "Invalid file name '../q2.html': path traversal is not allowed.")]
+    public async Task FileImport_ANameThatIsADotSegment_IsRefusedBeforeSubmitting(string fileName, string message)
+    {
+        var ex = await Should.ThrowAsync<BadRequestException>(() => CreateFileUrlManager().ImportAsync(Org, Ds,
+            new UrlImportRequestDto { Url = "https://example.org/a.tif", FileName = fileName }, CancellationToken.None));
+
+        ex.Message.ShouldBe(message);
+        _runner.Verify(r => r.SubmitAsync(It.IsAny<HeavyTaskSubmitRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Test]
     public async Task FileImport_RefusesABlockedExtension_BeforeSubmitting()
     {

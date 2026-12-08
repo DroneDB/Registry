@@ -121,9 +121,12 @@ public sealed class DatasetPathPolicy
     /// <summary>
     /// <paramref name="name"/> as the name of one entry a request gives to a file it creates, written as it is
     /// received: a name that is not one entry name is refused and never made into one (no directory stripped, no
-    /// character replaced). The path rule judges it first (an empty name, a NUL, a drive, a ".." segment, ".ddb"), then a
-    /// separator ('/' or '\') or ".." anywhere in the name is refused. The sanitizing of names that come from a URL or a
-    /// header (<see cref="FileImportPolicy.SanitizeFileName"/>) is not this.
+    /// character replaced). The path rule judges it first (an empty name, a NUL, a drive, a ".." segment, ".ddb"), so
+    /// a name with a separator that climbs ("../q2.html") is refused as a traversal; then any other name with a
+    /// separator ('/' or '\') is refused, so the name is one segment, and the segments "." (empty) and ".." (traversal)
+    /// are refused by the path rule as names of their own. Two dots inside a name ("a..b.pdf", "report..final.tif") are
+    /// part of the name, not a segment, and are accepted. The sanitizing of names that come from a URL or a header
+    /// (<see cref="FileImportPolicy.SanitizeFileName"/>) is not this.
     /// </summary>
     /// <param name="name">The name as received.</param>
     /// <param name="subject">What the name is, for the message.</param>
@@ -138,9 +141,6 @@ public sealed class DatasetPathPolicy
         if (name!.IndexOfAny(Separators) >= 0)
             throw new BadRequestException(
                 $"Invalid {subject}: it cannot contain a path separator ('/' or '\\'), it names one file.", noRetry: true);
-
-        if (name.Contains("..", StringComparison.Ordinal))
-            throw new InvalidDatasetPathException(name, EntryPathRejection.Traversal, subject);
 
         return name;
     }

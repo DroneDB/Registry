@@ -190,13 +190,17 @@ public class DatasetPathPolicyTests
     [TestCase("report 2024.final.pdf")]
     [TestCase(".gitignore")]
     [TestCase("ddb~1.txt")]
+    // Two dots inside one name are part of it: only the whole segment ".." climbs
+    [TestCase("a..b.pdf")]
+    [TestCase("report..final.tif")]
     public void RequireEntryName_OneFileName_IsReturnedAsWritten(string name) =>
         Policy.RequireEntryName(name).ShouldBe(name);
 
     [TestCase("../q2.html", "Invalid file name '../q2.html': path traversal is not allowed.")]
     [TestCase("../../up.html", "Invalid file name '../../up.html': path traversal is not allowed.")]
     [TestCase("..", "Invalid file name '..': path traversal is not allowed.")]
-    [TestCase("a..b.txt", "Invalid file name 'a..b.txt': path traversal is not allowed.")]
+    [TestCase(".", "The file name is empty.")]
+    [TestCase("a/../b.txt", "Invalid file name 'a/../b.txt': path traversal is not allowed.")]
     [TestCase(".ddb", "'.ddb' is a reserved path.")]
     [TestCase("/abs.txt", "Invalid file name '/abs.txt': absolute paths are not allowed.")]
     [TestCase(@"C:\abs.txt", @"Invalid file name 'C:\abs.txt': absolute paths are not allowed.")]
