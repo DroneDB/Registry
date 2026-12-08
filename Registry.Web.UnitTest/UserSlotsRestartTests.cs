@@ -277,6 +277,30 @@ public class UserSlotsRestartTests
         _env.RowState(ids[3]).ShouldBe("Waiting");
     }
 
+    /// <summary>
+    /// The row and the state of its job are compared at the precision they keep (both below a second): a row whose last
+    /// change came right before its job ended, in the same second, is behind its job and is reconciled.
+    /// </summary>
+    [Test]
+    public async Task ARowChangedLessThanOneSecondBeforeItsJobEnded_IsStillReconciled()
+    {
+        var ids = _env.Submit(4);
+        _env.Process(ids[0]);
+        // The last change of the row, by the clock of the host, right before the job ends in the same second
+        var changed = DateTime.UtcNow;
+        EndWithoutTheIndex(ids[0]);
+        using (var context = new RegistryContext(_env.Db.Options))
+        {
+            context.JobIndices.Single(j => j.JobId == ids[0]).LastStateChangeUtc = changed;
+            context.SaveChanges();
+        }
+
+        (await Sweep(_env.Slots).SyncAsync()).Freed.ShouldBe(1);
+
+        _env.RowState(ids[0]).ShouldBe("Succeeded");
+        _env.RowState(ids[3]).ShouldBe("Enqueued");
+    }
+
     private void SeedRowWithoutJob(string jobId, string state, string user = UserSlotsEnv.User)
     {
         using var context = new RegistryContext(_env.Db.Options);

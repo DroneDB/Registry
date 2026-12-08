@@ -177,4 +177,36 @@ public class UserSlotsMySqlIntegrationTests
         restarted.RowState(ids[3]).ShouldBe("Enqueued");
         restarted.Entered(ids[3], "Enqueued").ShouldBe(1);
     }
+
+    /// <summary>
+    /// The job store keeps the time of a state to the microsecond (datetime(6)), as the job index does: a task whose end
+    /// never reached the index, in the same second as its row last changed, is reconciled by the synchronization and frees
+    /// its slot.
+    /// </summary>
+    [Test]
+    public async Task ARowChangedLessThanOneSecondBeforeItsJobEnded_IsStillReconciled()
+    {
+        var ids = _env.Submit(4);
+        _env.Process(ids[0]);
+        // The last change of the row, by the clock of the host, right before the job ends in the same second; the end
+        // reaches the job store and not the index (no filter)
+        var changed = DateTime.UtcNow;
+        new BackgroundJobClient(_storage, new Hangfire.Common.JobFilterCollection())
+            .ChangeState(ids[0], new SucceededState(null, 0, 0), ProcessingState.StateName).ShouldBeTrue();
+        using (var context = new Registry.Web.Data.RegistryContext(_env.Db.Options))
+        {
+            context.JobIndices.Single(j => j.JobId == ids[0]).LastStateChangeUtc = changed;
+            context.SaveChanges();
+        }
+
+        using var db = new Registry.Web.Data.RegistryContext(_env.Db.Options);
+        var sync = new JobIndexSyncService(new JobIndexQuery(db),
+            new JobIndexWriter(db, NullLogger<JobIndexWriter>.Instance, Mock.Of<Registry.Web.Services.Caching.IRecordCache>()),
+            _storage, NullLogger<JobIndexSyncService>.Instance, null, _env.Slots);
+
+        (await sync.SyncAsync()).Freed.ShouldBe(1);
+
+        _env.RowState(ids[0]).ShouldBe("Succeeded");
+        _env.RowState(ids[3]).ShouldBe("Enqueued");
+    }
 }
