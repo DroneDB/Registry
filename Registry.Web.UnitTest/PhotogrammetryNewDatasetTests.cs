@@ -19,6 +19,7 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Datasets;
 using Registry.Web.Services.HeavyTasks;
@@ -288,7 +289,7 @@ public class PhotogrammetryNewDatasetTests
         await tool.ValidateAsync(Request(new { createNewDataset = true, newDatasetName = "brighton-fast", newDatasetOrgSlug = "other" }),
             Validation(SourceDdb().Object, withCaller: true), CancellationToken.None);
 
-        _access.Verify(a => a.ResolveOrganizationAsync("other", AccessType.Write, false, false, It.IsAny<CancellationToken>()),
+        _access.Verify(a => a.ResolveOrganizationAsync("other", PermissionMatrix.DatasetCreate, false, false, It.IsAny<CancellationToken>()),
             Times.Once);
         StoredDatasets().ShouldBe(1);
         _ddbManager.Verify(m => m.Get(It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
@@ -297,7 +298,7 @@ public class PhotogrammetryNewDatasetTests
     [Test]
     public void ValidateAsync_WithoutWriteAccessToTheTargetOrganization_IsForbiddenAtSubmit()
     {
-        _access.Setup(a => a.ResolveOrganizationAsync("other", AccessType.Write, false, false, It.IsAny<CancellationToken>()))
+        _access.Setup(a => a.ResolveOrganizationAsync("other", PermissionMatrix.DatasetCreate, false, false, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ForbiddenException("You do not have write access to this organization"));
         var tool = CreateTool(withAccessResolver: true);
 

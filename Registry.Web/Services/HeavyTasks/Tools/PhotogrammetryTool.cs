@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Datasets;
@@ -186,7 +187,7 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
             using var scope = _scopeFactory.CreateScope();
             if (ctx.Caller is not null)
                 await scope.ServiceProvider.GetRequiredService<IDatasetAccessResolver>()
-                    .ResolveOrganizationAsync(newOrgSlug, AccessType.Write, ct: ct);
+                    .ResolveOrganizationAsync(newOrgSlug, PermissionMatrix.DatasetCreate, ct: ct);
 
             // Fails fast on a slug that is taken (the worker checks again before it creates the dataset, at submit
             // and when the task starts); nothing is created here. The retry of a task whose earlier run created its
@@ -216,13 +217,18 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
     internal static string NoWriteAccessMessage(string orgSlug) =>
         $"The user who started this task cannot write to the organization \"{orgSlug}\": the results were not imported";
 
+    // The access type of what creating a dataset takes, from its row of the permission matrix: the port the worker
+    // asks (IUserDatasetAccess) speaks access types
+    private static readonly AccessType DatasetCreateAccess = PermissionMatrix.DatasetCreate.Capability.ToAccessType()
+        ?? throw new InvalidOperationException("Creating a dataset has no access type");
+
     // The worker's check of the access of the user the task runs for (D-031): the rules of the API for that user, read
     // without a request (IUserDatasetAccess). A task with no requesting user has nobody whose access holds
     private static async Task EnsureRequesterMayCreateAsync(IUserDatasetAccess access, string? requestedBy,
         string orgSlug, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(requestedBy) ||
-            !await access.CanAccessOrganizationAsync(requestedBy, orgSlug, AccessType.Write, ct))
+            !await access.CanAccessOrganizationAsync(requestedBy, orgSlug, DatasetCreateAccess, ct))
             throw new ForbiddenException(NoWriteAccessMessage(orgSlug));
     }
 

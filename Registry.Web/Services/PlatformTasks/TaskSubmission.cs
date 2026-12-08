@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
@@ -66,6 +67,13 @@ public sealed class TaskSubmission
 
         // A task without parameters takes an empty object
         var paramsElement = body.Params ?? JsonSerializer.SerializeToElement(new { });
+
+        // A task that deletes files of the dataset when the request asks for it (the archive it extracted, the bands it
+        // merged) needs the right to delete there, as a delete of those files does: refused here, nothing is queued for
+        // a user who could not delete them by hand. Without that parameter the task stays a write
+        var request = new HeavyToolRequest(tool.Id, tool.Version, orgSlug, dsSlug, body.Path, paramsElement);
+        if (tool.SourcesDeletedAfterCommit(request).Count > 0)
+            await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.EntryDelete, ct: ct);
 
         var result = await _submitter.SubmitAsync(orgSlug, dsSlug, tool.Id, tool.Version, body.Path, paramsElement,
             body.Force, ct: ct);
