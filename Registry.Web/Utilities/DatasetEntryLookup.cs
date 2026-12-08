@@ -81,7 +81,7 @@ public static class DatasetEntryLookup
             return new EntryLocation(located, null);
         var isFolder = indexedType is { } type
             ? type == EntryType.Directory
-            : Directory.Exists(ddb.GetLocalPath(located));
+            : IsFolderOnDisk(ddb, located);
         return new EntryLocation(located, new ExistingEntry(located, isFolder));
     }
 
@@ -136,12 +136,15 @@ public static class DatasetEntryLookup
 
             var heldPath = Join(folder, held);
             var isFolder = indexed is null
-                ? Directory.Exists(ddb.GetLocalPath(heldPath))
+                ? IsFolderOnDisk(ddb, heldPath)
                 : indexed.Type == EntryType.Directory;
             return isFolder ? held : throw FileInPath(path, heldPath);
         });
         return (found, located, indexedType);
     }
+
+    // Whether the entry at `path` that only the disk has is a folder
+    private static bool IsFolderOnDisk(IDDB ddb, string path) => Directory.Exists(ddb.GetLocalPath(path));
 
     // A file cannot hold anything: the request names a path below it. A conflict with what the dataset holds (409), with
     // no conflictPath, as no "replace" can make the path possible
