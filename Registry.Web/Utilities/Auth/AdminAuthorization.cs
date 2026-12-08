@@ -78,9 +78,22 @@ public sealed class AdminAuthorizationHandler : IAuthorizationHandler
         }
 
         // A deactivated account fails whatever the requirement: its session has ended (the refusal says only that)
-        if (!context.HasSucceeded && context.PendingRequirements.Any() && await IsDeactivatedAsync(context.User))
+        if (EndsTheSessionOfADeactivatedAccount(context) && await IsDeactivatedAsync(context.User))
             context.Fail(new AuthorizationFailureReason(this, AccessDeniedMessages.SessionEnded));
     }
+
+    /// <summary>
+    /// Whether a deactivated account is refused by this authorization: on every call of the API, even one whose rules
+    /// the user passed (an endpoint that only needs a signed-in user, such as <c>/users/me</c>), except an endpoint marked
+    /// <see cref="EndedSessionAllowedAttribute"/>. A request that no endpoint answers (the Hub's page, its client routes
+    /// such as <c>/login</c>, its static files) is served: the browser still sends the auth cookie of the ended session,
+    /// and refused there it would show the refusal's JSON instead of the Hub, which learns from its first API call that the
+    /// session has ended and signs in again.
+    /// </summary>
+    private static bool EndsTheSessionOfADeactivatedAccount(AuthorizationHandlerContext context) =>
+        context.Resource is HttpContext http
+            ? http.GetEndpoint() is { } endpoint && endpoint.Metadata.GetMetadata<EndedSessionAllowedAttribute>() == null
+            : !context.HasSucceeded && context.PendingRequirements.Any();
 
     private async Task<bool> IsDeactivatedAsync(ClaimsPrincipal user)
     {

@@ -92,6 +92,7 @@ public class UsersController : ControllerBaseEx
     /// </summary>
     /// <returns>The new authentication response with refreshed JWT token.</returns>
     [HttpPost("authenticate/refresh", Name = nameof(Refresh))]
+    [EndedSessionAllowed]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthenticateResponse>> Refresh(CancellationToken ct)
