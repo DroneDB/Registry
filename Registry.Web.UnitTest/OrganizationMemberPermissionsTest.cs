@@ -222,15 +222,14 @@ public class OrganizationMemberPermissionsTest : TestBase
         members.ShouldBe(MembersByName);
     }
 
+    // The member list (user names, e-mails, levels) is the row organization.manageMembers: not for a ReadWrite member
     [Test]
-    public async Task GetMembers_AsMember_ReturnsAllMembers()
+    public async Task GetMembers_AsMember_IsRefused()
     {
         SetupAsUser(_memberUser);
         var manager = CreateManager();
 
-        var members = (await manager.GetMembers(_testOrg.Slug)).ToList();
-
-        members.Count.ShouldBe(2);
+        await Should.ThrowAsync<ForbiddenException>(() => manager.GetMembers(_testOrg.Slug));
     }
 
     [Test]

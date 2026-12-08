@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Registry.Common;
-using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
@@ -24,18 +22,16 @@ public sealed class OrganizationMembers
 {
     private readonly IAuthManager _authManager;
     private readonly OrganizationMembershipService _memberships;
-    private readonly RegistryContext _context;
     private readonly ApplicationDbContext _appContext;
     private readonly IOptions<AccountOptions> _accounts;
     private readonly OrganizationRights _rights;
 
     public OrganizationMembers(IAuthManager authManager, OrganizationMembershipService memberships,
-        RegistryContext context, ApplicationDbContext appContext, IOptions<AccountOptions> accounts,
+        ApplicationDbContext appContext, IOptions<AccountOptions> accounts,
         OrganizationRights rights)
     {
         _authManager = authManager;
         _memberships = memberships;
-        _context = context;
         _appContext = appContext;
         _accounts = accounts;
         _rights = rights;
@@ -43,20 +39,16 @@ public sealed class OrganizationMembers
 
     public bool IsMemberManagementEnabled => _accounts.Value.EnableOrganizationMemberManagement;
 
-    /// <summary>The members of an organization, for an administrator, its owner or one of its members.</summary>
+    /// <summary>
+    /// The members of an organization (their user names, e-mails and levels), for those who may see and manage them:
+    /// the row <see cref="PermissionMatrix.OrganizationManageMembers"/> (a server administrator, the owner, a member
+    /// with the Admin level). Another member is refused as for any action of that row.
+    /// </summary>
     public async Task<IEnumerable<OrganizationMemberDto>> GetMembers(string orgSlug, CancellationToken ct = default)
     {
-        var org = await _context.Organizations
-            .Include(o => o.Users)
-            .FirstOrDefaultAsync(o => o.Slug == orgSlug, ct);
+        var org = await _memberships.GetWithMembersAsync(orgSlug, ct);
 
-        if (org == null)
-            throw new NotFoundException($"Organization '{orgSlug}' not found");
-
-        // An administrator, the owner or a member can view the members
-        var currentUser = await _authManager.GetCurrentUser();
-        if (!await _rights.IsMemberAsync(org, currentUser?.Id, ct))
-            throw await _authManager.RefusalAsync("Access denied");
+        await _rights.RequireAdministratorAsync(org);
 
         var members = new List<OrganizationMemberDto>();
 

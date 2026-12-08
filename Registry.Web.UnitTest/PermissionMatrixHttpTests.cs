@@ -704,16 +704,20 @@ public sealed class PermissionMatrixHttpTests : IDisposable
     /// the administrator rule.
     /// </summary>
     [TestCase("POST member")]
+    [TestCase("GET members")]
     [TestCase("DELETE logo")]
     public async Task ARefusedManagementOfAnOrganization_IsARefusalOfItsRow_Logged(string route)
     {
         var world = await NewWorldAsync();
-        var request = route == "POST member"
-            ? new HttpRequestMessage(HttpMethod.Post, $"/orgs/{world.Org}/members")
+        var request = route switch
+        {
+            "POST member" => new HttpRequestMessage(HttpMethod.Post, $"/orgs/{world.Org}/members")
             {
                 Content = JsonContent.Create(new { userName = NewMemberUser, permissions = 0 })
-            }
-            : new HttpRequestMessage(HttpMethod.Delete, $"/orgs/{world.Org}/logo");
+            },
+            "GET members" => new HttpRequestMessage(HttpMethod.Get, $"/orgs/{world.Org}/members"),
+            _ => new HttpRequestMessage(HttpMethod.Delete, $"/orgs/{world.Org}/logo")
+        };
 
         var (status, body) = await SendAsync(request, ReadWriteDeleteUser);
 
@@ -724,6 +728,37 @@ public sealed class PermissionMatrixHttpTests : IDisposable
                                              StringComparison.Ordinal) &&
                                          r.Message.Contains(ReadWriteDeleteUser) && r.Message.Contains(world.Org) &&
                                          r.Message.Contains("Admin"));
+    }
+
+    /// <summary>
+    /// The member list (user names, e-mails and levels) is what the row organization.manageMembers says, "See and
+    /// manage the members": a server administrator, the owner and an Admin member read it; a member of a lower level
+    /// and an outsider are refused with the refusal of the row.
+    /// </summary>
+    [TestCase(Actor.ReadOnly, false)]
+    [TestCase(Actor.ReadWrite, false)]
+    [TestCase(Actor.ReadWriteDelete, false)]
+    [TestCase(Actor.Outsider, false)]
+    [TestCase(Actor.AdminMember, true)]
+    [TestCase(Actor.Owner, true)]
+    [TestCase(Actor.ServerAdmin, true)]
+    public async Task TheMemberList_IsForThoseWhoManageTheMembers(Actor actor, bool allowed)
+    {
+        var world = await NewWorldAsync();
+
+        var (status, body) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, $"/orgs/{world.Org}/members"), actor);
+
+        if (allowed)
+        {
+            status.ShouldBe(200, body);
+            JsonNode.Parse(body)!.AsArray().Select(m => m!["userName"]!.GetValue<string>())
+                .ShouldContain(ReadOnlyUser);
+            return;
+        }
+
+        status.ShouldBe(403, body);
+        JsonNode.Parse(body)!["detail"]!.GetValue<string>().ShouldBe(AccessDeniedMessages.OrganizationAdminRequired);
+        body.ShouldNotContain(ReadOnlyUser);
     }
 
     [Test]

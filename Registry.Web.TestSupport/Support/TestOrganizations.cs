@@ -33,7 +33,7 @@ public static class TestOrganizations
             new OrganizationCommands(authManager, access, context, datasets, datasetsManager, queries, assets),
             new OrganizationMerger(authManager, memberships, context, datasets, datasetsManager,
                 assets, NullLogger<OrganizationMerger>.Instance),
-            new OrganizationMembers(authManager, memberships, context, appContext, accounts,
+            new OrganizationMembers(authManager, memberships, appContext, accounts,
                 new OrganizationRights(authManager, context, datasets, access)));
     }
 }

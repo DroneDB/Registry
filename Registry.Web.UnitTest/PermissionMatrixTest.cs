@@ -1301,15 +1301,26 @@ public class PermissionMatrixTest : TestBase
             manager.GetMembers(_privateOrg.Slug));
     }
 
+    // Seeing the members is the row organization.manageMembers: an Admin member, not a member of a lower level
     [Test]
-    public async Task Manager_GetMembers_AsReadOnlyMember_ReturnsMembers()
+    public async Task Manager_GetMembers_AsReadWriteDeleteMember_ThrowsForbidden()
     {
         var manager = CreateOrganizationsManager();
-        SetupManagerAsUser(_readOnlyMember);
+        SetupManagerAsUser(_readWriteDeleteMember);
+
+        await Should.ThrowAsync<ForbiddenException>(
+            manager.GetMembers(_privateOrg.Slug));
+    }
+
+    [Test]
+    public async Task Manager_GetMembers_AsAdminMember_ReturnsMembers()
+    {
+        var manager = CreateOrganizationsManager();
+        SetupManagerAsUser(_adminMember);
 
         var members = (await manager.GetMembers(_privateOrg.Slug)).ToList();
 
-        members.ShouldNotBeEmpty();
+        members.ShouldContain(m => m.UserName == _readOnlyMember.UserName);
     }
 
     [Test]
