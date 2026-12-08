@@ -5,6 +5,7 @@ using Hangfire;
 using Hangfire.States;
 using Hangfire.Storage;
 using Registry.Web.Models;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Adapters;
@@ -17,9 +18,12 @@ public class BackgroundJobsProcessor : IBackgroundJobsProcessor
     private readonly IBackgroundJobClient _client;
     private readonly IIndexedJobEnqueuer _indexedEnqueuer;
     private readonly JobStorage _storage;
+    private readonly IUserTaskSlots? _slots;
 
-    public BackgroundJobsProcessor(IBackgroundJobClient client, IIndexedJobEnqueuer indexedEnqueuer, JobStorage storage)
+    public BackgroundJobsProcessor(IBackgroundJobClient client, IIndexedJobEnqueuer indexedEnqueuer, JobStorage storage,
+        IUserTaskSlots? slots = null)
     {
+        _slots = slots;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _indexedEnqueuer = indexedEnqueuer ?? throw new ArgumentNullException(nameof(indexedEnqueuer));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
@@ -43,16 +47,21 @@ public class BackgroundJobsProcessor : IBackgroundJobsProcessor
     /// and may lag.
     /// </summary>
     /// <param name="jobId">The Hangfire job id to re-queue.</param>
-    /// <returns>True when the job was re-queued; false when it no longer exists in Hangfire or is not in <c>Failed</c>.</returns>
+    /// <returns>True when the job was re-queued (or put to wait for a slot of its user); false when it no longer exists in Hangfire or is not in <c>Failed</c>.</returns>
+    /// <exception cref="Exceptions.TransientException">The lock of the user's slots stayed busy.</exception>
     public bool Requeue(string jobId)
     {
-        using var connection = _storage.GetConnection();
-        var stateName = connection.GetStateData(jobId)?.Name;
+        string? stateName;
+        using (var connection = _storage.GetConnection())
+            stateName = connection.GetStateData(jobId)?.Name;
 
         if (stateName == null) return false; // no such job in Hangfire (expired/purged)
         if (stateName != FailedState.StateName) return false; // Failed-only guard
 
-        return _client.Requeue(jobId, stateName); // BackgroundJobClientExtensions.Requeue
+        // A task of a user goes through the slots of the user: it waits when the user has none free
+        return _slots is null
+            ? _client.Requeue(jobId, stateName) // BackgroundJobClientExtensions.Requeue
+            : _slots.RequeueAsync(jobId).GetAwaiter().GetResult();
     }
 
     public JobStatus GetJobStatus(string jobId) =>

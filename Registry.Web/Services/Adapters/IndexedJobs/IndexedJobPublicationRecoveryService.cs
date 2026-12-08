@@ -7,7 +7,9 @@ using Hangfire.Server;
 using Hangfire.States;
 using Hangfire.Storage;
 using Microsoft.Extensions.Logging;
+using Registry.Common;
 using Registry.Web.Attributes;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 
@@ -109,10 +111,13 @@ public class IndexedJobPublicationRecoveryService
     private readonly ILogger<IndexedJobPublicationRecoveryService> _logger;
     private readonly JobStorage _storage;
     private readonly TimeProvider _time;
+    private readonly IUserTaskSlots? _slots;
 
     public IndexedJobPublicationRecoveryService(IJobIndexWriter writer,
-        ILogger<IndexedJobPublicationRecoveryService> logger, JobStorage storage, TimeProvider? time = null)
+        ILogger<IndexedJobPublicationRecoveryService> logger, JobStorage storage, TimeProvider? time = null,
+        IUserTaskSlots? slots = null)
     {
+        _slots = slots;
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
@@ -313,7 +318,7 @@ public class IndexedJobPublicationRecoveryService
             }
 
             var result = await IndexedJobPublication.PublishAsync(jobId, record, storage, client, _writer,
-                jobData.Job.ToString(), _logger, ct);
+                jobData.Job.ToString(), _logger, _slots, ct);
 
             switch (result.Outcome)
             {
@@ -395,6 +400,7 @@ public class IndexedJobPublicationRecoveryService
                 // No-ops when the publication never created its JobIndex row.
                 await _writer.UpdateStateAsync(jobId, DeletedState.StateName, now, ct);
                 await _writer.UpdateErrorAsync(jobId, InvalidRecordErrorType, InvalidRecordMessage(category), ct);
+                await ReleaseSlotAsync(jobId, ct);
             }
             catch (Exception ex)
             {
@@ -408,6 +414,14 @@ public class IndexedJobPublicationRecoveryService
         TryRemoveMember(storage, jobId);
         return CandidateOutcome.Cancelled;
     }
+
+    // The cancelled job held a slot of its user (Indexing is one) until now: the waiting tasks of the user may start.
+    // The state filter of the job store did that when it wrote the row; this covers a row it could not write
+    private Task ReleaseSlotAsync(string jobId, CancellationToken ct) =>
+        _slots is null
+            ? Task.CompletedTask
+            : BestEffort.RunAsync(() => _slots.ReleaseForTaskAsync(jobId, ct), ex => _logger.LogError(ex,
+                "Cannot start the waiting tasks of the user after the task {JobId} was cancelled", jobId), ct);
 
     private CandidateOutcome Defer(JobStorage storage, string jobId, DateTime now, DateTime? createdAtUtc)
     {

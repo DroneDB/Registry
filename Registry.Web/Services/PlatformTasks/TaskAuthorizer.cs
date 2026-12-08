@@ -45,6 +45,14 @@ public sealed class TaskAuthorizer
         _access.ResolveAsync(orgSlug, dsSlug, access, ct: ct);
 
     /// <summary>
+    /// The delete check of a task that deletes sources (<see cref="TaskSourceDeletion"/>), for the request it was
+    /// submitted with: the rule the submit applies, asked again when the task runs again.
+    /// </summary>
+    /// <exception cref="ForbiddenException">The caller may not delete the dataset's files.</exception>
+    public Task EnsureMayDeleteSourcesAsync(HeavyToolRequest request, CancellationToken ct) =>
+        TaskSourceDeletion.EnsureAllowedAsync(_access, _tools?.Resolve(request.ToolId, request.Version), request, ct);
+
+    /// <summary>
     /// Resolves a task after checking dataset access and per-task ownership: the task's owner, the dataset's
     /// owner or an admin, or anybody for a system task.
     /// </summary>

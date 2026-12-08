@@ -7,6 +7,7 @@ using Hangfire.States;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Registry.Web.Models;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Adapters;
@@ -25,10 +26,12 @@ public static class JobParamKeys
 }
 
 /// <summary>
-/// Publishes metadata and JobIndex before making an indexed Hangfire job runnable.
+/// Publishes metadata and JobIndex before making an indexed Hangfire job runnable. A task of a user that is not
+/// to run yet because the user runs as many as the server allows is published as <c>Waiting</c>
+/// (<see cref="IUserTaskSlots"/>).
 /// </summary>
 public class IndexedJobEnqueuer(IBackgroundJobClient client, IServiceScopeFactory scopes,
-    ILogger<IndexedJobEnqueuer> log, JobStorage storage)
+    ILogger<IndexedJobEnqueuer> log, JobStorage storage, IUserTaskSlots? slots = null)
     : IIndexedJobEnqueuer
 {
     public string Enqueue<T>(Expression<Action<T>> methodCall, IndexPayload meta) =>
@@ -74,10 +77,9 @@ public class IndexedJobEnqueuer(IBackgroundJobClient client, IServiceScopeFactor
 
         try
         {
-            using var scope = scopes.CreateScope();
-            var writer = scope.ServiceProvider.GetRequiredService<IJobIndexWriter>();
-            var result = IndexedJobPublication.PublishAsync(jobId, record, storage, client,
-                writer, job.ToString(), log).GetAwaiter().GetResult();
+            var result = scopes.RunAsync<IJobIndexWriter, IndexedJobPublicationResult>(writer =>
+                IndexedJobPublication.PublishAsync(jobId, record, storage, client, writer, job.ToString(), log, slots))
+                .GetAwaiter().GetResult();
 
             if (result.Outcome != IndexedJobPublicationOutcome.Published)
                 log.LogWarning("Indexed job {JobId} was not published by its creator (outcome {Outcome}, state {State}); " +

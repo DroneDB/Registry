@@ -95,8 +95,9 @@ public interface IJobIndexWriter
     /// <summary>
     /// Clears stale prior-run state (state timestamps, progress, artifact, error fields, the waiting flag and who
     /// cancelled) from a JobIndex record after the job has been re-queued under the same id, and sets its state to
-    /// <c>Enqueued</c> at once, so that the list shows the task queued (FR-PRC-19). Call it only when the
-    /// re-queue was accepted. No-op unless the row is (freshly stamped) <c>Enqueued</c>, or <c>Failed</c> since before
+    /// <c>Enqueued</c> at once (<c>Waiting</c> when the re-queue was put to wait for a slot of its user), so that the
+    /// list shows the task queued (FR-PRC-19). Call it only when the
+    /// re-queue was accepted. No-op unless the row is (freshly stamped) <c>Enqueued</c> or <c>Waiting</c>, or <c>Failed</c> since before
     /// <paramref name="requeuedAtUtc"/> (the time taken before the re-queue), which protects against wiping a row already
     /// at a live/terminal state after a concurrent fresh run has started, or the error of that run when it failed
     /// already. Who cancelled is cleared only on a <c>Failed</c> row.

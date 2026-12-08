@@ -10,6 +10,7 @@ using Registry.Ports;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
+using Registry.Web.Data.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 
@@ -91,18 +92,21 @@ public sealed class TaskRetry
         var stored = _runner is null ? null : _processor.StoredHeavyRequest(job.JobId);
         if (stored is not null)
         {
+            // A task that deletes sources needs the right to delete, as at its submit: it may have been taken away since
+            await _authorizer.EnsureMayDeleteSourcesAsync(stored, ct);
+
             var request = new HeavyTaskSubmitRequest(orgSlug, dsSlug, stored.ToolId, stored.Version, stored.Path,
                 stored.Params, Force: true, job.UserId, _http?.HttpContext?.User, job.Hash, job.ParentJobId,
                 job.WorkflowExecutionId, record?.CreatedDataset);
             await _runner!.CheckSubmitAsync(request, async (_, token) =>
             {
-                await RequeueAsync(job.JobId, job.CurrentState, token);
+                await RequeueAsync(job, token);
                 return job.JobId;
             }, ownJobId: job.JobId, ct: ct);
             return true;
         }
 
-        await RequeueAsync(job.JobId, job.CurrentState, ct);
+        await RequeueAsync(job, ct);
         return true;
     }
 
@@ -111,8 +115,10 @@ public sealed class TaskRetry
     // prior-run state (error fields, timestamps, artifacts) only AFTER an accepted transition,
     // so a rejected retry (job purged/expired or state moved on) never destroys the still
     // valid failure diagnostics the user just asked about.
-    private async Task RequeueAsync(string jobId, string rowState, CancellationToken ct)
+    private async Task RequeueAsync(JobIndex job, CancellationToken ct)
     {
+        var jobId = job.JobId;
+        var rowState = job.CurrentState;
         // The state is read again here, under the submit lock and before anything is reset: a second retry of the same
         // task (a double click, two users) finds the run the first one started and is refused, so it never resets the
         // write record of that run
@@ -121,7 +127,7 @@ public sealed class TaskRetry
         {
             _logger.LogInformation("Retry of task {JobId} refused: its job is {State}, no longer Failed", jobId, live);
             throw new ConflictException(live is JobStatus.Enqueued or JobStatus.Scheduled or JobStatus.Processing
-                or JobStatus.Awaiting
+                or JobStatus.Awaiting or JobStatus.Waiting
                 ? RunsAgainMessage
                 : NotRetriableMessage);
         }
@@ -133,7 +139,22 @@ public sealed class TaskRetry
 
         // Taken before the re-queue: the row reset does not replace a failure of the new run stamped after it
         var requeuedAt = DateTime.UtcNow;
-        if (_processor.Requeue(jobId))
+        bool requeued;
+        try
+        {
+            // A task of a user is admitted again as a new one is (the processor): it runs at once when the user has a
+            // free slot, else it waits for one, so a retry never takes a slot beyond the limit
+            requeued = _processor.Requeue(jobId);
+        }
+        catch
+        {
+            // Not queued (the lock of the user's slots stayed busy): the record goes back, as for a rejected re-queue
+            if (reset is { } resetBefore)
+                await RestoreWriteRecordAsync(jobId, resetBefore.Before, resetBefore.After);
+            throw;
+        }
+
+        if (requeued)
         {
             await _writer.ResetForRequeueAsync(jobId, requeuedAt, ct);
             if (reset is { } accepted)

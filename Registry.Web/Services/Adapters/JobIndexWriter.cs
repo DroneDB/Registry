@@ -201,11 +201,13 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
         var now = DateTime.UtcNow;
         var updated = await db.JobIndices
             .Where(x => x.JobId == jobId &&
-                        (x.CurrentState == EnqueuedState.StateName ||
+                        (x.CurrentState == EnqueuedState.StateName || x.CurrentState == WaitingState.StateName ||
                          (x.CurrentState == FailedState.StateName &&
                           (x.LastStateChangeUtc == null || x.LastStateChangeUtc < requeuedAtUtc))))
             .ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.CurrentState, EnqueuedState.StateName)
+                // A task that waits for a slot of its user is re-queued as waiting: it keeps that state
+                .SetProperty(x => x.CurrentState,
+                    x => x.CurrentState == WaitingState.StateName ? WaitingState.StateName : EnqueuedState.StateName)
                 .SetProperty(x => x.LastStateChangeUtc, now)
                 .SetProperty(x => x.ProcessingAtUtc, (DateTime?)null)
                 .SetProperty(x => x.SucceededAtUtc, (DateTime?)null)

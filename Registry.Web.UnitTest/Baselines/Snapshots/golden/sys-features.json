@@ -290,6 +290,10 @@
         "terminal": false
       },
       {
+        "value": "Waiting",
+        "terminal": false
+      },
+      {
         "value": "Enqueued",
         "terminal": false
       },

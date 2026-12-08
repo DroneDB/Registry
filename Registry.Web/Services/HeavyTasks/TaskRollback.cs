@@ -203,7 +203,7 @@ public sealed class TaskRollback : ITaskRollback
     // Whether the job is still to run (or running); a job the storage does not have (or cannot read: Unknown) is not
     private bool JobWaits(string jobId) =>
         _processor.GetJobStatus(jobId) is JobStatus.Scheduled or JobStatus.Enqueued or JobStatus.Processing
-            or JobStatus.Awaiting;
+            or JobStatus.Awaiting or JobStatus.Waiting;
 
     /// <summary>
     /// The dataset of an import task that has no write record (NULL: queued or running at the upgrade, §8.3): every

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Registry.Common;
 using Registry.Web.Attributes;
 using Registry.Web.Services.HeavyTasks;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 
@@ -40,10 +42,12 @@ public class JobIndexSyncService
     private readonly JobStorage _storage;
     private readonly ILogger<JobIndexSyncService> _logger;
     private readonly ITaskRollback? _rollback;
+    private readonly IUserTaskSlots? _slots;
 
     public JobIndexSyncService(IJobIndexQuery jobIndexQuery, IJobIndexWriter jobIndexWriter, JobStorage storage,
-        ILogger<JobIndexSyncService> logger, ITaskRollback? rollback = null)
+        ILogger<JobIndexSyncService> logger, ITaskRollback? rollback = null, IUserTaskSlots? slots = null)
     {
+        _slots = slots;
         _jobIndexQuery = jobIndexQuery ?? throw new ArgumentNullException(nameof(jobIndexQuery));
         _jobIndexWriter = jobIndexWriter ?? throw new ArgumentNullException(nameof(jobIndexWriter));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
@@ -159,10 +163,15 @@ public class JobIndexSyncService
         _logger.LogDebug("Updating job {JobId} from '{RowState}' to '{CurrentState}' with timestamp {Timestamp}",
             jobIndex.JobId, jobIndex.CurrentState, currentState, stateTimestamp);
 
-        return await _jobIndexWriter.UpdateStateIfCurrentAsync(jobIndex.JobId, SyncedStates, currentState,
-            stateTimestamp, ct)
-            ? RowSync.Updated
-            : RowSync.Skipped;
+        if (!await _jobIndexWriter.UpdateStateIfCurrentAsync(jobIndex.JobId, SyncedStates, currentState,
+                stateTimestamp, ct))
+            return RowSync.Skipped;
+
+        // A task that ended while its row still said Indexing (the state filter could not write it) leaves its slot
+        // here: the waiting tasks of its user may start
+        if (TaskStateCatalog.IsTerminal(currentState))
+            await ReleaseSlotAsync(jobIndex.JobId, SyncedStates, ct);
+        return RowSync.Updated;
     }
 
     /// <summary>
@@ -243,6 +252,7 @@ public class JobIndexSyncService
 
             _logger.LogWarning("The lost task {JobId} had committed its output: it ends Failed ({Message})", jobId,
                 lost.Message);
+            await ReleaseSlotAsync(jobId, fromStates, ct);
             return true;
         }
 
@@ -251,8 +261,17 @@ public class JobIndexSyncService
             return false;
 
         await RollBackLostAsync(jobId, ct);
+        await ReleaseSlotAsync(jobId, fromStates, ct);
         return true;
     }
+
+    // A lost job leaves its slot without a state change of the job store, which is what starts the waiting tasks of its
+    // user: they start here. A task that was waiting held no slot, and frees none
+    private Task ReleaseSlotAsync(string jobId, IReadOnlyCollection<string> fromStates, CancellationToken ct) =>
+        _slots is null || fromStates.All(state => state == TaskStateCatalog.Waiting)
+            ? Task.CompletedTask
+            : BestEffort.RunAsync(() => _slots.ReleaseForTaskAsync(jobId, ct), ex => _logger.LogError(ex,
+                "Cannot start the waiting tasks of the user after the lost task {JobId} ended", jobId), ct);
 
     // A failed rollback is logged: the row ended Deleted, so the startup sweep finishes it at the next start. A record
     // committed after the check of EndLostAsync is not rolled back: the task ends Failed (its message first)

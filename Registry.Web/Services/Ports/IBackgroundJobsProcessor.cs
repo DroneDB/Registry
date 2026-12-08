@@ -53,5 +53,8 @@ public enum JobStatus
     Enqueued,
     Deleted,
     Failed,
-    Awaiting
+    Awaiting,
+
+    /// <summary>The job waits for a slot of its user (<c>WaitingState</c>): it was accepted and no worker has it.</summary>
+    Waiting
 }

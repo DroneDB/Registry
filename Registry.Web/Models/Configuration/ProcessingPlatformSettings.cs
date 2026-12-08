@@ -11,9 +11,25 @@ public class ProcessingPlatformSettings
     /// <summary>Hours before a produced artifact's WorkDir is swept. Default 24.</summary>
     public int ArtifactTtlHours { get; set; } = 24;
 
+    /// <summary>
+    /// How many tasks of one user hold a slot at once (created, being published, enqueued, scheduled or running; a
+    /// build, or a job of the system, takes none). A task submitted when the user holds all of them is accepted, waits in the
+    /// <c>Waiting</c> state and starts when another task of the user ends, the oldest waiting first. It is counted by
+    /// <see cref="MaxQueuedTasksPerUser"/> and by the limits of the organization and of the server as any unfinished
+    /// task is. At least 1. Default 3.
+    /// </summary>
     public int MaxConcurrentTasksPerUser { get; set; } = 3;
+
+    /// <summary>
+    /// How many unfinished tasks a user may have, the waiting ones included: the task submitted over it is refused.
+    /// Default 20.
+    /// </summary>
     public int MaxQueuedTasksPerUser { get; set; } = 20;
+
+    /// <summary>How many unfinished tasks (the waiting ones included) the organization may have at once. Default 10.</summary>
     public int MaxConcurrentTasksPerOrg { get; set; } = 10;
+
+    /// <summary>How many unfinished tasks (the waiting ones included) the server may have at once. Default 32.</summary>
     public int MaxConcurrentTasksGlobal { get; set; } = 32;
 
     /// <summary>Hard cap on estimated output size per submit (bytes). Default 20 GiB.</summary>

@@ -67,6 +67,10 @@ public static class RegistryJobsServiceCollectionExtensions
         if (store.HangfireProvider == HangfireProvider.InMemory)
             services.AddBackgroundStartupTask<LostJobsStartupTask>();
 
+        // Whatever the storage, the tasks that waited for a slot of their user start while it has free ones (after the
+        // sweep above, which ends the waiting tasks an InMemory storage lost)
+        services.AddBackgroundStartupTask<UserSlotsStartupTask>();
+
         return services;
     }
 
@@ -118,12 +122,14 @@ public static class RegistryJobsServiceCollectionExtensions
     /// <summary>
     /// The filters every host installs, in order (<see cref="InstallJobFilters"/>): Hangfire runs the state filters in
     /// this order, so <see cref="JobIndexStateFilter"/> has written the job's state before the build filters read the
-    /// job index.
+    /// job index, and <see cref="UserSlotReleaseFilter"/> starts the waiting tasks of a user whose task just ended from
+    /// the job index alone.
     /// </summary>
     internal static readonly Type[] JobFilterTypes =
     [
-        typeof(JobIndexStateFilter), typeof(BuildJobFailureFilter), typeof(BuildLogCaptureFilter),
-        typeof(BuildRetrySchedulerFilter), typeof(BuildNotificationFilter), typeof(TaskNotificationFilter),
+        typeof(JobIndexStateFilter), typeof(UserSlotReleaseFilter), typeof(BuildJobFailureFilter),
+        typeof(BuildLogCaptureFilter), typeof(BuildRetrySchedulerFilter), typeof(BuildNotificationFilter),
+        typeof(TaskNotificationFilter),
         typeof(BuildOgcCacheFilter),
         typeof(BuildQueueRoutingFilter), typeof(JobOperationFilter), typeof(OneRunAtATimeFilter),
         typeof(FetchedJobHeartbeat)

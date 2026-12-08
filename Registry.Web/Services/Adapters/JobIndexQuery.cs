@@ -257,6 +257,45 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
         }
     }
 
+    public async Task<UserSlots> GetUserSlotsAsync(string userId, string? exceptJobId = null,
+        CancellationToken ct = default)
+    {
+        // Every unfinished task of the user that counts toward the limits, whatever its state: the user is at most
+        // MaxQueuedTasksPerUser rows, so this is the one indexed read of a submit and of a release
+        var tasks = db.JobIndices.AsNoTracking().Where(UserTasks.CountTowardLimits).Where(x => x.UserId == userId);
+        if (exceptJobId != null)
+            tasks = tasks.Where(x => x.JobId != exceptJobId);
+
+        var rows = await tasks
+            .Select(x => new { x.JobId, x.CurrentState, x.Queue, x.CreatedAtUtc, x.LastStateChangeUtc })
+            .ToArrayAsync(ct);
+
+        var occupied = rows.Count(x => x.CurrentState != WaitingStateName);
+        var waiting = rows.Where(x => x.CurrentState == WaitingStateName)
+            .OrderBy(x => x.LastStateChangeUtc ?? x.CreatedAtUtc).ThenBy(x => x.CreatedAtUtc).ThenBy(x => x.JobId,
+                System.StringComparer.Ordinal)
+            .Select(x => new WaitingTask(x.JobId, x.Queue))
+            .ToArray();
+        return new UserSlots(occupied, waiting);
+    }
+
+    public async Task<string?> GetUserOfTaskAsync(string jobId, CancellationToken ct = default) =>
+        await db.JobIndices.AsNoTracking()
+            .Where(x => x.JobId == jobId)
+            .Where(UserTasks.AreUserTasks)
+            .Select(x => x.UserId)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<string>> GetUsersWithWaitingTasksAsync(CancellationToken ct = default) =>
+        await db.JobIndices.AsNoTracking()
+            .Where(UserTasks.CountTowardLimits)
+            .Where(x => x.CurrentState == WaitingStateName)
+            .Select(x => x.UserId!)
+            .Distinct()
+            .ToArrayAsync(ct);
+
+    private const string WaitingStateName = TaskStateCatalog.Waiting;
+
     public async Task<long> CountActiveUserTasksAsync(string? orgSlug = null, string? userId = null,
         string? toolId = null, CancellationToken ct = default)
     {

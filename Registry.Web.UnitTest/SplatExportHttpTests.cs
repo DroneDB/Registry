@@ -9,6 +9,8 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Hangfire;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Registry.Web.Models.Configuration;
 using Moq;
 using NUnit.Framework;
 using Registry.Ports;
@@ -43,6 +45,10 @@ public sealed class SplatExportHttpTests : DatasetAccessFixture
     [OneTimeSetUp]
     public async Task FindDatasetFolder()
     {
+        // The tests submit many tasks as the same few users and look at the queue: that a user runs three at a time is
+        // the subject of the tests of the slots, and would hold the later ones back here
+        Factory.Services.GetRequiredService<IOptions<ProcessingPlatformSettings>>().Value.MaxConcurrentTasksPerUser = 1000;
+
         var internalRef = await WithContextAsync(context =>
             Task.FromResult(context.Datasets.Single(d => d.Slug == PrivateDs).InternalRef));
         using var scope = Factory.Services.CreateScope();

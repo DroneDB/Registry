@@ -353,7 +353,7 @@ public class CancelTaskTests : IDisposable
         (await Lifecycle(processor.Object).CancelAsync(Org, Ds, "7")).ShouldBeTrue();
 
         string[] once = [IndexingState.StateName, AwaitingState.StateName, ScheduledState.StateName,
-            EnqueuedState.StateName];
+            WaitingState.StateName, EnqueuedState.StateName];
         tried.ShouldBe([.. once, .. once, ProcessingState.StateName]);
         processor.Verify(p => p.Delete(It.IsAny<string>()), Times.Never);
         // Running: its worker rolls it back

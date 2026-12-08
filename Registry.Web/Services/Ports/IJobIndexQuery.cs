@@ -84,12 +84,38 @@ public interface IJobIndexQuery
         string? toolId = null, CancellationToken ct = default);
 
     /// <summary>
+    /// What the slots of <paramref name="userId"/> hold, from one indexed read of the user's unfinished tasks
+    /// (<see cref="HeavyTasks.UserTasks.CountTowardLimits"/>): how many of them are in a slot state
+    /// (<see cref="HeavyTasks.TaskStateCatalog.Slot"/>) and which wait for one, the oldest waiting first. The task
+    /// <paramref name="exceptJobId"/> is left out (the task whose own admission asks).
+    /// </summary>
+    Task<UserSlots> GetUserSlotsAsync(string userId, string? exceptJobId = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The user a task belongs to when it counts toward the task limits whatever its state
+    /// (<see cref="HeavyTasks.UserTasks.AreUserTasks"/>); null for a build, a job of the system or one the index does not have.
+    /// </summary>
+    Task<string?> GetUserOfTaskAsync(string jobId, CancellationToken ct = default);
+
+    /// <summary>The users that have a task in the <c>Waiting</c> state (<see cref="HeavyTasks.UserTasks.CountTowardLimits"/>).</summary>
+    Task<IReadOnlyList<string>> GetUsersWithWaitingTasksAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// The output paths of the tasks of the dataset that have not finished (<see cref="HeavyTasks.TaskStateCatalog.Active"/>,
     /// including <c>Indexing</c>), from their <c>OutputPathsJson</c>. Reads only the active rows that declare outputs.
     /// </summary>
     Task<IReadOnlyList<ActiveTaskOutputs>> GetActiveOutputsAsync(string orgSlug, string dsSlug,
         CancellationToken ct = default);
 }
+
+/// <summary>A task that waits for a slot of its user: its job id and the queue it was submitted to (null: the default).</summary>
+public readonly record struct WaitingTask(string JobId, string? Queue);
+
+/// <summary>
+/// The slots of one user: <paramref name="Occupied"/> of its tasks are in a slot state and <paramref name="Waiting"/>
+/// wait for one, oldest first (the order they started waiting in).
+/// </summary>
+public sealed record UserSlots(int Occupied, IReadOnlyList<WaitingTask> Waiting);
 
 /// <summary>The files an unfinished task writes: its id, its tool and its declared output paths.</summary>
 public sealed record ActiveTaskOutputs(string JobId, string ToolId, IReadOnlyList<string> Paths);

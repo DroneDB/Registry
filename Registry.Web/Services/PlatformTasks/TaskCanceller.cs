@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Registry.Common;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.PlatformTasks;
@@ -25,18 +26,23 @@ public sealed class TaskCanceller
     private readonly ITaskRollback _rollback;
     private readonly ILogger<TaskCanceller> _logger;
 
+    private readonly IUserTaskSlots? _slots;
+
     /// <summary>
     /// The states of a job no worker has started (deleted from one of them, it never runs), in the order a job goes
-    /// through them: a job that moves on while they are tried is found in a later one (or in the second pass).
+    /// through them: a job that moves on while they are tried is found in a later one (or in the second pass). A
+    /// waiting task is one of them: it never held a slot, so its cancel frees none.
     /// </summary>
     private static readonly string[] NotStartedStates =
     [
-        IndexingState.StateName, AwaitingState.StateName, ScheduledState.StateName, EnqueuedState.StateName
+        IndexingState.StateName, AwaitingState.StateName, ScheduledState.StateName, WaitingState.StateName,
+        EnqueuedState.StateName
     ];
 
     public TaskCanceller(IBackgroundJobsProcessor processor, IJobIndexWriter writer, ITaskWriteRecordStore records,
-        ITaskRollback rollback, ILogger<TaskCanceller> logger)
+        ITaskRollback rollback, ILogger<TaskCanceller> logger, IUserTaskSlots? slots = null)
     {
+        _slots = slots;
         _processor = processor;
         _writer = writer;
         _records = records;
@@ -87,10 +93,20 @@ public sealed class TaskCanceller
             _logger.LogWarning("Cancelled task {JobId} of {Org}/{Ds}, whose job the job store no longer has",
                 jobId, orgSlug, dsSlug);
             await RollBackAsync(jobId);
+            await ReleaseSlotAsync(jobId);
         }
 
         return ended;
     }
+
+    // The task ended in the job index alone, so no state filter saw it leave its slot: the waiting tasks of its user
+    // start here. A failure is logged as an error; the next task of the user to end starts them
+    private Task ReleaseSlotAsync(string jobId) =>
+        _slots is null
+            ? Task.CompletedTask
+            : BestEffort.RunAsync(() => _slots.ReleaseForTaskAsync(jobId, CancellationToken.None),
+                ex => _logger.LogError(ex, "Cannot start the waiting tasks of the user after task {JobId} was cancelled",
+                    jobId));
 
     // The task is cancelled whatever the rollback does: one that fails is logged, and the startup sweep finishes it
     private Task RollBackAsync(string jobId) =>
