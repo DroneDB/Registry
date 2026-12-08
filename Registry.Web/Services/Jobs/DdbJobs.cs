@@ -279,27 +279,29 @@ public class DdbJobs : DdbRetriedJob
             console.Debug("Build canceled");
             throw;
         }
-        catch (Exception ex) when (path != null && EntryLeft(ddb, path))
+        catch (Exception ex)
         {
+            var error = JobLogText.Describe(ex);
+
             // The build is of the entry at its path when the job runs: an entry that left the path since it was queued
             // (a move, a rename, a delete) has nothing to build there, and its build is not a failure. Whoever moved it
             // queued a build at the path it has now
+            if (path == null || !EntryLeft(ddb, path))
+            {
+                // Must land in the JobIndex log tail: without this the Task History shows only
+                // "Running build" and admins cannot triage build failures at all. Rethrow keeps
+                // Hangfire Failed-state semantics; the retry policy still fails non-transient errors fast.
+                console.Debug("Build failed: {Error}", error);
+                // The server log too: the job log is per task and BuildJobFailureFilter records only
+                // the exception type
+                _logger.LogWarning("Build job {JobId} failed for {Path}: {Error}", context?.BackgroundJob?.Id, path,
+                    JobLogText.ScrubDatasetPath(error, ddb.DatasetFolderPath));
+                throw;
+            }
+
             console.Info("{Path} is no longer in the dataset: nothing to build ({Error})", path,
-                JobLogText.ScrubDatasetPath(JobLogText.Describe(ex), ddb.DatasetFolderPath));
-            skipped = "the entry left its path";
-        }
-        catch (Exception ex)
-        {
-            // Must land in the JobIndex log tail: without this the Task History shows only
-            // "Running build" and admins cannot triage build failures at all. Rethrow keeps
-            // Hangfire Failed-state semantics; the retry policy still fails non-transient errors fast.
-            var error = JobLogText.Describe(ex);
-            console.Debug("Build failed: {Error}", error);
-            // The server log too: the job log is per task and BuildJobFailureFilter records only
-            // the exception type
-            _logger.LogWarning("Build job {JobId} failed for {Path}: {Error}", context?.BackgroundJob?.Id, path,
                 JobLogText.ScrubDatasetPath(error, ddb.DatasetFolderPath));
-            throw;
+            skipped = "the entry left its path";
         }
 
         if (skipped != null)

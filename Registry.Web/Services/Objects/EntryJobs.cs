@@ -13,13 +13,15 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Builds;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Jobs;
+using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Objects;
 
 /// <summary>
 /// The background jobs of a dataset entry started by an object request: the rebuilds an entry needs after a move
-/// or after a sidecar was removed or moved (queued by <see cref="BuildScheduler"/>), and the mask-borders job.
+/// or after a sidecar was removed or moved (queued by <see cref="BuildScheduler"/>), the withdrawal of the builds of
+/// entries that left their path, and the mask-borders job.
 /// Buildability and the live-build check come from libddb's build manifest; the jobs run as the current
 /// user.
 /// </summary>
@@ -59,6 +61,25 @@ public sealed class EntryJobs
 
         await _builds.QueueAsync(BuildTarget.Of(access, orgSlug, dsSlug), entry.Path, entry.Hash);
         return build.Build?.Source ?? entry.Path;
+    }
+
+    /// <summary>
+    /// Withdraws the builds queued for <paramref name="paths"/> that left the dataset of <paramref name="access"/>, and
+    /// for the files under them, that no worker has started: a build is queued for the path of its entry, so it would
+    /// fail on a path the index no longer has. A build of a file that is still at its path (one that arrived in a moved
+    /// folder after its copy was made) stays, and so does a build that a worker has started: it ends without building
+    /// when it finds its entry gone (<see cref="DdbJobs.BuildNow"/>).
+    /// </summary>
+    public async Task WithdrawBuildsAsync(DatasetAccess access, string orgSlug, string dsSlug,
+        IReadOnlyCollection<string> paths)
+    {
+        var builds = await _jobIndex.GetActiveUnderAsync(orgSlug, dsSlug, HeavyToolIds.Build, paths);
+        foreach (var build in builds.Where(b => b.Path != null && !access.Ddb.EntryExists(b.Path)))
+        {
+            if (TaskCanceller.DeleteIfNotStarted(_jobs, build.JobId, _logger))
+                _logger.LogInformation("Withdrew build {JobId} of '{Path}' in {OrgSlug}/{DsSlug}: the entry left the path",
+                    build.JobId, build.Path, orgSlug, dsSlug);
+        }
     }
 
     /// <summary>

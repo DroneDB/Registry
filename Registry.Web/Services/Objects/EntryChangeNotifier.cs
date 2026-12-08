@@ -9,8 +9,6 @@ using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Builds;
-using Registry.Web.Services.HeavyTasks;
-using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using static Registry.Web.Services.CacheCategories;
@@ -33,20 +31,18 @@ public sealed class EntryChangeNotifier
     private readonly ICacheManager _cache;
     private readonly IOgcLayerCatalog _ogcCatalog;
     private readonly BuildScheduler _builds;
-    private readonly IJobIndexQuery _jobIndex;
-    private readonly IBackgroundJobsProcessor _jobs;
+    private readonly EntryJobs _jobs;
     private readonly IBuildNotificationRecorder _notifications;
     private readonly string[] _thumbnailCandidates;
     private readonly ILogger<EntryChangeNotifier> _logger;
 
-    public EntryChangeNotifier(ICacheManager cache, IOgcLayerCatalog ogcCatalog, BuildScheduler builds,
-        IJobIndexQuery jobIndex, IBackgroundJobsProcessor jobs, IBuildNotificationRecorder notifications,
-        IOptions<ThumbnailOptions> thumbnails, ILogger<EntryChangeNotifier> logger)
+    public EntryChangeNotifier(ICacheManager cache, IOgcLayerCatalog ogcCatalog, BuildScheduler builds, EntryJobs jobs,
+        IBuildNotificationRecorder notifications, IOptions<ThumbnailOptions> thumbnails,
+        ILogger<EntryChangeNotifier> logger)
     {
         _cache = cache;
         _ogcCatalog = ogcCatalog;
         _builds = builds;
-        _jobIndex = jobIndex;
         _jobs = jobs;
         _notifications = notifications;
         _thumbnailCandidates = thumbnails.Value.Candidates;
@@ -82,15 +78,14 @@ public sealed class EntryChangeNotifier
 
     /// <summary>
     /// Entries at <paramref name="paths"/> left the dataset of <paramref name="access"/> (deleted, or moved to another
-    /// path or dataset): the builds queued for them, and for the files under them, that no worker has started are
-    /// withdrawn (they would fail on a path the index no longer has; a build of a file that is still at its path, one
-    /// that arrived in a moved folder after its copy was made, stays), then <see cref="EntriesLeftAsync(string, string, IReadOnlyCollection{string})"/>.
-    /// A build that has started ends without building when it finds its entry gone.
+    /// path or dataset): the builds queued for them that no worker has started are withdrawn
+    /// (<see cref="EntryJobs.WithdrawBuildsAsync"/>), then
+    /// <see cref="EntriesLeftAsync(string, string, IReadOnlyCollection{string})"/>.
     /// </summary>
     public async Task EntriesLeftAsync(DatasetAccess access, string orgSlug, string dsSlug,
         IReadOnlyCollection<string> paths)
     {
-        await BestEffort.RunAsync(() => WithdrawBuildsAsync(access.Ddb, orgSlug, dsSlug, paths),
+        await BestEffort.RunAsync(() => _jobs.WithdrawBuildsAsync(access, orgSlug, dsSlug, paths),
             ex => _logger.LogWarning(ex, "Cannot withdraw the builds of {Count} entries that left {OrgSlug}/{DsSlug}",
                 paths.Count, orgSlug, dsSlug));
         await EntriesLeftAsync(orgSlug, dsSlug, paths);
@@ -123,17 +118,6 @@ public sealed class EntryChangeNotifier
     // The files of the entry at `path` the index lists (none when it is gone)
     private static string[] FilesAt(IDDB ddb, string path) =>
         ddb.GetEntry(path) is { } entry ? ddb.IndexedFilesOf(entry) : [];
-
-    private async Task WithdrawBuildsAsync(IDDB ddb, string orgSlug, string dsSlug, IReadOnlyCollection<string> paths)
-    {
-        var jobs = await _jobIndex.GetActiveUnderAsync(orgSlug, dsSlug, HeavyToolIds.Build, paths);
-        foreach (var job in jobs.Where(j => j.Path != null && !ddb.EntryExists(j.Path)))
-        {
-            if (TaskCanceller.DeleteIfNotStarted(_jobs, job.JobId, _logger))
-                _logger.LogInformation("Withdrew build {JobId} of '{Path}' in {OrgSlug}/{DsSlug}: the entry left the path",
-                    job.JobId, job.Path, orgSlug, dsSlug);
-        }
-    }
 
     private async Task InvalidateDatasetThumbnailAsync(string orgSlug, string dsSlug)
     {
