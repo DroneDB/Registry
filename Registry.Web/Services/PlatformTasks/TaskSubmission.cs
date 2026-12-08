@@ -54,15 +54,17 @@ public sealed class TaskSubmission
         if (tool is null)
             throw new BadRequestException($"Tool '{body.ToolId}' is not available");
 
+        // The access to the dataset first: a refusal of the caller (the end of the session of a deactivated account
+        // among them) comes before what the tool allows, so a client always learns that its session has ended
+        var requiredAccess = tool.RequiredAccess == HeavyToolPermission.Write ? AccessType.Write : AccessType.Read;
+        await _access.ResolveAsync(orgSlug, dsSlug, requiredAccess, ct: ct);
+
         // Feature gating: reject hidden/disabled tools (or role/org-denied) server-side,
         // independent of the client UI.
         var gatingState = await _gating.EvaluateAsync(tool.Id, orgSlug);
         if (!gatingState.Allowed)
             throw new ForbiddenException(
                 gatingState.DisabledMessage ?? $"Tool '{tool.Id}' is not available.", noRetry: true);
-
-        var requiredAccess = tool.RequiredAccess == HeavyToolPermission.Write ? AccessType.Write : AccessType.Read;
-        await _access.ResolveAsync(orgSlug, dsSlug, requiredAccess, ct: ct);
 
         // A task without parameters takes an empty object
         var paramsElement = body.Params ?? JsonSerializer.SerializeToElement(new { });
