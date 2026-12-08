@@ -39,7 +39,9 @@ public enum PermissionScope
 /// <param name="Id">The action id, the key of the row on the wire and in the Hub.</param>
 /// <param name="Scope">What the action is done on.</param>
 /// <param name="Capability">What the action asks of the member.</param>
-public sealed record PermissionAction(string Id, PermissionScope Scope, Capability Capability);
+/// <param name="Refused">The action in plain words, as its refusal names it: "The current user is not allowed to
+/// {Refused}" (an action of the administrators has the one message of the administrator rule).</param>
+public sealed record PermissionAction(string Id, PermissionScope Scope, Capability Capability, string Refused);
 
 /// <summary>
 /// The one permission matrix: every guarded action, what it is done on and the capability it needs.
@@ -51,49 +53,64 @@ public sealed record PermissionAction(string Id, PermissionScope Scope, Capabili
 public static class PermissionMatrix
 {
     /// <summary>Open, view and download the contents of a dataset.</summary>
-    public static readonly PermissionAction DatasetRead = new("dataset.read", PermissionScope.Dataset, Capability.Read);
+    public static readonly PermissionAction DatasetRead = new("dataset.read", PermissionScope.Dataset, Capability.Read,
+        "read this dataset");
 
     /// <summary>Copy entries to another dataset (the source is only read).</summary>
-    public static readonly PermissionAction EntryCopyToDataset = new("entry.copyToDataset", PermissionScope.Dataset, Capability.Read);
+    public static readonly PermissionAction EntryCopyToDataset = new("entry.copyToDataset", PermissionScope.Dataset, Capability.Read,
+        "copy files from this dataset");
 
     /// <summary>Create a dataset in the organization, or import one.</summary>
-    public static readonly PermissionAction DatasetCreate = new("dataset.create", PermissionScope.Organization, Capability.Write);
+    public static readonly PermissionAction DatasetCreate = new("dataset.create", PermissionScope.Organization, Capability.Write,
+        "create datasets in this organization");
 
     /// <summary>Upload files, import from a URL.</summary>
-    public static readonly PermissionAction EntryUpload = new("entry.upload", PermissionScope.Dataset, Capability.Write);
+    public static readonly PermissionAction EntryUpload = new("entry.upload", PermissionScope.Dataset, Capability.Write,
+        "add files to this dataset");
 
     /// <summary>Create a folder.</summary>
-    public static readonly PermissionAction EntryCreateFolder = new("entry.createFolder", PermissionScope.Dataset, Capability.Write);
+    public static readonly PermissionAction EntryCreateFolder = new("entry.createFolder", PermissionScope.Dataset, Capability.Write,
+        "create folders in this dataset");
 
     /// <summary>Edit a text file, save measurements.</summary>
-    public static readonly PermissionAction EntryEdit = new("entry.edit", PermissionScope.Dataset, Capability.Write);
+    public static readonly PermissionAction EntryEdit = new("entry.edit", PermissionScope.Dataset, Capability.Write,
+        "edit files and metadata in this dataset");
 
     /// <summary>Move or rename entries.</summary>
-    public static readonly PermissionAction EntryMove = new("entry.move", PermissionScope.Dataset, Capability.Write);
+    public static readonly PermissionAction EntryMove = new("entry.move", PermissionScope.Dataset, Capability.Write,
+        "move or rename files in this dataset");
 
     /// <summary>Build or rebuild the artifacts of an entry.</summary>
-    public static readonly PermissionAction EntryBuild = new("entry.build", PermissionScope.Dataset, Capability.Write);
+    public static readonly PermissionAction EntryBuild = new("entry.build", PermissionScope.Dataset, Capability.Write,
+        "build files in this dataset");
 
     /// <summary>Change the settings of a dataset.</summary>
-    public static readonly PermissionAction DatasetEdit = new("dataset.edit", PermissionScope.Dataset, Capability.Write);
+    public static readonly PermissionAction DatasetEdit = new("dataset.edit", PermissionScope.Dataset, Capability.Write,
+        "change the settings of this dataset");
 
     /// <summary>Delete entries of a dataset.</summary>
-    public static readonly PermissionAction EntryDelete = new("entry.delete", PermissionScope.Dataset, Capability.Delete);
+    public static readonly PermissionAction EntryDelete = new("entry.delete", PermissionScope.Dataset, Capability.Delete,
+        "delete files in this dataset");
 
     /// <summary>Delete the source of a transfer to another dataset.</summary>
-    public static readonly PermissionAction EntryDeleteSource = new("entry.deleteSource", PermissionScope.Dataset, Capability.Delete);
+    public static readonly PermissionAction EntryDeleteSource = new("entry.deleteSource", PermissionScope.Dataset, Capability.Delete,
+        "move files out of this dataset: moving files to another dataset needs the right to delete files in this one");
 
     /// <summary>Delete a dataset.</summary>
-    public static readonly PermissionAction DatasetDelete = new("dataset.delete", PermissionScope.Dataset, Capability.Delete);
+    public static readonly PermissionAction DatasetDelete = new("dataset.delete", PermissionScope.Dataset, Capability.Delete,
+        "delete this dataset");
 
     /// <summary>Edit the organization.</summary>
-    public static readonly PermissionAction OrganizationEdit = new("organization.edit", PermissionScope.Organization, Capability.Admin);
+    public static readonly PermissionAction OrganizationEdit = new("organization.edit", PermissionScope.Organization, Capability.Admin,
+        "edit this organization");
 
     /// <summary>See and manage the members of the organization.</summary>
-    public static readonly PermissionAction OrganizationManageMembers = new("organization.manageMembers", PermissionScope.Organization, Capability.Admin);
+    public static readonly PermissionAction OrganizationManageMembers = new("organization.manageMembers", PermissionScope.Organization, Capability.Admin,
+        "manage the members of this organization");
 
     /// <summary>Delete the organization.</summary>
-    public static readonly PermissionAction OrganizationDelete = new("organization.delete", PermissionScope.Organization, Capability.Admin);
+    public static readonly PermissionAction OrganizationDelete = new("organization.delete", PermissionScope.Organization, Capability.Admin,
+        "delete this organization");
 
     /// <summary>Every row, in the order the Hub module lists them.</summary>
     public static IReadOnlyList<PermissionAction> All { get; } =

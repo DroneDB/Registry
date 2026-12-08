@@ -1787,6 +1787,28 @@ public class PermissionMatrixTest : TestBase
         from who in Enum.GetValues<Who>()
         select new TestCaseData(action.Id, who).SetName($"DatasetRow_{action.Id}_{who}");
 
+    // Every row's refusal names its action in plain words on what it is done on; the rows of the administrators have the
+    // one message of the administrator rule
+    [Test]
+    public void EveryRow_HasARefusalThatNamesItsAction()
+    {
+        foreach (var action in PermissionMatrix.All)
+        {
+            var refusal = AccessDeniedMessages.Of(action);
+            if (action.Capability == Capability.Admin)
+            {
+                refusal.ShouldBe(AccessDeniedMessages.OrganizationAdminRequired, action.Id);
+                continue;
+            }
+
+            refusal.ShouldBe("The current user is not allowed to " + action.Refused, action.Id);
+            action.Refused.ShouldContain(action.Scope == PermissionScope.Dataset ? "this dataset" : "this organization",
+                Case.Sensitive, action.Id);
+        }
+
+        PermissionMatrix.All.Select(a => a.Refused).ShouldBeUnique();
+    }
+
     [TestCaseSource(nameof(DatasetRows))]
     public async Task DatasetRow_IsGrantedToTheCallersItsLowestLevelAndTheRulesLetIn(string actionId, Who who)
     {

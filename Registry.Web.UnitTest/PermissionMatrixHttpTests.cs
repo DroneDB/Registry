@@ -606,6 +606,30 @@ public sealed class PermissionMatrixHttpTests : IDisposable
 
     #endregion
 
+    /// <summary>
+    /// A refusal names the action the user lacks the right for, from its row of the matrix, not the capability the row
+    /// needs: a refused move or rename said "not allowed to write to this dataset", a refused move to another dataset
+    /// and a refused delete of a file "not allowed to delete this dataset". The status is the matrix's.
+    /// </summary>
+    [TestCase("PUT obj", ReadOnlyUser,
+        "The current user is not allowed to move or rename files in this dataset")]
+    [TestCase("POST transfer keepSource=false", ReadWriteUser,
+        "The current user is not allowed to move files out of this dataset: moving files to another dataset needs the right to delete files in this one")]
+    [TestCase("DELETE obj", ReadWriteUser, "The current user is not allowed to delete files in this dataset")]
+    [TestCase("DELETE dataset", ReadWriteUser, "The current user is not allowed to delete this dataset")]
+    [TestCase("POST obj (file)", ReadOnlyUser, "The current user is not allowed to add files to this dataset")]
+    public async Task ARefusal_NamesTheActionOfItsRow(string route, string user, string detail)
+    {
+        var world = await NewWorldAsync();
+        var row = Rows.Single(r => r.Route == route);
+
+        var (status, body) = await SendAsync(row.Request(world), user);
+
+        status.ShouldBe(403, body);
+        JsonNode.Parse(body)!["detail"]!.GetValue<string>().ShouldBe(detail);
+        Indexed(world.DsFolder, "a.txt").ShouldBeTrue();
+    }
+
     #region Transfers
 
     [Test]

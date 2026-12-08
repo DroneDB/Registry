@@ -107,7 +107,7 @@ public sealed class SharedLinkAccessTests : DatasetAccessFixture
     {
         var (meta, _, metaProblem) = await SendAsync(Request(HttpMethod.Post, url + "/meta/set", Caller.Anonymous,
             Form(("key", "name"), ("data", "\"taken\""))));
-        ShouldBeProblem(meta, metaProblem, 401, "The current user is not allowed to write to this dataset");
+        ShouldBeProblem(meta, metaProblem, 401, "The current user is not allowed to edit files and metadata in this dataset");
 
         var (clear, _, clearProblem) = await SendAsync(Request(HttpMethod.Post, url + "/tasks/clear", Caller.Anonymous));
         ShouldBeProblem(clear, clearProblem, 401, "The current user is not allowed to write to this dataset");

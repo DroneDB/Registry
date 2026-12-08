@@ -78,9 +78,11 @@ public sealed class DatasetAccessResolver : IDatasetAccessResolver
         if (await _authManager.RequestAccess(dataset, access))
             return;
 
-        if (action != null)
-            await LogRefusalAsync(action, dataset.Organization?.Slug, dataset.Slug);
-        throw await _authManager.RefusalAsync(AccessDeniedMessages.Dataset(access));
+        if (action == null)
+            throw await _authManager.RefusalAsync(AccessDeniedMessages.Dataset(access));
+
+        await LogRefusalAsync(action, dataset.Organization?.Slug, dataset.Slug);
+        throw await _authManager.RefusalAsync(AccessDeniedMessages.Of(action));
     }
 
     public async Task<Organization> ResolveOrganizationAsync(string orgSlug, AccessType access,
@@ -115,7 +117,7 @@ public sealed class DatasetAccessResolver : IDatasetAccessResolver
             return;
 
         await LogRefusalAsync(action, organization.Slug, dataset: null);
-        throw await _authManager.RefusalAsync(AccessDeniedMessages.Organization(action.Capability));
+        throw await _authManager.RefusalAsync(AccessDeniedMessages.Of(action));
     }
 
     private async Task<Dataset> AuthorizeAsync(string orgSlug, string dsSlug, Capability capability,

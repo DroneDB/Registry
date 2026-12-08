@@ -47,9 +47,18 @@ public static class AccessDeniedMessages
     public static string Organization(AccessType access) =>
         $"The current user is not allowed to {Verb(access)} this organization";
 
-    /// <summary>The refusal of <paramref name="capability"/> to an organization: the Admin capability has the message of the administrator rules.</summary>
-    public static string Organization(Capability capability) =>
-        capability.ToAccessType() is { } access ? Organization(access) : OrganizationAdminRequired;
+    /// <summary>
+    /// The refusal of a row of the permission matrix: the action the user lacks the right for, in plain words
+    /// (<see cref="PermissionAction.Refused"/>), so that a refused move says it is a move and not the capability it
+    /// needs. An action of the administrators of an organization has the message of the administrator rules.
+    /// </summary>
+    public static string Of(PermissionAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return action.Capability == Capability.Admin
+            ? OrganizationAdminRequired
+            : $"The current user is not allowed to {action.Refused}";
+    }
 
     private static string Verb(AccessType access) => access switch
     {
