@@ -8,6 +8,7 @@ using Moq;
 using NUnit.Framework;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
@@ -62,6 +63,23 @@ public class SystemTaskSubmitterTest
         _payload.ToolId.ShouldBe("rescan-index");
         _payload.UserId.ShouldBe("admin");
         _payload.RequestHash.ShouldBe(HeavyTaskRequestHash.Compute("rescan-index", "1", null, null, prms));
+    }
+
+    /// <summary>
+    /// A task whose tool keeps a write record (it adds dataset files, or commits its result as a rescan does) is queued
+    /// with an open one, so a cancel always finds it; any other task is queued without.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task SubmitAsync_QueuesTheTaskWithAWriteRecord_WhenItsToolHasOne(bool hasWriteRecord)
+    {
+        _tool.SetupGet(t => t.HasWriteRecord).Returns(hasWriteRecord);
+
+        await CreateSubmitter().SubmitAsync("rescan-index", "org", "ds", Mock.Of<IDDB>(), null,
+            JsonSerializer.SerializeToElement(new { }), "admin");
+
+        _payload.ShouldNotBeNull();
+        _payload.WriteRecordJson.ShouldBe(hasWriteRecord ? new TaskWriteRecord().ToJson() : null);
     }
 
     [Test]

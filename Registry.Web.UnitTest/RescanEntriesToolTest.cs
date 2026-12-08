@@ -68,6 +68,17 @@ public class RescanEntriesToolTest
             Mock.Of<Registry.Web.Services.Caching.IRecordCache>(), NullLogger<TaskWriteRecordStore>.Instance));
         _tool = new RescanEntriesTool(TestPaths.Policy,
             new RescanExecution(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>()));
+
+        // The row of the running task, with the open write record a rescan is queued with
+        using (var context = _db.NewContext())
+        {
+            context.JobIndices.Add(new Registry.Web.Data.Models.JobIndex
+            {
+                JobId = "rescan-task", OrgSlug = "org", DsSlug = "ds", ToolId = "rescan-entries", ToolVersion = "1",
+                CurrentState = "Processing", CreatedAtUtc = DateTime.UtcNow, WriteRecordJson = new TaskWriteRecord().ToJson()
+            });
+            context.SaveChanges();
+        }
     }
 
     [TearDown]

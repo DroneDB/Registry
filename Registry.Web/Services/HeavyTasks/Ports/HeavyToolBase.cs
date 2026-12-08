@@ -23,6 +23,9 @@ public abstract class HeavyToolBase<TParams> : IHeavyTool where TParams : class
 
     /// <inheritdoc cref="IHeavyTool.AddsDatasetFiles"/>
     public virtual bool AddsDatasetFiles => false;
+
+    /// <inheritdoc cref="IHeavyTool.CommitsItsResult"/>
+    public virtual bool CommitsItsResult => false;
     public virtual string? ResultExtension => null;
     public abstract JsonDocument InputSchema { get; }
 

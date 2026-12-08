@@ -1478,7 +1478,7 @@ public class TaskWriteRecordPlumbingTests
 
         // A tool that adds dataset files is queued with a record: only a task from before the upgrade has none (§8.3)
         Registry.Web.Services.HeavyTasks.Adapters.HeavyTaskJobs.EnqueueHeavyTask(processor.Object, request, "u",
-            addsDatasetFiles: true);
+            withWriteRecord: true);
         payload!.WriteRecordJson.ShouldBe(new TaskWriteRecord().ToJson());
     }
 

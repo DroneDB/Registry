@@ -53,6 +53,9 @@ public sealed class RescanIndexTool : HeavyToolBase<RescanIndexTool.Parameters>
     public override string Version => "1";
     public override string Title => "Rescan index";
     public override HeavyToolPermission RequiredAccess => HeavyToolPermission.Write;
+
+    /// <summary>The end of the scan is the commit of the task (<see cref="RescanExecution"/>).</summary>
+    public override bool CommitsItsResult => true;
     public override bool ProducesArtifact => false;
     public override bool RunsNativeBuild => true;
     public override JsonDocument InputSchema => Schema;

@@ -37,6 +37,24 @@ public class HeavyToolAddsDatasetFilesTests
         ]);
     }
 
+    /// <summary>
+    /// The rescans commit their task themselves at the end of the scan; with the tools that add dataset files, they are
+    /// the tools whose task is queued with a write record, so that a cancel always finds one.
+    /// </summary>
+    [Test]
+    public void TheRescansCommitTheirResult_AndTheirTasksHaveAWriteRecord_AsThoseOfTheToolsThatAddFiles()
+    {
+        AllTools().Where(t => Uninitialized(t).CommitsItsResult).Select(t => t.Name).Order().ToArray()
+            .ShouldBe([nameof(RescanEntriesTool), nameof(RescanIndexTool)]);
+
+        AllTools().Where(t => Uninitialized(t).HasWriteRecord).Select(t => t.Name).Order().ToArray().ShouldBe(
+        [
+            nameof(AlignRasterTool), nameof(ArchiveExtractTool), nameof(FileUrlImportTool), nameof(ImportDatasetTool),
+            nameof(MaskBordersTool), nameof(MergeMultispectralTool), nameof(PhotogrammetryTool),
+            nameof(RescanEntriesTool), nameof(RescanIndexTool)
+        ]);
+    }
+
     [Test]
     public void ATool_ByDefault_AddsNoDatasetFiles()
     {

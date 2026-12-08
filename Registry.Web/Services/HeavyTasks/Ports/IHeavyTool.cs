@@ -45,6 +45,20 @@ public interface IHeavyTool
     bool AddsDatasetFiles => false;
 
     /// <summary>
+    /// Whether the tool marks the commit of its task itself, in the task's write record, the moment its result is
+    /// published (a rescan, once its scan has changed the index): a cancel after the mark is refused, and a cancel before
+    /// it refuses the mark, so the task stops there. False by default.
+    /// </summary>
+    bool CommitsItsResult => false;
+
+    /// <summary>
+    /// Whether the task of the tool has a write record from the moment it is queued: a tool that adds dataset files
+    /// (<see cref="AddsDatasetFiles"/>) or commits its result (<see cref="CommitsItsResult"/>). A cancel then always
+    /// finds the record and is recorded in it, and the end of a cancelled or failed task closes it.
+    /// </summary>
+    bool HasWriteRecord => AddsDatasetFiles || CommitsItsResult;
+
+    /// <summary>
     /// The organization whose owner's storage quota the task's new files count against (FR-XC-26, D-039): the request's
     /// organization, except for a tool that writes into another one (photogrammetry into a new dataset of another
     /// organization). Asked only of a tool with <see cref="AddsDatasetFiles"/>, after a successful

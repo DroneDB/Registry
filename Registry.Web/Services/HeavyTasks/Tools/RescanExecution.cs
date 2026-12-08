@@ -52,6 +52,15 @@ public sealed class RescanExecution(IServiceScopeFactory scopeFactory)
     public async Task RunAsync(HeavyToolRequest request, IHeavyToolExecutionContext ctx, RescanFilter filter,
         bool stopOnError, IProgress<HeavyToolProgress> progress, CancellationToken ct)
     {
+        // The task is queued with an open write record (IHeavyTool.CommitsItsResult). A run of a task that a stopped
+        // server left in Processing, or that a retry policy runs again, scans again: the commit of the earlier run is not
+        // this run's, and while this one scans it can be cancelled. A task queued before it had a record gets one. A
+        // cancel requested meanwhile stays
+        await scopeFactory.RunAsync<ITaskWriteRecordStore, TaskWriteRecordChange>(records =>
+            records.ChangeAsync(ctx.TaskId,
+                record => record is null or { State: TaskWriteState.Committed } ? new TaskWriteRecord() : null,
+                CancellationToken.None));
+
         progress.Report(new HeavyToolProgress(-1, "rescanning",
             LogChunk: $"Rescanning index ({filter})"));
         var results = ctx.Ddb.RescanIndex(filter.ToOptions(stopOnError));
@@ -61,9 +70,11 @@ public sealed class RescanExecution(IServiceScopeFactory scopeFactory)
         // The index has changed, and a cancel cannot take that back: the scan is the task's result. It is recorded in the
         // task's write record at once (the same commit of every task that publishes a result), so that from here a cancel
         // is refused as the cancel of a finished task is, and the task ends Succeeded with the rebuilds it queues. The
-        // phase text cannot say it: it is stored at most every few seconds
-        await scopeFactory.RunAsync<ITaskWriteRecordStore, bool>(records =>
-            records.MarkCommittedAsync(ctx.TaskId, ct: CancellationToken.None));
+        // phase text cannot say it: it is stored at most every few seconds. A cancel recorded before the commit (the
+        // user was told the task is cancelled) refuses it: the task stops there, and queues nothing
+        if (!await scopeFactory.RunAsync<ITaskWriteRecordStore, bool>(records =>
+                records.MarkCommittedAsync(ctx.TaskId, ct: CancellationToken.None)))
+            throw TaskWriteRecordClosedException.Cancelled(ctx.TaskId);
 
         var ok = results.Count(r => r.Success);
         var summary = $"{ok}/{results.Count} ok, {results.Count - ok} errors";

@@ -62,6 +62,7 @@ public class RescanIndexToolTest
             Mock.Of<Registry.Web.Services.Caching.IRecordCache>(), NullLogger<TaskWriteRecordStore>.Instance));
         _tool = new RescanIndexTool(
             new RescanExecution(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>()));
+        SeedTaskRow(new TaskWriteRecord().ToJson());
     }
 
     [TearDown]
@@ -218,14 +219,23 @@ public class RescanIndexToolTest
 
     // ---------------------------------------------------------------- the end of the scan
 
-    private void SeedTaskRow()
+    // The row of the running task, with the write record it was queued with (a rescan is queued with an open one)
+    private void SeedTaskRow(string? writeRecordJson)
     {
         using var context = _db.NewContext();
         context.JobIndices.Add(new Registry.Web.Data.Models.JobIndex
         {
             JobId = "rescan-task", OrgSlug = "org", DsSlug = "ds", ToolId = "rescan-index", ToolVersion = "1",
-            CurrentState = "Processing", CreatedAtUtc = DateTime.UtcNow, LastStateChangeUtc = DateTime.UtcNow
+            CurrentState = "Processing", CreatedAtUtc = DateTime.UtcNow, LastStateChangeUtc = DateTime.UtcNow,
+            WriteRecordJson = writeRecordJson
         });
+        context.SaveChanges();
+    }
+
+    private void SetWriteRecordOfTask(string? writeRecordJson)
+    {
+        using var context = _db.NewContext();
+        context.JobIndices.Single(j => j.JobId == "rescan-task").WriteRecordJson = writeRecordJson;
         context.SaveChanges();
     }
 
@@ -245,15 +255,13 @@ public class RescanIndexToolTest
     /// <summary>
     /// The scan has changed the index and nothing takes that back: the task records it at once, so that a cancel that
     /// comes after it is refused as one of a task that published its result, and the task ends Succeeded with the
-    /// rebuilds it queued. A cancel before it finds no record and stops the rescan.
+    /// rebuilds it queued.
     /// </summary>
     [Test]
     public async Task Execute_CommitsTheTaskAtTheEndOfTheScan_SoALaterCancelIsRefused()
     {
-        SeedTaskRow();
         _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
             .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
-        (await CancelRequestAsync()).ShouldBe(TaskCancelRequestResult.NoRecord, "a cancel during the scan stops it");
 
         await Execute(new { });
 
@@ -262,10 +270,87 @@ public class RescanIndexToolTest
         _queued.Count.ShouldBe(1, "the queued rebuild stays");
     }
 
+    /// <summary>
+    /// A cancel that comes while the index is scanned is recorded (the user is told the task is cancelled), and refuses
+    /// the commit at the end of the scan: the task stops there as cancelled and queues no rebuild, even when its job has
+    /// not seen the cancel yet (the scan does not watch the token).
+    /// </summary>
+    [Test]
+    public async Task Execute_ACancelDuringTheScan_RefusesTheCommit_AndQueuesNoRebuild()
+    {
+        TaskCancelRequestResult? cancel = null;
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false))).Returns(() =>
+        {
+            cancel = CancelRequestAsync().GetAwaiter().GetResult();
+            return [new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }];
+        });
+
+        await Should.ThrowAsync<TaskWriteRecordClosedException>(() => Execute(new { }));
+
+        cancel.ShouldBe(TaskCancelRequestResult.Requested);
+        TaskWriteRecord.Parse(WriteRecordOfTask())!.State.ShouldBe(TaskWriteState.CancelRequested);
+        _queued.ShouldBeEmpty();
+        _ddb.Verify(x => x.ClearBuildCache(), Times.Never);
+    }
+
+    /// <summary>
+    /// A run that starts again (its server stopped while it queued the rebuilds, or a retry policy runs it again) scans
+    /// again: the commit of the earlier run does not make this one's scan uncancellable, and the run commits again.
+    /// </summary>
+    [Test]
+    public async Task Execute_ARunThatStartsAgain_DoesNotKeepTheCommitOfTheEarlierRun()
+    {
+        SetWriteRecordOfTask(new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson());
+        TaskCancelRequestResult? cancel = null;
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false))).Returns(() =>
+        {
+            cancel = CancelRequestAsync().GetAwaiter().GetResult();
+            return [new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }];
+        });
+
+        await Should.ThrowAsync<TaskWriteRecordClosedException>(() => Execute(new { }));
+
+        cancel.ShouldBe(TaskCancelRequestResult.Requested, "the scan of the new run can be cancelled");
+        _queued.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Execute_ARunThatStartsAgain_CommitsAgainAtTheEndOfItsScan()
+    {
+        SetWriteRecordOfTask(new TaskWriteRecord { State = TaskWriteState.Committed }.ToJson());
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
+            .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
+
+        await Execute(new { });
+
+        TaskWriteRecord.IsCommitted(WriteRecordOfTask()).ShouldBeTrue();
+        _queued.Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// A rescan queued before rescans had a write record gets one when it runs: a cancel during its scan is recorded and
+    /// refuses its commit, as for the others.
+    /// </summary>
+    [Test]
+    public async Task Execute_ATaskQueuedWithoutRecord_RecordsACancelDuringItsScan()
+    {
+        SetWriteRecordOfTask(null);
+        TaskCancelRequestResult? cancel = null;
+        _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false))).Returns(() =>
+        {
+            cancel = CancelRequestAsync().GetAwaiter().GetResult();
+            return [new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }];
+        });
+
+        await Should.ThrowAsync<TaskWriteRecordClosedException>(() => Execute(new { }));
+
+        cancel.ShouldBe(TaskCancelRequestResult.Requested);
+        _queued.ShouldBeEmpty();
+    }
+
     [Test]
     public async Task Execute_TheTaskIsCommittedBeforeTheFirstRebuildIsQueued()
     {
-        SeedTaskRow();
         _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
             .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
         string? recordWhenQueued = null;
@@ -284,7 +369,6 @@ public class RescanIndexToolTest
     [Test]
     public async Task Execute_TheRebuildsCannotBeQueued_TheScanIsCommittedAllTheSame()
     {
-        SeedTaskRow();
 
         await DatasetRebuildCannotBeQueued();
 
@@ -294,7 +378,6 @@ public class RescanIndexToolTest
     [Test]
     public async Task Execute_ARescanCancelledAsTheScanReturns_IsNotCommitted()
     {
-        SeedTaskRow();
         _ddb.Setup(x => x.RescanIndex(new RescanOptions(null, null, false)))
             .Returns([new RescanResult { Path = "a.tif", Success = true, Hash = "h1" }]);
         using var cancelled = new CancellationTokenSource();
@@ -309,7 +392,7 @@ public class RescanIndexToolTest
         await Should.ThrowAsync<OperationCanceledException>(() => _tool.ExecuteAsync(request, ctx,
             new SyncProgress<HeavyToolProgress>(_ => { }), cancelled.Token));
 
-        WriteRecordOfTask().ShouldBeNull();
+        TaskWriteRecord.IsCommitted(WriteRecordOfTask()).ShouldBeFalse();
         _queued.ShouldBeEmpty();
     }
 }

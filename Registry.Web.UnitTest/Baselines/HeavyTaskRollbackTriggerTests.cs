@@ -165,7 +165,7 @@ public class HeavyTaskRollbackTriggerTests
 
     /// <summary>A tool that adds dataset files: it records one, then does what the test says.</summary>
     private sealed class WritingTool(Action<CancellationToken> afterRecord, bool addsDatasetFiles = true,
-        IReadOnlyList<string>? sourcesDeletedAfterCommit = null) : IHeavyTool
+        IReadOnlyList<string>? sourcesDeletedAfterCommit = null, bool commitsItsResult = false) : IHeavyTool
     {
         public string Id => "w";
         public string Version => "1";
@@ -173,6 +173,7 @@ public class HeavyTaskRollbackTriggerTests
         public HeavyToolPermission RequiredAccess => HeavyToolPermission.Write;
         public bool ProducesArtifact => false;
         public bool AddsDatasetFiles => addsDatasetFiles;
+        public bool CommitsItsResult => commitsItsResult;
         public JsonDocument InputSchema { get; } = JsonDocument.Parse("{}");
         public bool Ran { get; private set; }
         public ITaskWriteRecorder? Recorder { get; private set; }
@@ -385,6 +386,30 @@ public class HeavyTaskRollbackTriggerTests
         _rollback.Verify(r => r.RollBackAsync(TaskId, It.IsAny<IReadOnlyCollection<PendingWrite>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
         _errors.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// A rescan adds no dataset files and commits its task itself at the end of its scan: a commit refused by a cancel
+    /// ends it as the cancel it is (its job deleted, no error, no retry), and its record is closed like the one of a tool
+    /// that adds files, not left for the startup sweep. It has no attempt rule: it writes no file.
+    /// </summary>
+    [Test]
+    public async Task ACommitRefusedByACancel_OfAToolThatCommitsItsResultAndAddsNoFiles_EndsAsACancel()
+    {
+        DeleteFromProcessingEndsTheJob();
+        var tool = new WritingTool(_ => throw TaskWriteRecordClosedException.Cancelled(TaskId), addsDatasetFiles: false,
+            commitsItsResult: true);
+        var wrapper = Wrapper(tool);
+
+        var ex = await Should.ThrowAsync<TaskWriteRecordClosedException>(() =>
+            wrapper.Run("w", "1", Request(), Context(), CancellationToken.None));
+
+        wrapper.WillRetry(ex, Context(retryCount: 0)).ShouldBeFalse();
+        _jobs.Verify(j => j.Delete(TaskId, ProcessingState.StateName), Times.Once);
+        _rollback.Verify(r => r.RollBackAsync(TaskId, It.IsAny<IReadOnlyCollection<PendingWrite>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _rollback.Verify(r => r.StartAttemptAsync(TaskId, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        _errors.ShouldBeEmpty("a cancel records no error");
     }
 
     [Test]

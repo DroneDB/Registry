@@ -23,14 +23,15 @@ public static class HeavyTaskJobs
     /// <param name="targetLabel">The label of the task's target files (<see cref="Ports.IHeavyTool.Label"/>), stored in the task record.</param>
     /// <param name="createdDataset">The dataset created for the task at submit (an import), recorded in its write record
     /// from the start (FR-XC-27): a rollback of the task deletes it. Set by the server only, never from request parameters.</param>
-    /// <param name="addsDatasetFiles">Whether the tool records what it adds (<see cref="Ports.IHeavyTool.AddsDatasetFiles"/>):
-    /// its task is queued with a write record, so that only a task queued before the upgrade has none (§8.3).</param>
+    /// <param name="withWriteRecord">Whether the task of the tool has a write record (<see cref="Ports.IHeavyTool.HasWriteRecord"/>:
+    /// it records what it adds, or commits its result): its task is queued with one, so that only a task queued before
+    /// the upgrade has none (§8.3), and a cancel always finds it.</param>
     /// <returns>The task (Hangfire job) id.</returns>
     public static string EnqueueHeavyTask(this IBackgroundJobsProcessor processor, HeavyToolRequest request,
         string? userId, string? entryHash = null, string? requestHash = null,
         string? parentJobId = null, string? workflowExecutionId = null,
         IReadOnlyList<string>? outputPaths = null, string? targetLabel = null,
-        TaskCreatedDataset? createdDataset = null, bool addsDatasetFiles = false)
+        TaskCreatedDataset? createdDataset = null, bool withWriteRecord = false)
     {
         var requestJson = JsonSerializer.Serialize(request);
         var toolId = request.ToolId;
@@ -46,7 +47,7 @@ public static class HeavyTaskJobs
             OutputPathsJson: OutputPathsJson(outputPaths),
             TargetLabel: FitLabel(targetLabel),
             WriteRecordJson: createdDataset is not null ? TaskWriteRecord.ForCreatedDataset(createdDataset).ToJson()
-                : addsDatasetFiles ? new TaskWriteRecord().ToJson()
+                : withWriteRecord ? new TaskWriteRecord().ToJson()
                 : null);
 
         return processor.EnqueueIndexed<HeavyTaskJobWrapper>(

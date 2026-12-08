@@ -37,6 +37,6 @@ public sealed class SystemTaskSubmitter : ISystemTaskSubmitter
         var declared = HeavyToolPaths.Declared(tool, request);
         return _processor.EnqueueHeavyTask(request, userId,
             requestHash: HeavyTaskRequestHash.Of(request, ddb),
-            outputPaths: declared.Outputs, targetLabel: declared.Label, addsDatasetFiles: tool.AddsDatasetFiles);
+            outputPaths: declared.Outputs, targetLabel: declared.Label, withWriteRecord: tool.HasWriteRecord);
     }
 }

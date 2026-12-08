@@ -111,8 +111,8 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
                     await RecordErrorAsync(records.Index, taskId, ex, JobLogText.UserMessage(ex, null));
             }
 
-            // A tool that adds no dataset files has no record; an unknown tool may (a dataset created for it)
-            if (_registry.Resolve(toolId, toolVersion) is not { AddsDatasetFiles: false })
+            // A tool whose task has no write record has nothing to end; an unknown tool may (a dataset created for it)
+            if (_registry.Resolve(toolId, toolVersion) is not { HasWriteRecord: false })
                 await EndWriteRecordAsync(records, taskId, null, final, cancellationToken);
             throw;
         }
@@ -144,10 +144,10 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
                 if (recorder.Enabled)
                     await CommitAsync(records, taskId, recorder, cancellationToken);
             }
-            catch (TaskWriteRecordClosedException) when (recorder.Enabled)
+            catch (TaskWriteRecordClosedException) when (tool.HasWriteRecord)
             {
-                // A commit (the wrapper's or the tool's own, before it deletes its sources) or a write refused by a
-                // cancel request or a rollback: the cancel's, before it deleted the job
+                // A commit (the wrapper's or the tool's own: before it deletes its sources, a rescan at the end of its
+                // scan) or a write refused by a cancel request or a rollback: the cancel's, before it deleted the job
                 EndCancelledRun(records, taskId);
                 throw;
             }
@@ -172,7 +172,7 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
             await progress.CompleteAsync();
             throw;
         }
-        catch (Exception ex) when (recorder.Enabled && JobDeleted(records, taskId))
+        catch (Exception ex) when (tool.HasWriteRecord && JobDeleted(records, taskId))
         {
             // The user cancelled the task (its job is deleted) and it stopped with another exception than a
             // cancellation: its commit or a write was refused by the cancel or its rollback. A cancel, not a failure:
@@ -205,7 +205,7 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
         {
             if (!keepWorkDir)
                 _workDirs.Delete(workDir);
-            if (recorder.Enabled)
+            if (tool.HasWriteRecord)
                 await EndWriteRecordAsync(records, taskId, recorder, failedForGood, cancellationToken);
         }
     }
