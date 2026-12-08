@@ -187,12 +187,15 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         await w.WriteEndElementAsync();
         await w.WriteEndElementAsync();
         await w.WriteElementStringAsync("gml", "axisLabels", NsGml, "Long Lat");
+        // The origin of a RectifiedGrid is its first grid point, the centre of the first cell (GML 3.2, GMLCOV): the
+        // outer corner would move the grid half a pixel, and a client would ask for a subset half a pixel short
+        var (originLon, originLat) = grid.FirstCellCentre(bbox);
         await w.WriteStartElementAsync("gml", "origin", NsGml);
         await w.WriteStartElementAsync("gml", "Point", NsGml);
         await w.WriteAttributeStringAsync("gml", "id", NsGml, gmlId + "_origin");
         w.WriteAttributeString("srsName", srs);
         await w.WriteElementStringAsync("gml", "pos", NsGml,
-            FormattableString.Invariant($"{bbox[0]} {bbox[3]}"));
+            FormattableString.Invariant($"{originLon} {originLat}"));
         await w.WriteEndElementAsync();
         await w.WriteEndElementAsync();
         await w.WriteStartElementAsync("gml", "offsetVector", NsGml);

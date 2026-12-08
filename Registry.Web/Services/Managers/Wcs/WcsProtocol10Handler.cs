@@ -190,9 +190,12 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         await w.WriteEndElementAsync();
         await w.WriteElementStringAsync("gml", "axisName", NsGml, "x");
         await w.WriteElementStringAsync("gml", "axisName", NsGml, "y");
+        // The origin of a RectifiedGrid is its first grid point, the centre of the first cell: GDAL and QGIS place the
+        // coverage from it, so the outer corner would move it half a pixel. The Envelope above is the outer extent
+        var (originLon, originLat) = grid.FirstCellCentre(bbox);
         await w.WriteStartElementAsync("gml", "origin", NsGml);
         await w.WriteElementStringAsync("gml", "pos", NsGml,
-            FormattableString.Invariant($"{bbox[0]} {bbox[3]}"));
+            FormattableString.Invariant($"{originLon} {originLat}"));
         await w.WriteEndElementAsync();
         await w.WriteElementStringAsync("gml", "offsetVector", NsGml,
             FormattableString.Invariant($"{grid.Dx} 0"));

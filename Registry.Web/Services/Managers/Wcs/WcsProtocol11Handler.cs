@@ -173,8 +173,9 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         await w.WriteElementStringAsync("wcs", "GridBaseCRS", null, GridCrs);
         await w.WriteElementStringAsync("wcs", "GridType", null,
             "urn:ogc:def:method:WCS:1.1:2dGridIn2dCrs");
+        var (originLon, originLat) = grid.FirstCellCentre(bbox);
         await w.WriteElementStringAsync("wcs", "GridOrigin", null,
-            FormattableString.Invariant($"{bbox[0] + grid.Dx / 2} {bbox[3] - grid.Dy / 2}"));
+            FormattableString.Invariant($"{originLon} {originLat}"));
         // 2dGridIn2dCrs: one offset vector per grid axis, two coordinates each (east, then south)
         await w.WriteElementStringAsync("wcs", "GridOffsets", null,
             FormattableString.Invariant($"{grid.Dx} 0 0 {-grid.Dy}"));
