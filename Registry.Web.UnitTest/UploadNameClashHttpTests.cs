@@ -26,7 +26,9 @@ namespace Registry.Web.Test;
 /// FR-UPL-03, D-040, AC-023 through HTTP: an upload (<c>POST …/obj</c>, a bundle, the chunked upload) of a name that
 /// exists in its folder is refused with 409, the "already exists" message, <c>conflictPath</c> and <c>noRetry</c>,
 /// before a byte is stored and again at the commit, unless the form field <c>overwrite=true</c> comes before the
-/// file; then the file replaces the entry, in the entry's letter case. A repeated upload id answers from its receipt.
+/// file; then the file replaces the entry, in the entry's letter case. That holds for a single file with no
+/// <c>overwrite</c> field at all too, and the 409 of a single file names <c>overwrite=true</c>. A repeated upload id
+/// answers from its receipt.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~UploadNameClashHttpTests"
 /// </summary>
 [TestFixture]
@@ -101,7 +103,8 @@ public sealed class UploadNameClashHttpTests : IDisposable
         var (status, body) = await SendAsync("/obj", File("single.txt", "new"));
 
         status.ShouldBe(HttpStatusCode.Conflict);
-        body!["detail"]!.GetValue<string>().ShouldBe("A file or folder named 'single.txt' already exists in this folder");
+        body!["detail"]!.GetValue<string>().ShouldBe(
+            "A file or folder named 'single.txt' already exists in this folder. To replace a file, send overwrite=true before its file part");
         body["conflictPath"]!.GetValue<string>().ShouldBe("single.txt");
         body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
         Read("single.txt").ShouldBe("old");
@@ -120,19 +123,74 @@ public sealed class UploadNameClashHttpTests : IDisposable
         Read("replaced.txt").ShouldBe("new");
     }
 
-    // A client from before the overwrite field (a stale tab, a script) saves over its file: one file part and no
-    // overwrite field at all replaces, for one release
+    // The save of a script that never sends the field is a request like any other: the name exists, so it is refused,
+    // and the answer says how to replace the file
     [Test]
-    public async Task Upload_OfOneFileWithoutAnOverwriteField_ReplacesTheFile()
+    public async Task Upload_OfOneFileWithoutAnOverwriteField_Is409WithConflictPath_AndKeepsTheFile()
     {
-        Existing("legacy.txt", "old");
+        Existing("report.txt", "first");
 
-        var (status, body) = await SendAsync("/obj", File("legacy.txt", "new", overwrite: null));
+        var (status, body) = await SendAsync("/obj", File("report.txt", "second", overwrite: null));
 
-        status.ShouldBe(HttpStatusCode.Created);
-        body!["path"]!.GetValue<string>().ShouldBe("legacy.txt");
-        Read("legacy.txt").ShouldBe("new");
+        status.ShouldBe(HttpStatusCode.Conflict);
+        body!["detail"]!.GetValue<string>().ShouldContain("overwrite=true");
+        body["conflictPath"]!.GetValue<string>().ShouldBe("report.txt");
+        body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        Read("report.txt").ShouldBe("first");
         NoTempFiles();
+    }
+
+    [Test]
+    public async Task Upload_OfOneFileWithoutAnOverwriteField_ThenWithOverwrite_ReplacesTheFile()
+    {
+        Existing("report-twice.txt", "first");
+
+        var (refused, _) = await SendAsync("/obj", File("report-twice.txt", "second", overwrite: null));
+        var (replaced, body) = await SendAsync("/obj", File("report-twice.txt", "second", overwrite: true));
+
+        refused.ShouldBe(HttpStatusCode.Conflict);
+        replaced.ShouldBe(HttpStatusCode.Created);
+        body!["path"]!.GetValue<string>().ShouldBe("report-twice.txt");
+        Read("report-twice.txt").ShouldBe("second");
+        NoTempFiles();
+    }
+
+    // The path may come after the file: the name is known only at the commit, which refuses it just the same
+    [Test]
+    public async Task Upload_WithThePathAfterTheFile_OfANameThatExists_Is409AtTheCommit()
+    {
+        Existing("late-path.txt", "first");
+        var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes("second"));
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        content.Add(file, "file", "late-path.txt");
+        content.Add(new StringContent("late-path.txt"), "path");
+
+        var (status, body) = await SendAsync("/obj", content);
+
+        status.ShouldBe(HttpStatusCode.Conflict);
+        body!["detail"]!.GetValue<string>().ShouldContain("overwrite=true");
+        body["conflictPath"]!.GetValue<string>().ShouldBe("late-path.txt");
+        Read("late-path.txt").ShouldBe("first");
+        NoTempFiles();
+    }
+
+    // A client that repeats the id of a refused upload gets the answer it got
+    [Test]
+    public async Task Upload_RepeatedUploadIdOfARefusedFile_AnswersTheRefusalFromItsReceipt()
+    {
+        Existing("receipt-refused.txt", "first");
+
+        var (first, firstBody) = await SendAsync("/obj", File("receipt-refused.txt", "second", overwrite: null),
+            uploadId: "clash-refused-0001");
+        var (again, body) = await SendAsync("/obj", File("receipt-refused.txt", "second", overwrite: null),
+            uploadId: "clash-refused-0001");
+
+        first.ShouldBe(HttpStatusCode.Conflict);
+        again.ShouldBe(HttpStatusCode.Conflict);
+        body!["detail"]!.GetValue<string>().ShouldBe(firstBody!["detail"]!.GetValue<string>());
+        body["conflictPath"]!.GetValue<string>().ShouldBe("receipt-refused.txt");
+        Read("receipt-refused.txt").ShouldBe("first");
     }
 
     [Test]
