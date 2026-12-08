@@ -26,10 +26,12 @@ public static class SlugKeyedRows
     /// <summary>
     /// The job states during which the slugs and the folder of a dataset must not change under its jobs: a queued or
     /// running job names the dataset by the slugs it was queued with (Hangfire arguments, job parameters, the slugs a
-    /// task request carries), so a rename or a move waits until none is left.
+    /// task request carries), so a rename or a move waits until none is left. A task that waits for a slot of its user
+    /// ("Waiting") is one of them: it starts later with the slugs it was submitted with. Every active state of a task
+    /// (the task state catalog of the web project, which this project cannot reference) and Hangfire's "Awaiting".
     /// </summary>
     public static readonly string[] BlockingJobStates =
-        ["Created", "Indexing", "Enqueued", "Scheduled", "Processing", "Awaiting"];
+        ["Created", "Indexing", "Waiting", "Enqueued", "Scheduled", "Processing", "Awaiting"];
 
     /// <summary>
     /// The slug the rows of a deleted dataset move to when it is deleted: no dataset can have it (it does not pass the slug

@@ -12,6 +12,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Datasets;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Shouldly;
@@ -123,6 +124,7 @@ public class JobsAcrossSlugChangesTests
 
     [TestCase("Created")]
     [TestCase("Indexing")]
+    [TestCase("Waiting")]
     [TestCase("Enqueued")]
     [TestCase("Scheduled")]
     [TestCase("Processing")]
@@ -193,6 +195,18 @@ public class JobsAcrossSlugChangesTests
     public void TheRepairAndTheRename_ShareTheRule()
     {
         DatasetJobsRule.RetryReason.ShouldStartWith(DatasetJobsRule.Reason);
-        SlugKeyedRows.BlockingJobStates.ShouldBe(["Created", "Indexing", "Enqueued", "Scheduled", "Processing", "Awaiting"]);
+        SlugKeyedRows.BlockingJobStates.ShouldBe(
+            ["Created", "Indexing", "Waiting", "Enqueued", "Scheduled", "Processing", "Awaiting"]);
+    }
+
+    /// <summary>
+    /// Every state a task is in until it ends blocks the changes of the slugs of its dataset, and Hangfire's Awaiting (a
+    /// continuation not started yet): the two lists live in two projects, so this ties them. A task that waits for a slot
+    /// of its user starts later with the slugs it was submitted with.
+    /// </summary>
+    [Test]
+    public void TheBlockingStates_AreEveryActiveTaskState_AndAwaiting()
+    {
+        SlugKeyedRows.BlockingJobStates.ShouldBe([.. TaskStateCatalog.Active, "Awaiting"], ignoreOrder: true);
     }
 }

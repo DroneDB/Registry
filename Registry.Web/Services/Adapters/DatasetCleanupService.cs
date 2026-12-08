@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Registry.Common;
 using Registry.Ports;
 using Registry.Web.Data;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.PlatformTasks;
@@ -91,9 +92,12 @@ public class DatasetCleanupService
             .Select(j => new { j.JobId, j.CurrentState, j.WorkerServerId })
             .ToArrayAsync();
 
-        // 1. Stop the jobs that are queued or running
+        // 1. Stop the jobs that are queued or running. The tasks that wait for a slot of their user go first: the stop of
+        //    a running task of the same user frees a slot, which starts the oldest waiting task, and one of this dataset
+        //    must never start
         var cancelledCount = 0;
-        foreach (var job in rows.Where(j => SlugKeyedRows.BlockingJobStates.Contains(j.CurrentState)))
+        foreach (var job in rows.Where(j => SlugKeyedRows.BlockingJobStates.Contains(j.CurrentState))
+                     .OrderBy(j => j.CurrentState == TaskStateCatalog.Waiting ? 0 : 1))
             await BestEffort.RunAsync(async () =>
             {
                 if (await _canceller.CancelAsync(job.JobId, orgSlug, dsSlug))

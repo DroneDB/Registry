@@ -64,6 +64,7 @@ public class DatasetCleanupServiceTest : TestBase
 
     /// <summary>Every blocking state is stopped, Indexing too (the cleanup used to keep a list of its own without it).</summary>
     [TestCase("Indexing")]
+    [TestCase("Waiting")]
     [TestCase("Awaiting")]
     [TestCase("Scheduled")]
     [TestCase("Enqueued")]
