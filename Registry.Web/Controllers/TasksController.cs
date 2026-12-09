@@ -1,9 +1,11 @@
 using System;
 using System.ComponentModel.DataAnnotations;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using Registry.Web.Attributes;
 using Registry.Web.Models;
 using Registry.Web.Models.DTO;
@@ -82,6 +84,11 @@ public class TasksController : ControllerBaseEx
     /// <summary>Seconds between keep-alive comments of the task event stream (the API reference of <see cref="Events"/> says 25).</summary>
     public const int EventStreamHeartbeatSeconds = 25;
 
+    /// <summary>How long a client of the task event stream waits before it reconnects (its <c>retry</c> field).</summary>
+    public static readonly TimeSpan EventStreamReconnectDelay = TimeSpan.FromSeconds(5);
+
+    private static readonly ServerSentEvent TasksChanged = new("tasks", "{}");
+
     /// <summary>
     /// Server-sent events of the dataset's task list.
     /// </summary>
@@ -89,58 +96,25 @@ public class TasksController : ControllerBaseEx
     /// A <c>tasks</c> event is sent whenever the dataset's task list changes.
     /// The Hub refreshes the list (a conditional GET) on each event instead of polling. A comment
     /// line is sent every 25 seconds so proxies keep the
-    /// connection open; <c>X-Accel-Buffering: no</c> keeps nginx from buffering the stream.
+    /// connection open; <c>X-Accel-Buffering: no</c> keeps nginx from buffering the stream. The stream ends when the
+    /// server stops: the client reconnects, to the next instance after a restart.
     /// </remarks>
     [AllowWhileDatasetBusy]
     [HttpGet("events", Name = nameof(TasksController) + "." + nameof(Events))]
-    [Produces("text/event-stream")]
+    [Produces(ServerSentEvents.ContentType)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task Events([FromRoute, Required] string orgSlug, [FromRoute, Required] string dsSlug,
-        CancellationToken ct)
+        [FromServices] IHostApplicationLifetime lifetime, CancellationToken ct)
     {
-        var changed = System.Threading.Channels.Channel.CreateBounded<bool>(
-            new System.Threading.Channels.BoundedChannelOptions(1)
-            {
-                FullMode = System.Threading.Channels.BoundedChannelFullMode.DropWrite
-            });
-        using var subscription = await _tasksManager.SubscribeAsync(orgSlug, dsSlug, () => changed.Writer.TryWrite(true));
+        // One pending change is enough: the client refreshes the whole list on each event
+        var changed = Channel.CreateBounded<ServerSentEvent>(
+            new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        using var subscription = await _tasksManager.SubscribeAsync(orgSlug, dsSlug,
+            () => changed.Writer.TryWrite(TasksChanged));
 
-        Response.ContentType = "text/event-stream";
-        Response.Headers.CacheControl = "no-cache";
-        Response.Headers["X-Accel-Buffering"] = "no";
-
-        // Reconnect after 5 s if the stream drops
-        await Response.WriteAsync("retry: 5000\n\n", ct);
-        await Response.Body.FlushAsync(ct);
-
-        var id = 0;
-        try
-        {
-            while (!ct.IsCancellationRequested)
-            {
-                using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                heartbeat.CancelAfter(TimeSpan.FromSeconds(EventStreamHeartbeatSeconds));
-                bool hasChange;
-                try
-                {
-                    hasChange = await changed.Reader.WaitToReadAsync(heartbeat.Token);
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                {
-                    hasChange = false;
-                }
-
-                if (hasChange && changed.Reader.TryRead(out _))
-                    await Response.WriteAsync($"id: {++id}\nevent: tasks\ndata: {{}}\n\n", ct);
-                else
-                    await Response.WriteAsync(": ping\n\n", ct);
-                await Response.Body.FlushAsync(ct);
-            }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // The client went away
-        }
+        await ServerSentEvents.WriteAsync(Response, changed.Reader,
+            TimeSpan.FromSeconds(EventStreamHeartbeatSeconds), EventStreamReconnectDelay, ct,
+            lifetime.ApplicationStopping);
     }
 
     // ---- POST /tasks/clear ------------------------------------------------

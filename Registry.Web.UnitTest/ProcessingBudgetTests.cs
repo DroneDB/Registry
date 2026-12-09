@@ -261,8 +261,10 @@ public class ProcessingBudgetTests
         servers.Length.ShouldBe(3);
         using var provider = services.BuildServiceProvider();
         // Hangfire builds each server's options in its registration callback: read them from the hosted
-        // services it creates (not started)
-        var options = provider.GetServices<IHostedService>().Select(ServerOptions).ToArray();
+        // services it creates (not started), each one inside the service that stops it within the host's timeout
+        var options = provider.GetServices<IHostedService>()
+            .Select(s => ServerOptions(s.ShouldBeOfType<JobServerHostedService>().Inner
+                .ShouldBeOfType<BackgroundJobServerHostedService>())).ToArray();
         options.Select(o => (string.Join(",", o.Queues), o.WorkerCount)).ShouldBe([
             (JobQueues.Builds, budget.HeavyWorkers),
             (JobQueues.Rebuilds, 1),

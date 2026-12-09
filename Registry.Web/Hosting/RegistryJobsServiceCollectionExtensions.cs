@@ -78,13 +78,16 @@ public static class RegistryJobsServiceCollectionExtensions
     /// The Hangfire servers of a job-executing host, sized by the host budget
     /// (<see cref="HostResourceBudget.Processing"/>): one for the <see cref="JobQueues.Builds"/> queue with
     /// the heavy workers, one for the <see cref="JobQueues.Rebuilds"/> queue with a single worker, one for the other
-    /// queues with the light workers.
+    /// queues with the light workers. Each one's hosted service is a <see cref="JobServerHostedService"/>: a stop that
+    /// ran out of the host's shutdown timeout before it reached the servers is not a failure of the stop.
     /// </summary>
     public static IServiceCollection AddJobServers(this IServiceCollection services)
     {
+        var first = services.Count;
         services.AddHangfireServer((sp, options) => ConfigureBuildsServer(options, JobBudget(sp)));
         services.AddHangfireServer((sp, options) => ConfigureRebuildsServer(options));
         services.AddHangfireServer((sp, options) => ConfigureJobsServer(options, JobBudget(sp)));
+        JobServerHostedService.WrapFrom(services, first);
         return services;
     }
 
