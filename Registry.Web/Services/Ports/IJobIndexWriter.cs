@@ -44,6 +44,15 @@ public interface IJobIndexWriter
     Task UpdateStateAsync(string jobId, string newState, DateTime changedAtUtc, CancellationToken ct = default);
 
     /// <summary>
+    /// The start of a run that takes the place of a lost one (<see cref="Jobs.LostRun"/>): the state change to
+    /// <c>Processing</c> of <see cref="UpdateStateAsync"/>, except that the task keeps its first start
+    /// (<c>ProcessingAtUtc</c>: its duration counts every run, and its wait only the time before the first), and its log
+    /// gets <see cref="Jobs.LostRun.Note"/> at <paramref name="changedAtUtc"/>, after the lines of the lost run it stored.
+    /// </summary>
+    /// <returns>When the lost run started (its change to <c>Processing</c>); null when the row is missing or was not Processing.</returns>
+    Task<DateTime?> StartAfterLostRunAsync(string jobId, DateTime changedAtUtc, CancellationToken ct = default);
+
+    /// <summary>
     /// Same state change as <see cref="UpdateStateAsync"/> (state timestamps, error clearing, cache
     /// invalidation), applied only while the row is still in one of <paramref name="expectedCurrentStates"/>.
     /// The guard is evaluated atomically by the database on relational providers, so a concurrent

@@ -253,8 +253,10 @@ public sealed class TaskRollback : ITaskRollback
         var complete = true;
         if (claimed != null)
         {
-            _log.LogWarning("Task {TaskId} runs again after a run that was lost: deleting the {Paths} path(s) it created",
-                taskId, claimed.Datasets.Sum(d => d.Paths.Count));
+            // A designed cleanup: the loss is logged where the new run starts, at the level of its cause
+            // (JobIndexStateFilter), and a path that cannot go is a warning of its own
+            _log.LogInformation("Task {TaskId} runs again after a run that was lost: deleting the {Paths} path(s) it " +
+                                "created", taskId, claimed.Datasets.Sum(d => d.Paths.Count));
             complete = await DeleteWritesAsync(taskId, claimed.Datasets, ct);
         }
 

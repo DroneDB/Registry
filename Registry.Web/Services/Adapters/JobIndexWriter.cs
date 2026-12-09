@@ -11,6 +11,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Models;
 using Registry.Web.Services.Caching;
 using Registry.Web.Services.HeavyTasks;
+using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 
@@ -287,18 +288,37 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
         return updated > 0;
     }
 
-    public async Task UpdateStateAsync(string jobId, string newState, DateTime changedAtUtc,
+    public Task UpdateStateAsync(string jobId, string newState, DateTime changedAtUtc,
+        CancellationToken ct = default) =>
+        ChangeRowAsync(jobId, ji => ApplyStateChange(ji, newState, changedAtUtc), ct);
+
+    public async Task<DateTime?> StartAfterLostRunAsync(string jobId, DateTime changedAtUtc,
         CancellationToken ct = default)
+    {
+        DateTime? lostRunStart = null;
+        await ChangeRowAsync(jobId, ji =>
+        {
+            lostRunStart = ji.CurrentState == ProcessingState.StateName ? ji.LastStateChangeUtc : null;
+            var firstStart = ji.ProcessingAtUtc;
+            ApplyStateChange(ji, ProcessingState.StateName, changedAtUtc);
+            ji.ProcessingAtUtc = firstStart ?? changedAtUtc;
+            ji.LogTailJson = LogTailSnapshot.AppendLine(ji.LogTailJson, LostRun.Note, changedAtUtc);
+        }, ct);
+        return lostRunStart;
+    }
+
+    // A change of the tracked row of the job, saved, and the task list of its dataset invalidated; none when it is missing
+    private async Task ChangeRowAsync(string jobId, Action<JobIndex> change, CancellationToken ct)
     {
         var ji = await db.JobIndices.AsTracking().FirstOrDefaultAsync(x => x.JobId == jobId, ct);
         if (ji is null)
         {
             // We are not interested in creating a new entry here if it doesn't exist
-            log.LogInformation("JobIndexWriter.UpdateStateAsync: no existing JobIndex for job {JobId}", jobId);
+            log.LogInformation("JobIndexWriter: no existing JobIndex for job {JobId}", jobId);
             return;
         }
 
-        ApplyStateChange(ji, newState, changedAtUtc);
+        change(ji);
 
         try
         {

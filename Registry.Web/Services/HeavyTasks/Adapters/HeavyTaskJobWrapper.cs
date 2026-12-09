@@ -118,9 +118,8 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
             throw;
         }
 
-        var (tool, request, workDir, ddb, execCtx, recorder) = prepared;
+        var (tool, request, workDir, ddb, execCtx, recorder, logBuffer) = prepared;
         using var ownedRecorder = recorder;
-        var logBuffer = new LogRingBuffer(_settings.LogTailMaxLines, _settings.LogTailMaxBytes);
         await using var progress = new HangfireProgressSink(ctx, _scopeFactory, logBuffer, taskId,
             _settings.ProgressUpdateThrottleSeconds, _sinkLog);
 
@@ -221,8 +220,11 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
         HeavyToolRequest request, IDDB ddb, CancellationToken ct)
     {
         var start = await records.Rollback.StartAttemptAsync(taskId, RetryCountOf(ctx), ct);
+        // The loss itself is logged where the run starts, at the level of its cause (JobIndexStateFilter): its cleanup
+        // is a designed outcome
         if (start == TaskAttemptStart.LostRunRolledBack)
-            _log.LogWarning("Task {TaskId} runs again after a run that was lost: what that run wrote was deleted", taskId);
+            _log.LogInformation("Task {TaskId} runs again after a run that was lost: what that run wrote was deleted",
+                taskId);
         else if (start == TaskAttemptStart.CommittedLost)
             throw CommittedLost(records.Rollback, taskId, tool, request, ddb);
     }
@@ -321,9 +323,9 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
             return null;
         });
 
-    /// <summary>What a task needs to run, resolved before its work folder exists.</summary>
+    /// <summary>What a task needs to run, resolved before its work folder exists; its log continues the one it stored.</summary>
     private sealed record Prepared(IHeavyTool Tool, HeavyToolRequest Request, string? WorkDir, IDDB Ddb,
-        HeavyToolExecutionContext ExecCtx, TaskWriteRecorder Recorder);
+        HeavyToolExecutionContext ExecCtx, TaskWriteRecorder Recorder, LogRingBuffer Log);
 
     private async Task<Prepared> PrepareAsync(string toolId, string toolVersion, string requestJson, PerformContext ctx,
         HeavyTaskDatasetServices services, HeavyTaskRecords records, string taskId, CancellationToken cancellationToken)
@@ -359,7 +361,10 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
             await QueuedBeforeOverwriteRuleAsync(db, taskId, cancellationToken));
         var execCtx = new HeavyToolExecutionContext(ddb, dataset, _log, run, services.Scheduler, services.Builds,
             services.Storage);
-        return new Prepared(tool, request, workDir, ddb, execCtx, recorder);
+        // The lines of a lost run and the note of its loss, or of an attempt that runs again, stay before this run's
+        var log = await LogRingBuffer.ContinuingAsync(db, taskId, _settings.LogTailMaxLines, _settings.LogTailMaxBytes,
+            cancellationToken);
+        return new Prepared(tool, request, workDir, ddb, execCtx, recorder, log);
     }
 
     // The sources the tool deletes after its commit; none when the request cannot tell (the tool fails on it later)

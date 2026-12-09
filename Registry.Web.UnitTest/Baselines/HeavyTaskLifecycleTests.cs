@@ -398,6 +398,35 @@ public class HeavyTaskLifecycleTests
         last.Lvl.ShouldBe("warn");
     }
 
+    // A run after a lost one (or after an attempt that runs again) continues the log its task stored: the lines of the
+    // lost run and the note of its loss stay before its own, and the cursor goes on from theirs
+    [Test]
+    public async Task ARun_ContinuesTheLogItsTaskStored_AfterTheNoteOfALostRun()
+    {
+        var lost = new LogRingBuffer();
+        lost.Append("Masking the borders of big.tif");
+        lost.Append("50%: writing");
+        using (var context = _db.NewContext())
+        {
+            context.JobIndices.Add(new JobIndex
+            {
+                JobId = TaskId, OrgSlug = Org, DsSlug = Ds, ToolId = "t", CurrentState = "Processing",
+                CreatedAtUtc = DateTime.UtcNow,
+                LogTailJson = LogTailSnapshot.AppendLine(lost.ToJson(), LostRun.Note, DateTime.UtcNow)
+            });
+            context.SaveChanges();
+        }
+
+        var tool = new Tool((_, _) => throw new DdbBusyException("The index is busy"));
+        await Should.ThrowAsync<DdbBusyException>(() =>
+            Wrapper(tool).Run("t", "1", Request(), Context(retryCount: 0), CancellationToken.None));
+
+        var log = LogTailSnapshot.Parse(_logTail);
+        log.Lines.Select(l => l.Msg).ShouldBe(["Masking the borders of big.tif", "50%: writing", LostRun.Note,
+            "Retrying: The index is busy"]);
+        log.Cursor.ShouldBe(4);
+    }
+
     // The last attempt: the same error is final, recorded and logged as the failure
     [Test]
     public async Task ARetriableFailureWithoutAttemptsLeft_IsFinal()

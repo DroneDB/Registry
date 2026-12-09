@@ -1,7 +1,11 @@
 using System;
+using System.Threading;
 using Hangfire.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Registry.Common;
+using Registry.Web.Data;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
@@ -30,8 +34,19 @@ public sealed class BuildLogCaptureFilter(
 
         // The job retrieves this buffer from context.Items and appends each
         // console line to it; we flush it to the JobIndex when the job ends.
-        context.Items[BufferKey] = new LogRingBuffer();
+        context.Items[BufferKey] = ContinuedLog(context.BackgroundJob!.Id);
     }
+
+    // The buffer continues the log the job index stored for the job: the lines of a lost run and the note of its loss
+    // (LostRun), or of an attempt that runs again. One that cannot be read starts empty, as the log is best-effort
+    private LogRingBuffer ContinuedLog(string jobId) =>
+        BestEffort.Get(() => scopes.RunAsync<RegistryContext, LogRingBuffer>(db => LogRingBuffer.ContinuingAsync(db,
+                jobId, LogRingBuffer.DefaultMaxLines, LogRingBuffer.DefaultMaxBytes, CancellationToken.None))
+            .GetAwaiter().GetResult(), ex =>
+        {
+            log.LogDebug(ex, "BuildLogCaptureFilter: cannot read the stored log of job {JobId}", jobId);
+            return new LogRingBuffer();
+        });
 
     public void OnPerformed(PerformedContext context)
     {
