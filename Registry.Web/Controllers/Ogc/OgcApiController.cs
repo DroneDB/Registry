@@ -75,8 +75,10 @@ public class OgcApiController : ControllerBaseEx
         [FromQuery] int limit = 10,
         [FromQuery] int offset = 0, CancellationToken ct = default)
     {
+        // The binding reads an empty bbox as none; the shared reader refuses it, as every OGC service does
+        bbox ??= OgcRequestParser.GetValue(Request.Query, "bbox");
         double[]? bboxArr = null;
-        if (!string.IsNullOrWhiteSpace(bbox))
+        if (bbox != null)
         {
             var parsed = OgcRequestParser.ParseBbox(bbox, "CRS:84", null);
             bboxArr = parsed.Bbox;

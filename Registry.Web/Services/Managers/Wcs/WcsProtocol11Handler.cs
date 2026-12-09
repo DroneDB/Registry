@@ -225,26 +225,26 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
     public async Task<WcsCoverageResult> GetCoverageAsync(string orgSlug, string dsSlug, IQueryCollection query,
         CancellationToken ct = default)
     {
-        var coverageId = OgcRequestParser.GetRequired(query, "Identifier");
-        var format = OgcRequestParser.GetRequired(query, "FORMAT");
+        var coverageId = OgcRequestParser.GetRequiredValue(query, "Identifier");
+        var format = OgcRequestParser.GetRequiredValue(query, "FORMAT");
         if (!WcsConformance.SupportedFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
             throw new OgcException("InvalidParameterValue",
                 $"format '{format}' is not supported", 400, "format");
 
         // WCS 1.1: BoundingBox=min1,min2,max1,max2,<crs>, in the order of the axes of the CRS (OWS Common 1.1): latitude
         // first for urn:ogc:def:crs:EPSG::4326. The output grid is in GridBaseCRS, the CRS of the box when not given
-        var boundingBox = OgcRequestParser.GetRequired(query, "BoundingBox");
+        var boundingBox = OgcRequestParser.GetRequiredValue(query, "BoundingBox");
         var (written, boxReference) = OgcRequestParser.ParseBbox(boundingBox);
         var boxCrs = SupportedCrs(boxReference, "BoundingBox");
-        var gridBase = OgcRequestParser.Get(query, "GridBaseCRS");
-        var gridCrs = string.IsNullOrWhiteSpace(gridBase) ? boxCrs : SupportedCrs(gridBase, "GridBaseCRS");
+        var gridBase = OgcRequestParser.GetValue(query, "GridBaseCRS");
+        var gridCrs = gridBase == null ? boxCrs : SupportedCrs(gridBase, "GridBaseCRS");
         var bbox = boxCrs.Project(boxCrs.EastNorth(written), gridCrs);
 
         // Honour GridOffsets when present to derive the size; otherwise auto-size. With a grid the box is that of its
         // grid points, the centres of the outer pixels (OGC 07-067r5, as GDAL's and QGIS's clients send it): the region
         // is that box and half a pixel more on every side, which is as many pixels as the grid has
         int width = 0, height = 0;
-        if (TryReadGridSteps(OgcRequestParser.Get(query, "GridOffsets"), gridCrs, out var stepEast, out var stepNorth))
+        if (TryReadGridSteps(OgcRequestParser.GetValue(query, "GridOffsets"), gridCrs, out var stepEast, out var stepNorth))
         {
             bbox = [bbox[0] - stepEast / 2, bbox[1] - stepNorth / 2, bbox[2] + stepEast / 2, bbox[3] + stepNorth / 2];
             (width, height) = new WcsGrid(0, 0, stepEast, stepNorth).SizeOf(bbox);
@@ -256,7 +256,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         // OGC 07-067r5 §9.3.2.4 - optional band subset via RangeSubset.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
         var bands = WcsRangeSubsetParser.ParseRangeSubset11(
-            OgcRequestParser.Get(query, "RangeSubset"), WcsCoverageBands.From(info));
+            OgcRequestParser.GetValue(query, "RangeSubset"), WcsCoverageBands.From(info));
 
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, format, bands, bboxCrs: gridCrs, ct: ct);
         return new WcsCoverageResult(bytes, format);

@@ -14,7 +14,8 @@ namespace Registry.Web.Utilities.Ogc;
 public static class OgcRequestParser
 {
     /// <summary>
-    /// Case-insensitive query-string lookup. Returns null when missing.
+    /// Case-insensitive query-string lookup, as sent: null when missing, empty when named without a value (the values
+    /// of the operation are read with <see cref="GetValue"/>, which refuses that).
     /// When a key appears multiple times (or with different casings), the first
     /// non-empty value is returned (CITE test suites duplicate KVP names on purpose
     /// when probing case-insensitivity; OGC semantics treat the parameter as a
@@ -37,17 +38,70 @@ public static class OgcRequestParser
         return firstMatch;
     }
 
-    /// <summary>First value among <paramref name="keys"/> (alias resolution).</summary>
+    /// <summary>
+    /// The value of a parameter of the operation (a size, a format, a CRS, a box, a count, a result type...): null when
+    /// the request does not name it, so that it takes its default or is reported missing. A parameter named with an
+    /// empty value (<c>WIDTH=</c>) is a value that is not one of those the parameter takes: it is refused, never read
+    /// as missing (that would serve the default the client did not ask for). The keys that name the service, the
+    /// operation and the version (SERVICE, REQUEST, VERSION, ACCEPTVERSIONS) are read with <see cref="Get"/>: without a
+    /// value there is no operation, which OWS Common reports as a missing parameter.
+    /// </summary>
+    /// <param name="q">The query of the request.</param>
+    /// <param name="key">The parameter, in any case.</param>
+    /// <param name="locator">The locator of the refusal (the key when not given).</param>
+    /// <exception cref="OgcException">InvalidParameterValue (400) for an empty value.</exception>
+    public static string? GetValue(IQueryCollection q, string key, string? locator = null)
+    {
+        var v = Get(q, key);
+        if (v != null && string.IsNullOrWhiteSpace(v))
+            throw EmptyValue(key, locator);
+        return v;
+    }
+
+    /// <summary>The value of a parameter that the operation requires (<see cref="GetValue"/>).</summary>
+    /// <exception cref="OgcException">MissingParameterValue (400) when the request does not name it,
+    /// InvalidParameterValue (400) for an empty value.</exception>
+    public static string GetRequiredValue(IQueryCollection q, string key, string? locator = null) =>
+        GetValue(q, key, locator) ?? throw new OgcException("MissingParameterValue",
+            $"Missing required parameter '{locator ?? key}'", 400, locator ?? key);
+
+    /// <summary>Every value of a parameter that the request may repeat (the SUBSET of WCS 2.0), none when it does
+    /// not name it.</summary>
+    /// <exception cref="OgcException">InvalidParameterValue (400) when one of them is empty.</exception>
+    public static string[] GetValues(IQueryCollection q, string key)
+    {
+        var values = new List<string>();
+        foreach (var kv in q)
+        {
+            if (!string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var v in kv.Value)
+            {
+                if (string.IsNullOrWhiteSpace(v))
+                    throw EmptyValue(key, null);
+                values.Add(v);
+            }
+        }
+        return [.. values];
+    }
+
+    private static OgcException EmptyValue(string key, string? locator) =>
+        new("InvalidParameterValue", $"Parameter '{locator ?? key}' has an empty value", 400, locator ?? key);
+
+    /// <summary>The value of the first of <paramref name="keys"/> (aliases) that the request names
+    /// (<see cref="GetValue"/>).</summary>
     public static string? GetAny(IQueryCollection q, params string[] keys)
     {
         foreach (var key in keys)
         {
-            var v = Get(q, key);
-            if (!string.IsNullOrWhiteSpace(v)) return v;
+            var v = GetValue(q, key);
+            if (v != null) return v;
         }
         return null;
     }
 
+    /// <summary>The value of <paramref name="key"/>, which names the operation (REQUEST): without one, or with an empty
+    /// one, MissingParameterValue.</summary>
     public static string GetRequired(IQueryCollection q, string key)
     {
         var v = Get(q, key);
@@ -56,13 +110,24 @@ public static class OgcRequestParser
         return v;
     }
 
+    /// <summary>
+    /// The integer value of <paramref name="key"/> (<see cref="GetValue"/>), <paramref name="defaultValue"/> when the
+    /// request does not name it. A value outside [<paramref name="min"/>, <paramref name="max"/>] is refused, never
+    /// served as the nearest one, which is another request than the client's.
+    /// </summary>
+    /// <exception cref="OgcException">InvalidParameterValue (400) for an empty value, one that is not an integer or one
+    /// outside the range.</exception>
     public static int GetInt(IQueryCollection q, string key, int defaultValue, int min = int.MinValue, int max = int.MaxValue)
     {
-        var v = Get(q, key);
-        if (string.IsNullOrWhiteSpace(v)) return defaultValue;
+        var v = GetValue(q, key);
+        if (v == null) return defaultValue;
         if (!int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
             throw new OgcException("InvalidParameterValue", $"Parameter '{key}' is not an integer", 400, key);
-        return Math.Clamp(parsed, min, max);
+        if (parsed < min || parsed > max)
+            throw new OgcException("InvalidParameterValue", max == int.MaxValue
+                ? FormattableString.Invariant($"Parameter '{key}' must be at least {min}")
+                : FormattableString.Invariant($"Parameter '{key}' must be in [{min},{max}]"), 400, key);
+        return parsed;
     }
 
     public static string[]? GetList(IQueryCollection q, string key, char sep = ',')

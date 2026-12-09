@@ -445,6 +445,54 @@ public class WfsFeatureQueryTests
         QueryOf(root.Attribute("previous")!.Value)["STARTINDEX"].ShouldBe("24500");
     }
 
+    // A page past the last feature: its previous page is the last page that has features, not the page just before it,
+    // which would be past the end too (25,036 features: the last 2 from 25,034)
+    [Test]
+    public async Task APagePastTheEnd_NamesTheLastPageWithFeaturesAsPrevious()
+    {
+        var root = XDocument.Parse(await Kvp(GetFeature("&COUNT=2&STARTINDEX=30000"))).Root!;
+
+        root.Attribute("next").ShouldBeNull();
+        var previous = QueryOf(root.Attribute("previous")!.Value);
+        (previous["STARTINDEX"], previous["COUNT"]).ShouldBe(("25034", "2"));
+    }
+
+    [Test]
+    public async Task APagePastTheEnd_OfNoMatch_NamesNoPage()
+    {
+        _wrapper.Setup(w => w.CountVector(Gpkg, It.IsAny<VectorQuery>())).Returns(0);
+
+        var root = XDocument.Parse(await Kvp(GetFeature("&COUNT=2&STARTINDEX=10"))).Root!;
+
+        root.Attribute("next").ShouldBeNull();
+        root.Attribute("previous").ShouldBeNull();
+    }
+
+    // The XML request reads its paging by the same rule: a negative startIndex was served from 0
+    [TestCase("startIndex=\"-1\"", "STARTINDEX")]
+    [TestCase("startIndex=\"\"", "STARTINDEX")]
+    [TestCase("count=\"\"", "COUNT")]
+    [TestCase("resultType=\"\"", "resultType")]
+    public async Task AnXmlRequest_AWrongOrEmptyPagingValue_IsInvalidParameterValue(string attribute, string locator)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.Path = $"/orgs/{Org}/ds/{Ds}/wfs";
+        http.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            $"<wfs:GetFeature service=\"WFS\" version=\"2.0.0\" {attribute} xmlns:wfs=\"http://www.opengis.net/wfs/2.0\">" +
+            $"<wfs:Query typeNames=\"{TypeName}\"/></wfs:GetFeature>"));
+        var controller = new Registry.Web.Controllers.Ogc.WfsController(CreateWfs(http))
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http }
+        };
+
+        var ex = await Should.ThrowAsync<OgcException>(() => controller.PostXml(Org, Ds, CancellationToken.None));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.Locator.ShouldBe(locator);
+        _wrapper.Verify(w => w.QueryVector(It.IsAny<string>(), It.IsAny<VectorQuery>()), Times.Never);
+    }
+
     private static readonly double[] TheBoxLongitudeFirst = [9.15, 45.40, 9.16, 45.41];
 
     // The pages a client follows from a request without COUNT add up to numberMatched, each feature on one page
@@ -482,7 +530,17 @@ public class WfsFeatureQueryTests
     [TestCase("&COUNT=0", "COUNT")]
     [TestCase("&MAXFEATURES=-5", "MAXFEATURES")]
     [TestCase("&RESULTTYPE=everything", "resultType")]
-    public async Task AWrongCountOrResultType_IsInvalidParameterValue(string parameters, string locator)
+    [TestCase("&STARTINDEX=-1", "STARTINDEX")]
+    [TestCase("&STARTINDEX=first", "STARTINDEX")]
+    [TestCase("&RESULTTYPE=", "resultType")]
+    [TestCase("&COUNT=", "COUNT")]
+    [TestCase("&MAXFEATURES=", "MAXFEATURES")]
+    [TestCase("&STARTINDEX=", "STARTINDEX")]
+    [TestCase("&OUTPUTFORMAT=", "outputFormat")]
+    [TestCase("&SRSNAME=", "srsName")]
+    [TestCase("&BBOX=", "BBOX")]
+    [TestCase("&STOREDQUERY_ID=", "STOREDQUERY_ID")]
+    public async Task AWrongOrEmptyValue_IsInvalidParameterValue(string parameters, string locator)
     {
         var ex = await Should.ThrowAsync<OgcException>(() => Kvp(GetFeature(parameters)));
 

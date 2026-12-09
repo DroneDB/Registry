@@ -59,11 +59,11 @@ public class WmsController : ControllerBaseEx
                     throw new OgcException("MissingParameterValue", "VERSION is required for GetMap", 400, "VERSION");
                 var layers = OgcRequestParser.GetList(q, "LAYERS") ?? [];
                 var styles = OgcRequestParser.GetList(q, "STYLES") ?? [];
-                var crs = OgcRequestParser.Get(q, version == "1.3.0" ? "CRS" : "SRS") ?? "EPSG:4326";
+                var crs = Crs(q, version);
                 // As sent: WmsValidator refuses a size outside [1, MaxDim] (never drawn at another size)
                 var width = OgcRequestParser.GetInt(q, "WIDTH", 256);
                 var height = OgcRequestParser.GetInt(q, "HEIGHT", 256);
-                var format = OgcRequestParser.Get(q, "FORMAT") ?? "image/png";
+                var format = OgcRequestParser.GetValue(q, "FORMAT") ?? "image/png";
 
                 // Validate cheap parameters BEFORE BBOX parsing so the most common
                 // CITE failure modes (missing CRS, bad FORMAT, oversized WIDTH/HEIGHT)
@@ -74,10 +74,10 @@ public class WmsController : ControllerBaseEx
                 WmsValidator.ValidateMapFormat(format);
                 WmsValidator.ValidateDimensions(width, height);
 
-                var bboxStr = OgcRequestParser.GetRequired(q, "BBOX");
+                var bboxStr = OgcRequestParser.GetRequiredValue(q, "BBOX");
                 var (bbox, resolvedCrs) = OgcRequestParser.ParseBbox(bboxStr, crs, version);
-                var bg = OgcRequestParser.Get(q, "BGCOLOR");
-                var trans = string.Equals(OgcRequestParser.Get(q, "TRANSPARENT"), "TRUE",
+                var bg = OgcRequestParser.GetValue(q, "BGCOLOR");
+                var trans = string.Equals(OgcRequestParser.GetValue(q, "TRANSPARENT"), "TRUE",
                     StringComparison.OrdinalIgnoreCase);
                 var bytes = await _mgr.GetMapAsync(orgSlug, dsSlug, layers, styles, bbox, resolvedCrs,
                     width, height, format, bg, trans, ct: ct);
@@ -91,26 +91,26 @@ public class WmsController : ControllerBaseEx
                                   ?? [];
                 if (queryLayers.Length == 0)
                     throw new OgcException("MissingParameterValue", "QUERY_LAYERS required", 400, "QUERY_LAYERS");
-                var crs = OgcRequestParser.Get(q, version == "1.3.0" ? "CRS" : "SRS") ?? "EPSG:4326";
+                var crs = Crs(q, version);
                 // As sent: WmsValidator refuses a size outside [1, MaxDim] (never drawn at another size)
                 var width = OgcRequestParser.GetInt(q, "WIDTH", 256);
                 var height = OgcRequestParser.GetInt(q, "HEIGHT", 256);
                 WmsValidator.ValidateCrs(crs);
                 WmsValidator.ValidateDimensions(width, height);
 
-                var bboxStr = OgcRequestParser.GetRequired(q, "BBOX");
+                var bboxStr = OgcRequestParser.GetRequiredValue(q, "BBOX");
                 var (bbox, resolvedCrs) = OgcRequestParser.ParseBbox(bboxStr, crs, version);
                 var iKey = version == "1.3.0" ? "I" : "X";
                 var jKey = version == "1.3.0" ? "J" : "Y";
-                var iRaw = OgcRequestParser.GetRequired(q, iKey);
-                var jRaw = OgcRequestParser.GetRequired(q, jKey);
+                var iRaw = OgcRequestParser.GetRequiredValue(q, iKey);
+                var jRaw = OgcRequestParser.GetRequiredValue(q, jKey);
                 if (!int.TryParse(iRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var i)
                     || i < 0 || i >= width)
                     throw new OgcException("InvalidPoint", FormattableString.Invariant($"{iKey} must be in [0,{width - 1}]"), 400, iKey);
                 if (!int.TryParse(jRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var j)
                     || j < 0 || j >= height)
                     throw new OgcException("InvalidPoint", FormattableString.Invariant($"{jKey} must be in [0,{height - 1}]"), 400, jKey);
-                var info = OgcRequestParser.Get(q, "INFO_FORMAT") ?? "application/json";
+                var info = OgcRequestParser.GetValue(q, "INFO_FORMAT") ?? "application/json";
                 WmsValidator.ValidateInfoFormat(info);
                 var body = await _mgr.GetFeatureInfoAsync(orgSlug, dsSlug, queryLayers[0], bbox, resolvedCrs,
                     width, height, i, j, info, ct: ct);
@@ -122,4 +122,8 @@ public class WmsController : ControllerBaseEx
                     $"WMS REQUEST '{request}' not supported", 400, "REQUEST");
         }
     }
+
+    // The CRS of the request: CRS in 1.3.0, SRS in 1.1.1, EPSG:4326 when it names none
+    private static string Crs(IQueryCollection q, string version) =>
+        OgcRequestParser.GetValue(q, version == "1.3.0" ? "CRS" : "SRS") ?? "EPSG:4326";
 }

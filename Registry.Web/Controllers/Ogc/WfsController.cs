@@ -98,9 +98,9 @@ public class WfsController : ControllerBaseEx
         {
             var outputFormat = root.GetAttribute("outputFormat");
             if (string.IsNullOrWhiteSpace(outputFormat)) outputFormat = WfsConformance.DefaultOutputFormat;
-            var count = WfsPaging.Count(root.GetAttribute("count"), root.GetAttribute("maxFeatures"));
-            int startIndex = int.TryParse(root.GetAttribute("startIndex"), out var si) ? si : 0;
-            var hits = WfsPaging.IsHits(root.GetAttribute("resultType"));
+            var count = WfsPaging.Count(AttributeOf(root, "count"), AttributeOf(root, "maxFeatures"));
+            var startIndex = WfsPaging.StartIndex(AttributeOf(root, "startIndex"));
+            var hits = WfsPaging.IsHits(AttributeOf(root, "resultType"));
 
             // Stored query?
             var sqEls = root.GetElementsByTagName("StoredQuery", nsWfs);
@@ -202,6 +202,10 @@ public class WfsController : ControllerBaseEx
         throw new OgcException("OperationNotSupported", $"WFS operation '{op}' not supported", 400);
     }
 
+    // The value of an attribute of an XML request, null when the element has none (an empty one is a value)
+    private static string? AttributeOf(System.Xml.XmlElement element, string name) =>
+        element.HasAttribute(name) ? element.GetAttribute(name) : null;
+
     private async Task<IActionResult> Dispatch(string orgSlug, string dsSlug, string? folderPath, CancellationToken ct)
     {
         var q = Request.Query;
@@ -224,7 +228,8 @@ public class WfsController : ControllerBaseEx
                     "text/xml; charset=utf-8");
             case "DESCRIBEFEATURETYPE":
             {
-                WfsConformance.ValidateOutputFormat(OgcRequestParser.Get(q, "OUTPUTFORMAT"), WfsConformance.GmlFormats);
+                WfsConformance.ValidateOutputFormat(OgcRequestParser.GetValue(q, "OUTPUTFORMAT", "outputFormat"),
+                    WfsConformance.GmlFormats);
                 var typeNames = OgcRequestParser.GetList(q, "TYPENAMES")
                                 ?? OgcRequestParser.GetList(q, "TYPENAME")
                                 ?? [];
@@ -233,15 +238,15 @@ public class WfsController : ControllerBaseEx
             }
             case "GETFEATURE":
             {
-                var storedQueryId = OgcRequestParser.Get(q, "STOREDQUERY_ID");
-                var format = OgcRequestParser.Get(q, "OUTPUTFORMAT") ?? WfsConformance.DefaultOutputFormat;
+                var storedQueryId = OgcRequestParser.GetValue(q, "STOREDQUERY_ID");
+                var format = OutputFormat(q);
 
-                if (!string.IsNullOrWhiteSpace(storedQueryId))
+                if (storedQueryId != null)
                 {
                     if (string.Equals(storedQueryId, "urn:ogc:def:query:OGC-WFS::GetFeatureById",
                             StringComparison.OrdinalIgnoreCase))
                     {
-                        var idParam = OgcRequestParser.Get(q, "ID")
+                        var idParam = OgcRequestParser.GetValue(q, "ID")
                                       ?? throw new OgcException("MissingParameterValue",
                                           "ID parameter required for GetFeatureById stored query", 400, "ID");
                         var body0 = await _mgr.GetFeatureByIdAsync(orgSlug, dsSlug, idParam, format, ct: ct);
@@ -251,30 +256,27 @@ public class WfsController : ControllerBaseEx
                         $"Unsupported STOREDQUERY_ID '{storedQueryId}'", 400, "STOREDQUERY_ID");
                 }
 
-                var typeName = (OgcRequestParser.Get(q, "TYPENAMES")
-                                ?? OgcRequestParser.Get(q, "TYPENAME"))
-                               ?? throw new OgcException("MissingParameterValue",
-                                   "typeNames required", 400, "typeNames");
-                var bbox = OgcRequestParser.Get(q, "BBOX");
+                var typeName = TypeName(q);
+                var bbox = OgcRequestParser.GetValue(q, "BBOX");
+                // The CRS of the BBOX; without a BBOX it is checked below
+                var srsParam = OgcRequestParser.GetValue(q, "SRSNAME", "srsName");
                 double[]? bboxArr = null;
                 string? bboxCrs = null;
-                if (!string.IsNullOrWhiteSpace(bbox))
+                if (bbox != null)
                 {
-                    var parsed = OgcRequestParser.ParseBbox(bbox, OgcRequestParser.Get(q, "SRSNAME"), "2.0.0");
+                    var parsed = OgcRequestParser.ParseBbox(bbox, srsParam, "2.0.0");
                     bboxArr = parsed.Bbox;
                     bboxCrs = parsed.Crs;
                 }
                 var count = WfsPaging.Count(q);
                 var startIndex = WfsPaging.StartIndex(q);
-                var hits = WfsPaging.IsHits(OgcRequestParser.Get(q, "RESULTTYPE"));
+                var hits = WfsPaging.IsHits(q);
                 var resourceId = OgcRequestParser.Get(q, "RESOURCEID")
                                  ?? OgcRequestParser.Get(q, "FEATUREID");
                 // FES FILTER param: raw FES Filter XML (URL-encoded by client). Pass through
                 // to the manager which evaluates supported predicates against the FC.
                 var filterXml = OgcRequestParser.Get(q, "FILTER");
-                // Validate SRSNAME if provided (independent of BBOX).
-                var srsParam = OgcRequestParser.Get(q, "SRSNAME");
-                if (!string.IsNullOrWhiteSpace(srsParam) && bboxArr == null)
+                if (srsParam != null && bboxArr == null)
                 {
                     var sn = srsParam!.Trim();
                     if (!OgcCrs.IsWgs84(sn))
@@ -303,17 +305,12 @@ public class WfsController : ControllerBaseEx
             }
             case "GETPROPERTYVALUE":
             {
-                var typeName = (OgcRequestParser.Get(q, "TYPENAMES")
-                                ?? OgcRequestParser.Get(q, "TYPENAME"))
-                               ?? throw new OgcException("MissingParameterValue",
-                                   "typeNames required", 400, "typeNames");
-                var valueRef = OgcRequestParser.Get(q, "VALUEREFERENCE")
-                               ?? throw new OgcException("MissingParameterValue",
-                                   "valueReference required", 400, "valueReference");
-                var format = OgcRequestParser.Get(q, "OUTPUTFORMAT") ?? WfsConformance.DefaultOutputFormat;
+                var typeName = TypeName(q);
+                var valueRef = OgcRequestParser.GetRequiredValue(q, "VALUEREFERENCE", "valueReference");
+                var format = OutputFormat(q);
                 var count = WfsPaging.Count(q);
                 var startIndex = WfsPaging.StartIndex(q);
-                var hits = WfsPaging.IsHits(OgcRequestParser.Get(q, "RESULTTYPE"));
+                var hits = WfsPaging.IsHits(q);
                 var resourceId = OgcRequestParser.Get(q, "RESOURCEID")
                                  ?? OgcRequestParser.Get(q, "FEATUREID");
                 var filterXml = OgcRequestParser.Get(q, "FILTER");
@@ -335,4 +332,13 @@ public class WfsController : ControllerBaseEx
                     $"WFS REQUEST '{request}' not supported", 400, "REQUEST");
         }
     }
+
+    // The feature type of a key-value request: TYPENAMES (WFS 2.0), else TYPENAME (WFS 1.1)
+    private static string TypeName(IQueryCollection q) =>
+        OgcRequestParser.GetAny(q, "TYPENAMES", "TYPENAME")
+        ?? throw new OgcException("MissingParameterValue", "typeNames required", 400, "typeNames");
+
+    // The output format of a key-value request, the default one when it names none
+    private static string OutputFormat(IQueryCollection q) =>
+        OgcRequestParser.GetValue(q, "OUTPUTFORMAT", "outputFormat") ?? WfsConformance.DefaultOutputFormat;
 }

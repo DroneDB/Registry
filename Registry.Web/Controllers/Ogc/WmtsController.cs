@@ -56,7 +56,7 @@ public class WmtsController : ControllerBaseEx
         {
             case "GetCapabilities":
             {
-                var sections = WmtsConformance.ParseSections(OgcRequestParser.Get(q, "SECTIONS"));
+                var sections = WmtsConformance.ParseSections(OgcRequestParser.GetValue(q, "SECTIONS", "sections"));
                 var xml = await _mgr.GetCapabilitiesAsync(orgSlug, dsSlug,
                     sections?.Count > 0 ? (System.Collections.Generic.IReadOnlyCollection<string>)sections : null,
                     folderPath, ct: ct);
@@ -64,13 +64,13 @@ public class WmtsController : ControllerBaseEx
             }
             case "GetTile":
             {
-                var layer = RequireParam(q, "LAYER", "layer");
-                var style = RequireParam(q, "STYLE", "style");
-                var format = RequireParam(q, "FORMAT", "format");
-                var tms = RequireParam(q, "TILEMATRIXSET", "tileMatrixSet");
-                var zRaw = RequireParam(q, "TILEMATRIX", "tileMatrix");
-                var rowRaw = RequireParam(q, "TILEROW", "tileRow");
-                var colRaw = RequireParam(q, "TILECOL", "tileCol");
+                var layer = OgcRequestParser.GetRequiredValue(q, "LAYER", "layer");
+                var style = OgcRequestParser.GetRequiredValue(q, "STYLE", "style");
+                var format = OgcRequestParser.GetRequiredValue(q, "FORMAT", "format");
+                var tms = OgcRequestParser.GetRequiredValue(q, "TILEMATRIXSET", "tileMatrixSet");
+                var zRaw = OgcRequestParser.GetRequiredValue(q, "TILEMATRIX", "tileMatrix");
+                var rowRaw = OgcRequestParser.GetRequiredValue(q, "TILEROW", "tileRow");
+                var colRaw = OgcRequestParser.GetRequiredValue(q, "TILECOL", "tileCol");
 
                 WmtsConformance.ValidateStyle(style);
                 WmtsConformance.ValidateTileMatrixSet(tms);
@@ -87,15 +87,6 @@ public class WmtsController : ControllerBaseEx
                 throw new OgcException("OperationNotSupported",
                     $"WMTS REQUEST '{request}' not implemented", 501, "request");
         }
-    }
-
-    private static string RequireParam(Microsoft.AspNetCore.Http.IQueryCollection q, string key, string locator)
-    {
-        var v = OgcRequestParser.Get(q, key);
-        if (string.IsNullOrWhiteSpace(v))
-            throw new OgcException("MissingParameterValue",
-                $"Missing required parameter '{locator}'", 400, locator);
-        return v;
     }
 
     private static int ParseIntOrThrow(string raw, string locator)

@@ -236,19 +236,19 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
     public async Task<WcsCoverageResult> GetCoverageAsync(string orgSlug, string dsSlug, IQueryCollection query,
         CancellationToken ct = default)
     {
-        var coverageId = OgcRequestParser.GetRequired(query, "COVERAGEID");
+        var coverageId = OgcRequestParser.GetRequiredValue(query, "COVERAGEID");
 
         // WCS 2.0 Req29: mediaType, when present, must equal multipart/related.
-        var mediaType = OgcRequestParser.Get(query, "MEDIATYPE");
-        if (!string.IsNullOrWhiteSpace(mediaType) &&
+        var mediaType = OgcRequestParser.GetValue(query, "MEDIATYPE", "mediaType");
+        if (mediaType != null &&
             !string.Equals(mediaType, "multipart/related", StringComparison.OrdinalIgnoreCase))
             throw new OgcException("InvalidParameterValue",
                 $"mediaType '{mediaType}' is invalid; only 'multipart/related' is allowed (WCS 2.0 Req29)",
                 400, "mediaType");
 
         // WCS 2.0 Req32/33: FORMAT optional → native (image/tiff); when present must be supported.
-        var format = OgcRequestParser.Get(query, "FORMAT");
-        if (string.IsNullOrWhiteSpace(format)) format = "image/tiff";
+        var format = OgcRequestParser.GetValue(query, "FORMAT", "format");
+        if (format == null) format = "image/tiff";
         else if (!WcsConformance.SupportedFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
             throw new OgcException("InvalidParameterValue",
                 $"format '{format}' is not supported", 400, "format");
@@ -256,11 +256,8 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         // Multiple SUBSET KVPs come as a single key with a StringValues collection. Iterate
         // each entry individually (joining via ToString() would corrupt parenthesised values
         // by interleaving them with ',' separators). Also accept ';'-joined values.
-        var subsetParams = query
-            .Where(kv => string.Equals(kv.Key, "SUBSET", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(kv => kv.Value.AsEnumerable())
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .SelectMany(v => v!.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        var subsetParams = OgcRequestParser.GetValues(query, "SUBSET")
+            .SelectMany(v => v.Split(';', StringSplitOptions.RemoveEmptyEntries))
             .ToArray();
 
         var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct);
@@ -271,13 +268,13 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         // OGC 09-147r3 §8.3 - optional band subset and output CRS overrides.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
         var bands = WcsRangeSubsetParser.ParseRangeSubset20(
-            OgcRequestParser.Get(query, "RANGESUBSET"), WcsCoverageBands.From(info));
-        var outputCrs = OgcCrs.ParseOutput(OgcRequestParser.Get(query, "OUTPUTCRS"), "OUTPUTCRS");
+            OgcRequestParser.GetValue(query, "RANGESUBSET"), WcsCoverageBands.From(info));
+        var outputCrs = OgcCrs.ParseOutput(OgcRequestParser.GetValue(query, "OUTPUTCRS"), "OUTPUTCRS");
 
         // The output is the native pixels of the subset, or what the Scaling extension asks for (FR-SHR-02)
         var native = WcsCoverageService.NativeGrid(info, coverageBbox).SizeOf(bbox);
-        var (width, height) = WcsScalingParser.Parse(OgcRequestParser.Get(query, "SCALEFACTOR"),
-            OgcRequestParser.Get(query, "SCALEAXES"), OgcRequestParser.Get(query, "SCALESIZE"), native) ?? native;
+        var (width, height) = WcsScalingParser.Parse(OgcRequestParser.GetValue(query, "SCALEFACTOR"),
+            OgcRequestParser.GetValue(query, "SCALEAXES"), OgcRequestParser.GetValue(query, "SCALESIZE"), native) ?? native;
 
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, format, bands, outputCrs, ct: ct);
         return new WcsCoverageResult(bytes, format);

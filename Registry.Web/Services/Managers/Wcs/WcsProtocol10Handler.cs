@@ -263,14 +263,14 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     public async Task<WcsCoverageResult> GetCoverageAsync(string orgSlug, string dsSlug, IQueryCollection query,
         CancellationToken ct = default)
     {
-        var coverageId = OgcRequestParser.GetRequired(query, "COVERAGE");
-        var rawFormat = OgcRequestParser.GetRequired(query, "FORMAT");
+        var coverageId = OgcRequestParser.GetRequiredValue(query, "COVERAGE");
+        var rawFormat = OgcRequestParser.GetRequiredValue(query, "FORMAT");
         var mime = WcsConformance.NormalizeWcs10Format(rawFormat);
         if (!WcsConformance.SupportedFormats.Contains(mime, StringComparer.OrdinalIgnoreCase))
             throw new OgcException("InvalidParameterValue",
                 $"format '{rawFormat}' is not supported", 400, "format");
 
-        var crs = OgcRequestParser.GetRequired(query, "CRS");
+        var crs = OgcRequestParser.GetRequiredValue(query, "CRS");
         if (!IsSupportedCrs(crs))
             throw new OgcException("InvalidParameterValue",
                 $"CRS '{crs}' is not supported; use one of {string.Join(", ", OgcCrs.SupportedNames)}", 400, "CRS");
@@ -279,7 +279,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         // EPSG:3857, which the render reads as such (read as degrees, a box in metres was nowhere)
         var boxCrs = OgcCrs.Parse(crs) ?? OgcCrs.Crs84;
         var (bbox, _) = OgcRequestParser.ParseBbox(
-            OgcRequestParser.GetRequired(query, "BBOX"), crs, "1.0.0");
+            OgcRequestParser.GetRequiredValue(query, "BBOX"), crs, "1.0.0");
 
         // The limit of the size is WcsCoverageService's (FR-SHR-02): above it the answer is an exception, never a clamp
         var width = OgcRequestParser.GetInt(query, "WIDTH", 0, 0, int.MaxValue);
@@ -291,14 +291,14 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         // accepted because QGIS users frequently expect it). Resolution requires
         // probing the source raster band names.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
-        var bands = WcsRangeSubsetParser.ParseBands10(OgcRequestParser.Get(query, "BANDS"),
+        var bands = WcsRangeSubsetParser.ParseBands10(OgcRequestParser.GetValue(query, "BANDS"),
             WcsCoverageBands.From(info));
 
         // RESPONSE_CRS (WCS 1.0) overrides the output CRS without changing the
         // BBOX CRS. Falls back to RESPONSE_CRS_URI for QGIS compatibility.
-        var responseCrs = OgcRequestParser.Get(query, "RESPONSE_CRS");
-        var outputCrs = string.IsNullOrWhiteSpace(responseCrs)
-            ? OgcCrs.ParseOutput(OgcRequestParser.Get(query, "RESPONSE_CRS_URI"), "RESPONSE_CRS_URI")
+        var responseCrs = OgcRequestParser.GetValue(query, "RESPONSE_CRS");
+        var outputCrs = responseCrs == null
+            ? OgcCrs.ParseOutput(OgcRequestParser.GetValue(query, "RESPONSE_CRS_URI"), "RESPONSE_CRS_URI")
             : OgcCrs.ParseOutput(responseCrs, "RESPONSE_CRS");
 
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands, outputCrs, boxCrs, ct);

@@ -42,12 +42,89 @@ public class OgcRequestParserTest
     }
 
     [Test]
-    public void GetInt_Defaults_And_Clamps()
+    public void GetInt_Defaults_WhenNotNamed()
     {
-        var q = Q(("count", "9999"));
-        OgcRequestParser.GetInt(q, "count", 100, 1, 1000).ShouldBe(1000);
+        var q = Q(("count", "999"));
+        OgcRequestParser.GetInt(q, "count", 100, 1, 1000).ShouldBe(999);
         OgcRequestParser.GetInt(q, "missing", 42, 0, 1000).ShouldBe(42);
     }
+
+    // A value out of the range is another request than the client's: refused, never served as the nearest value
+    [TestCase("9999", "Parameter 'count' must be in [1,1000]")]
+    [TestCase("0", "Parameter 'count' must be in [1,1000]")]
+    public void GetInt_OutOfTheRange_IsRefused(string value, string message)
+    {
+        var ex = Should.Throw<OgcException>(() => OgcRequestParser.GetInt(Q(("count", value)), "count", 100, 1, 1000));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.Locator.ShouldBe("count");
+        ex.Message.ShouldBe(message);
+    }
+
+    [Test]
+    public void GetInt_BelowAMinimumWithoutMaximum_IsRefused() =>
+        Should.Throw<OgcException>(() => OgcRequestParser.GetInt(Q(("STARTINDEX", "-1")), "STARTINDEX", 0, 0))
+            .Message.ShouldBe("Parameter 'STARTINDEX' must be at least 0");
+
+    // ---- A parameter named with an empty value is refused, one not named is none ----
+
+    [TestCase("")]
+    [TestCase(" ")]
+    public void GetValue_AnEmptyValue_IsInvalidParameterValue(string value)
+    {
+        var ex = Should.Throw<OgcException>(() => OgcRequestParser.GetValue(Q(("width", value)), "WIDTH"));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.HttpStatusCode.ShouldBe(400);
+        ex.Locator.ShouldBe("WIDTH");
+        ex.Message.ShouldBe("Parameter 'WIDTH' has an empty value");
+    }
+
+    [Test]
+    public void GetValue_NotNamed_IsNull_AndAValue_IsItself()
+    {
+        OgcRequestParser.GetValue(Q(), "WIDTH").ShouldBeNull();
+        OgcRequestParser.GetValue(Q(("Width", "300")), "WIDTH").ShouldBe("300");
+    }
+
+    // A key repeated with a value and without one (as the CITE suites send it) is the value
+    [Test]
+    public void GetValue_RepeatedWithAValue_IsTheValue()
+    {
+        var q = new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
+        {
+            ["WIDTH"] = new(["", "300"]),
+            ["width"] = ""
+        });
+
+        OgcRequestParser.GetValue(q, "WIDTH").ShouldBe("300");
+    }
+
+    [Test]
+    public void GetValue_TheLocatorOfTheRefusal_IsTheOneGiven() =>
+        Should.Throw<OgcException>(() => OgcRequestParser.GetValue(Q(("RESULTTYPE", "")), "RESULTTYPE", "resultType"))
+            .Locator.ShouldBe("resultType");
+
+    [Test]
+    public void GetRequiredValue_NotNamedIsMissing_AndEmptyIsInvalid()
+    {
+        Should.Throw<OgcException>(() => OgcRequestParser.GetRequiredValue(Q(), "BBOX")).Code
+            .ShouldBe("MissingParameterValue");
+        Should.Throw<OgcException>(() => OgcRequestParser.GetRequiredValue(Q(("BBOX", "")), "BBOX")).Code
+            .ShouldBe("InvalidParameterValue");
+    }
+
+    [TestCase("")]
+    [TestCase(" ")]
+    public void GetInt_AnEmptyValue_IsRefused_NotTheDefault(string value) =>
+        Should.Throw<OgcException>(() => OgcRequestParser.GetInt(Q(("WIDTH", value)), "WIDTH", 256)).Code
+            .ShouldBe("InvalidParameterValue");
+
+    // The keys of the operation keep their reading: without a value there is no operation (MissingParameterValue)
+    [Test]
+    public void GetRequired_OfAnEmptyRequest_IsMissing() =>
+        Should.Throw<OgcException>(() => OgcRequestParser.GetRequired(Q(("REQUEST", "")), "REQUEST")).Code
+            .ShouldBe("MissingParameterValue");
 
     [Test]
     public void GetInt_Invalid_Throws()

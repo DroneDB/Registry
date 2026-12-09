@@ -95,7 +95,7 @@ public class WcsController : ControllerBaseEx
                 string locator;
                 if (version.StartsWith("1.0", StringComparison.Ordinal))
                 {
-                    cid = OgcRequestParser.Get(q, "COVERAGE");
+                    cid = OgcRequestParser.GetValue(q, "COVERAGE");
                     locator = "COVERAGE";
                 }
                 else if (version.StartsWith("1.1", StringComparison.Ordinal))
@@ -105,10 +105,10 @@ public class WcsController : ControllerBaseEx
                 }
                 else
                 {
-                    cid = OgcRequestParser.Get(q, "COVERAGEID");
+                    cid = OgcRequestParser.GetValue(q, "COVERAGEID", "CoverageId");
                     locator = "CoverageId";
                 }
-                if (string.IsNullOrWhiteSpace(cid))
+                if (cid == null)
                     throw new OgcException("MissingParameterValue",
                         $"{locator} is required", 400, locator);
                 return Content(await _mgr.DescribeCoverageAsync(orgSlug, dsSlug, version, cid, ct: ct),
