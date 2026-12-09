@@ -34,8 +34,8 @@ public class WfsFeatureQuery : OgcManagerBase
         count = Math.Clamp(count, 1, 10000);
         if (startIndex < 0) startIndex = 0;
 
-        // CRS validation: only EPSG:4326 / urn:ogc:def:crs:EPSG::4326 / CRS84 supported.
-        if (!string.IsNullOrWhiteSpace(bboxCrs) && !IsSupportedCrs(bboxCrs!))
+        // CRS validation: WGS 84 only, in any spelling (EPSG:4326, its URN and URL, CRS84).
+        if (!string.IsNullOrWhiteSpace(bboxCrs) && !OgcCrs.IsWgs84(bboxCrs))
             throw new OgcException("InvalidParameterValue", $"CRS '{bboxCrs}' is not supported", 400, "srsName");
 
         var (ds, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
@@ -63,7 +63,8 @@ public class WfsFeatureQuery : OgcManagerBase
         // to the selected features. A FES Filter selects before paging too (OGC 09-025r2 §7.9.2.4):
         // DroneDB evaluates the filters FesSqlTranslator can express; the others are evaluated
         // here on up to 10 000 features.
-        var query = new VectorQuery(layer.InnerLayerName, bbox, bboxCrs ?? "EPSG:4326", fids, count, startIndex,
+        // The bbox is longitude first in WGS 84 (validated above, whatever its spelling: CRS:84 is not a code PROJ reads)
+        var query = new VectorQuery(layer.InnerLayerName, bbox, OgcCrs.Wgs84Code, fids, count, startIndex,
             internalFormat);
         if (!string.IsNullOrEmpty(filterXml))
         {
@@ -76,7 +77,7 @@ public class WfsFeatureQuery : OgcManagerBase
             {
                 Where = sql.Where,
                 Bbox = sql.Bbox ?? query.Bbox,
-                BboxSrs = sql.Bbox != null ? sql.BboxCrs : query.BboxSrs
+                BboxSrs = sql.Bbox != null ? OgcCrs.Parse(sql.BboxCrs)?.Code ?? sql.BboxCrs : query.BboxSrs
             };
             try
             {
@@ -157,15 +158,6 @@ public class WfsFeatureQuery : OgcManagerBase
             .ToArray();
     }
 
-    private static bool IsSupportedCrs(string crs)
-    {
-        var c = crs.Trim();
-        return c.Equals("EPSG:4326", StringComparison.OrdinalIgnoreCase)
-            || c.Equals("urn:ogc:def:crs:EPSG::4326", StringComparison.OrdinalIgnoreCase)
-            || c.Equals("http://www.opengis.net/def/crs/EPSG/0/4326", StringComparison.OrdinalIgnoreCase)
-            || c.Equals("CRS:84", StringComparison.OrdinalIgnoreCase)
-            || c.Equals("urn:ogc:def:crs:OGC:1.3:CRS84", StringComparison.OrdinalIgnoreCase);
-    }
 
     public async Task<string> GetPropertyValueAsync(string orgSlug, string dsSlug, string typeName,
         string valueReference, int count, int startIndex, string outputFormat,

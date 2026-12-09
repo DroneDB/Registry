@@ -13,6 +13,7 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO.Ogc;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities;
 using Registry.Web.Utilities.Ogc;
 using SkiaSharp;
 
@@ -99,9 +100,9 @@ public class WmsManager : OgcManagerBase
                 w.WriteStartElement("Layer");
                 w.WriteAttributeString("queryable", "1");
                 w.WriteElementString("Title", $"{orgSlug}/{dsSlug}");
-                w.WriteElementString(version == "1.3.0" ? "CRS" : "SRS", "EPSG:4326");
-                w.WriteElementString(version == "1.3.0" ? "CRS" : "SRS", "EPSG:3857");
-                w.WriteElementString(version == "1.3.0" ? "CRS" : "SRS", "CRS:84");
+                // The CRSs GetMap renders, from the list it validates against
+                foreach (var crs in WmsValidator.SupportedCrs)
+                    w.WriteElementString(version == "1.3.0" ? "CRS" : "SRS", crs);
 
                 if (totalBbox != null)
                     WriteBbox(w, version, totalBbox);
@@ -185,12 +186,13 @@ public class WmsManager : OgcManagerBase
         // Validation errors MUST surface as proper OGC exceptions, so they run outside the safety net.
         WmsValidator.ValidateLayers(layers);
         WmsValidator.ValidateDimensions(width, height);
-        WmsValidator.ValidateCrs(crs);
+        // The code libddb renders: CRS:84 is WGS 84, whose BBOX the parser has already put longitude first
+        var renderCrs = WmsValidator.ResolveCrs(crs).Code;
         WmsValidator.ValidateMapFormat(format);
 
         try
         {
-            return await GetMapAsyncCore(orgSlug, dsSlug, layers, styles, bbox, crs, width, height, format, bgColor,
+            return await GetMapAsyncCore(orgSlug, dsSlug, layers, styles, bbox, renderCrs, width, height, format, bgColor,
                 transparent, ct);
         }
         catch (OgcException)
@@ -209,7 +211,7 @@ public class WmsManager : OgcManagerBase
             // per-layer try/catch; we never want a 500 here, so synthesize a fully transparent (or
             // background-colored) image of the requested size/format as a last-resort fallback.
             _logger.LogError(ex, "WMS GetMap safety-net fallback triggered for layers=[{L}] bbox=[{B}] crs={Crs} {W}x{H} fmt={F}",
-                string.Join(',', layers ?? []), string.Join(',', bbox), crs, width, height, format);
+                string.Join(',', layers ?? []), BboxText(bbox), crs, width, height, format);
             return BuildFallbackImage(width, height, format, transparent, bgColor);
         }
     }
@@ -301,8 +303,7 @@ public class WmsManager : OgcManagerBase
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "WMS layer '{Layer}' native render failed for bbox=[{B}] crs={Crs} {W}x{H}; compositing instead",
-                    rasters[0].Layer.Name, string.Join(',', bbox), crs, width, height);
+                LogLayerFailure(ex, rasters[0].Layer.Name, bbox, crs, width, height, "compositing instead");
             }
         }
 
@@ -352,7 +353,7 @@ public class WmsManager : OgcManagerBase
     private byte[] Composite(IDDB ddb, List<(OgcLayerDto Layer, string Style)> rasters, double[] bbox, string crs,
         int width, int height, string format, string? bgColor, bool transparent)
     {
-        var failed = false;
+        var failures = new List<Exception>();
         // The pixels of libddb are straight RGBA: Skia premultiplies them as it draws them
         var layerInfo = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
         using var canvas = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
@@ -379,9 +380,8 @@ public class WmsManager : OgcManagerBase
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    failed = true;
-                    _logger.LogWarning(ex, "WMS layer '{Layer}' render failed for bbox=[{B}] crs={Crs} {W}x{H}; treating as transparent",
-                        raster.Layer.Name, string.Join(',', bbox), crs, width, height);
+                    failures.Add(ex);
+                    LogLayerFailure(ex, raster.Layer.Name, bbox, crs, width, height, "treating as transparent");
                 }
             }
 
@@ -393,11 +393,38 @@ public class WmsManager : OgcManagerBase
         var (skFormat, _) = MapFormat(format);
         using var data = image.Encode(skFormat, 90);
         var result = data.ToArray();
-        return failed ? throw new DegradedRenderException(result) : result;
+        return failures.Count > 0 ? throw new DegradedRenderException(result, failures) : result;
     }
 
-    /// <summary>A GetMap image rendered with a layer missing: returned to the client, not cached.</summary>
-    private sealed class DegradedRenderException(byte[] image) : Exception("A WMS layer failed to render")
+    /// <summary>
+    /// The failure of the render of a layer, which the image leaves out: what the request made libddb refuse (an area
+    /// or a size it does not render, <see cref="ApiExceptionClassifier.IsClientError"/>) is one Debug line, a failure of
+    /// the server a warning with its stack. The bbox is written with '.' decimals whatever the culture of the server.
+    /// </summary>
+    private void LogLayerFailure(Exception ex, string layer, double[] bbox, string crs, int width, int height,
+        string outcome)
+    {
+        if (ApiExceptionClassifier.IsClientError(ex))
+            _logger.LogDebug("WMS layer '{Layer}' not rendered for bbox=[{B}] crs={Crs} {W}x{H}: {Reason}; {Outcome}",
+                layer, BboxText(bbox), crs, width, height, ex.Message, outcome);
+        else
+            _logger.LogWarning(ex, "WMS layer '{Layer}' render failed for bbox=[{B}] crs={Crs} {W}x{H}; {Outcome}",
+                layer, BboxText(bbox), crs, width, height, outcome);
+    }
+
+    private static string BboxText(double[] bbox) =>
+        string.Join(',', bbox.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+
+    /// <summary>
+    /// A GetMap image rendered with a layer missing: returned to the client, not cached. It goes through the render
+    /// cache, which logs a failure of the server as an error and the client's mistake at Debug
+    /// (<see cref="ApiExceptionClassifier.IsClientError"/>): it is the client's (400) when every layer failed for the
+    /// request, the server's (500) when one failed for any other reason, which is then its inner exception.
+    /// </summary>
+    private sealed class DegradedRenderException(byte[] image, IReadOnlyList<Exception> failures)
+        : RegistryException(failures.All(ApiExceptionClassifier.IsClientError) ? 400 : 500,
+            "A WMS layer failed to render",
+            innerException: failures.FirstOrDefault(f => !ApiExceptionClassifier.IsClientError(f)) ?? failures[0])
     {
         public byte[] Image { get; } = image;
     }
@@ -463,7 +490,7 @@ public class WmsManager : OgcManagerBase
         var geoY = bbox[3] - (j + 0.5) * dy;
 
         var src = ResolveRasterArtifact(ddb, layer, "QUERY_LAYERS");
-        var json = DdbWrapper.QueryRasterPoint(src, geoX, geoY, crs);
+        var json = DdbWrapper.QueryRasterPoint(src, geoX, geoY, WmsValidator.ResolveCrs(crs).Code);
 
         return infoFormat.Contains("xml", StringComparison.OrdinalIgnoreCase) ?
             $"<FeatureInfoResponse>{System.Net.WebUtility.HtmlEncode(json)}</FeatureInfoResponse>" :

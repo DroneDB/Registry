@@ -104,10 +104,10 @@ public class WmsController : ControllerBaseEx
                 var jRaw = OgcRequestParser.GetRequired(q, jKey);
                 if (!int.TryParse(iRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var i)
                     || i < 0 || i >= width)
-                    throw new OgcException("InvalidPoint", $"{iKey} must be in [0,{width - 1}]", 400, iKey);
+                    throw new OgcException("InvalidPoint", FormattableString.Invariant($"{iKey} must be in [0,{width - 1}]"), 400, iKey);
                 if (!int.TryParse(jRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var j)
                     || j < 0 || j >= height)
-                    throw new OgcException("InvalidPoint", $"{jKey} must be in [0,{height - 1}]", 400, jKey);
+                    throw new OgcException("InvalidPoint", FormattableString.Invariant($"{jKey} must be in [0,{height - 1}]"), 400, jKey);
                 var info = OgcRequestParser.Get(q, "INFO_FORMAT") ?? "application/json";
                 WmsValidator.ValidateInfoFormat(info);
                 var body = await _mgr.GetFeatureInfoAsync(orgSlug, dsSlug, queryLayers[0], bbox, resolvedCrs,

@@ -273,11 +273,11 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         var crs = OgcRequestParser.GetRequired(query, "CRS");
         if (!IsSupportedCrs(crs))
             throw new OgcException("InvalidParameterValue",
-                $"CRS '{crs}' is not supported", 400, "CRS");
+                $"CRS '{crs}' is not supported; use one of {string.Join(", ", OgcCrs.SupportedNames)}", 400, "CRS");
 
         // WCS 1.0 writes the BBOX x then y in the CRS it names: degrees for EPSG:4326 and CRS:84, metres for
         // EPSG:3857, which the render reads as such (read as degrees, a box in metres was nowhere)
-        var boxCrs = WcsCrs.Parse(crs) ?? WcsCrs.Crs84;
+        var boxCrs = OgcCrs.Parse(crs) ?? OgcCrs.Crs84;
         var (bbox, _) = OgcRequestParser.ParseBbox(
             OgcRequestParser.GetRequired(query, "BBOX"), crs, "1.0.0");
 
@@ -296,21 +296,20 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
 
         // RESPONSE_CRS (WCS 1.0) overrides the output CRS without changing the
         // BBOX CRS. Falls back to RESPONSE_CRS_URI for QGIS compatibility.
-        var outputCrs = WcsConformance.NormalizeCrs(
-            OgcRequestParser.Get(query, "RESPONSE_CRS") ?? OgcRequestParser.Get(query, "RESPONSE_CRS_URI"));
+        var responseCrs = OgcRequestParser.Get(query, "RESPONSE_CRS");
+        var outputCrs = string.IsNullOrWhiteSpace(responseCrs)
+            ? OgcCrs.ParseOutput(OgcRequestParser.Get(query, "RESPONSE_CRS_URI"), "RESPONSE_CRS_URI")
+            : OgcCrs.ParseOutput(responseCrs, "RESPONSE_CRS");
 
-        var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands,
-            string.IsNullOrEmpty(outputCrs) ? null : outputCrs, boxCrs, ct);
+        var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands, outputCrs, boxCrs, ct);
         return new WcsCoverageResult(bytes, mime);
     }
 
-    private static bool IsSupportedCrs(string crs)
-    {
-        if (string.IsNullOrWhiteSpace(crs)) return false;
-        return WcsConformance.SupportedCrs.Any(s =>
-            string.Equals(s, crs, StringComparison.OrdinalIgnoreCase))
-            || string.Equals(crs, "CRS:84", StringComparison.OrdinalIgnoreCase);
-    }
+    // The CRSs DescribeCoverage lists, and CRS84 in any spelling: WCS 1.0 writes a BBOX x then y whatever the CRS, so a
+    // reference whose axis order is latitude first (the URN of EPSG:4326) is not one of them
+    private static bool IsSupportedCrs(string crs) =>
+        WcsConformance.SupportedCrs.Any(s => string.Equals(s, crs.Trim(), StringComparison.OrdinalIgnoreCase))
+        || OgcCrs.Parse(crs) == OgcCrs.Crs84;
 
     private static string StripDeclaration(string xml)
         => Regex.Replace(xml, @"^\s*<\?xml[^?]*\?>\s*", "");

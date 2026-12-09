@@ -17,7 +17,8 @@ namespace Registry.Web.Utilities.Ogc;
 /// </summary>
 public static class WmsValidator
 {
-    public static readonly string[] SupportedCrs = ["EPSG:4326", "EPSG:3857", "CRS:84"];
+    /// <summary>The CRSs GetCapabilities lists for every layer; each is one that <see cref="ResolveCrs"/> renders.</summary>
+    public static readonly string[] SupportedCrs = OgcCrs.SupportedNames;
     public static readonly string[] SupportedMapFormats = ["image/png", "image/jpeg", "image/webp"];
     public static readonly string[] SupportedInfoFormats =
         ["application/json", "text/xml", "application/xml", "text/html", "text/plain"];
@@ -25,12 +26,21 @@ public static class WmsValidator
     public const int MinDim = 1;
     public const int MaxDim = 4096;
 
-    public static void ValidateCrs(string? crs)
+    public static void ValidateCrs(string? crs) => ResolveCrs(crs);
+
+    /// <summary>
+    /// The CRS of CRS (1.3.0) or SRS (1.1.1) as libddb renders it (<see cref="OgcCrs.Code"/>): one of
+    /// <see cref="SupportedCrs"/> in any spelling, <c>CRS:84</c> as WGS 84. The axis order of the BBOX is
+    /// <see cref="OgcRequestParser.ParseBbox"/>'s.
+    /// </summary>
+    /// <exception cref="OgcException">MissingParameterValue without a CRS, InvalidCRS (400) for a CRS the server does
+    /// not render, with the list of those it does.</exception>
+    public static OgcCrs ResolveCrs(string? crs)
     {
         if (string.IsNullOrWhiteSpace(crs))
             throw new OgcException("MissingParameterValue", "CRS/SRS is required", 400, "CRS");
-        if (!SupportedCrs.Any(c => string.Equals(c, crs, StringComparison.OrdinalIgnoreCase)))
-            throw new OgcException("InvalidCRS", $"CRS '{crs}' is not supported", 400, "CRS");
+        return OgcCrs.Parse(crs) ?? throw new OgcException("InvalidCRS",
+            $"CRS '{crs}' is not supported; use one of {string.Join(", ", SupportedCrs)}", 400, "CRS");
     }
 
     public static void ValidateMapFormat(string? format)
@@ -53,10 +63,10 @@ public static class WmsValidator
     {
         if (width < MinDim || width > MaxDim)
             throw new OgcException("InvalidParameterValue",
-                $"WIDTH must be in [{MinDim},{MaxDim}]", 400, "WIDTH");
+                FormattableString.Invariant($"WIDTH must be in [{MinDim},{MaxDim}]"), 400, "WIDTH");
         if (height < MinDim || height > MaxDim)
             throw new OgcException("InvalidParameterValue",
-                $"HEIGHT must be in [{MinDim},{MaxDim}]", 400, "HEIGHT");
+                FormattableString.Invariant($"HEIGHT must be in [{MinDim},{MaxDim}]"), 400, "HEIGHT");
     }
 
     public static void ValidateLayers(string[]? layers)

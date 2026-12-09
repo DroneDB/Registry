@@ -118,30 +118,26 @@ public static class OgcRequestParser
 
     /// <summary>
     /// True if the OGC version + CRS pair requires lat,lon axis order
-    /// (WMS 1.3.0 + WFS 2.0.0 for geographic CRSs).
+    /// (WMS 1.3.0 + WFS 2.0.0 for geographic CRSs). The CRSs the services render follow
+    /// <see cref="OgcCrs"/>: EPSG:4326 in any spelling is lat,lon, CRS84 in any spelling lon,lat.
     /// </summary>
     public static bool IsLatLonOrder(string? crs, string? version)
     {
         if (string.IsNullOrWhiteSpace(version)) return false;
-        if (!IsGeographicCrs(crs)) return false;
         // WMS 1.3.0 / WFS 2.0.0 use lat,lon. WMS 1.1.1 always lon,lat.
-        return version.StartsWith("1.3", StringComparison.Ordinal)
-               || version.StartsWith("2.", StringComparison.Ordinal);
+        if (!version.StartsWith("1.3", StringComparison.Ordinal) && !version.StartsWith("2.", StringComparison.Ordinal))
+            return false;
+        return OgcCrs.Parse(crs, shortCodeInAxisOrder: true) is { } known ? known.LatitudeFirst : IsGeographicCrs(crs);
     }
 
     private static readonly HashSet<string> GeographicCrsCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "EPSG:4326", "urn:ogc:def:crs:EPSG::4326",
-        "CRS:84", // lon,lat by definition
         "EPSG:4269", "urn:ogc:def:crs:EPSG::4269"
     };
 
-    public static bool IsGeographicCrs(string? crs)
-    {
-        if (string.IsNullOrWhiteSpace(crs)) return false;
-        if (string.Equals(crs, "CRS:84", StringComparison.OrdinalIgnoreCase)) return false;
-        return GeographicCrsCodes.Contains(crs);
-    }
+    public static bool IsGeographicCrs(string? crs) =>
+        !string.IsNullOrWhiteSpace(crs) && GeographicCrsCodes.Contains(crs);
 
     /// <summary>Negotiate the closest supported version. WMS supports 1.3.0, 1.1.1.</summary>
     public static string NegotiateWmsVersion(string? requested)

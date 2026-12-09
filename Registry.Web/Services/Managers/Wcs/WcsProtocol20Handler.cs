@@ -272,15 +272,14 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
         var bands = WcsRangeSubsetParser.ParseRangeSubset20(
             OgcRequestParser.Get(query, "RANGESUBSET"), WcsCoverageBands.From(info));
-        var outputCrs = WcsConformance.NormalizeCrs(OgcRequestParser.Get(query, "OUTPUTCRS"));
+        var outputCrs = OgcCrs.ParseOutput(OgcRequestParser.Get(query, "OUTPUTCRS"), "OUTPUTCRS");
 
         // The output is the native pixels of the subset, or what the Scaling extension asks for (FR-SHR-02)
         var native = WcsCoverageService.NativeGrid(info, coverageBbox).SizeOf(bbox);
         var (width, height) = WcsScalingParser.Parse(OgcRequestParser.Get(query, "SCALEFACTOR"),
             OgcRequestParser.Get(query, "SCALEAXES"), OgcRequestParser.Get(query, "SCALESIZE"), native) ?? native;
 
-        var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, format, bands,
-            string.IsNullOrEmpty(outputCrs) ? null : outputCrs, ct: ct);
+        var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, format, bands, outputCrs, ct: ct);
         return new WcsCoverageResult(bytes, format);
     }
 }

@@ -84,17 +84,14 @@ public class WcsCoverageService : OgcManagerBase
                 $"The coverage would be {width} x {height} pixels, above the WCS limit of {side} pixels a side. {askLess}"),
                 400, "size");
 
+        // Exact counts, the budget with its side: a size one pixel above the limit does not read as the limit itself
         var budget = MaxCoveragePixels;
         var pixels = (long)width * height;
         if (pixels > budget)
             throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
-                $"The coverage would be {width} x {height} pixels ({Megapixels(pixels)} megapixels), above the WCS limit " +
-                $"of {Megapixels(budget)} megapixels per request. {askLess}"), 400, "size");
+                $"The coverage would be {width} x {height} pixels ({pixels:N0}), above the WCS limit of {budget:N0} pixels " +
+                $"({MaxCoverageSizePixels} x {MaxCoverageSizePixels}) per request. {askLess}"), 400, "size");
     }
-
-    // One decimal, without a trailing zero: 67.1, 81, 1
-    private static string Megapixels(long pixels) =>
-        (pixels / 1_000_000.0).ToString("0.#", CultureInfo.InvariantCulture);
 
     /// <summary>List all raster coverages exposed by the dataset (already filtered to
     /// <see cref="Registry.Ports.DroneDB.EntryType.GeoRaster"/> with a valid WGS84 bbox).</summary>
@@ -212,7 +209,7 @@ public class WcsCoverageService : OgcManagerBase
 
         foreach (var b in ba.Items())
         {
-            bandNames.Add(b.Member("name").Text() ?? $"band{bandNames.Count + 1}");
+            bandNames.Add(b.Member("name").Text() ?? FormattableString.Invariant($"band{bandNames.Count + 1}"));
             // What the band is, whatever the name a sensor profile gives it ("Alpha" for the alpha band)
             colorInterpretations.Add(b.Member("colorInterpretation").Text() ?? string.Empty);
         }
@@ -233,25 +230,25 @@ public class WcsCoverageService : OgcManagerBase
     /// <param name="bands">Optional 1-based band selection (WCS 2.0 RangeSubset /
     /// WCS 1.1 RangeSubset / WCS 1.0 BANDS extension). When non-null the output
     /// preserves exactly these bands in the requested order.</param>
-    /// <param name="outputCrs">Optional target CRS authority code (WCS 2.0 OUTPUTCRS /
-    /// WCS 1.0 RESPONSE_CRS). Null/empty = the CRS of the bbox.</param>
+    /// <param name="outputCrs">Optional CRS of the output (WCS 2.0 OUTPUTCRS / WCS 1.0 RESPONSE_CRS,
+    /// <see cref="OgcCrs.ParseOutput"/>). Null = the CRS of the bbox.</param>
     /// <param name="bboxCrs">The CRS of <paramref name="bbox"/>; null for WGS 84.</param>
     /// <param name="ct">Cancels waiting for a native render slot (not a running render).</param>
     /// <exception cref="OgcException">The bbox is invalid, the output is above <see cref="MaxCoveragePixels"/>, or
     /// libddb refuses the render (<see cref="WcsRenderRefusal"/>).</exception>
     public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bbox,
         int width, int height, string mime,
-        int[]? bands = null, string? outputCrs = null, WcsCrs? bboxCrs = null, CancellationToken ct = default)
+        int[]? bands = null, OgcOutputCrs? outputCrs = null, OgcCrs? bboxCrs = null, CancellationToken ct = default)
     {
         if (bbox == null || bbox.Length < 4)
             throw new OgcException("InvalidParameterValue", "Invalid bbox", 400);
-        var crs = bboxCrs ?? WcsCrs.Crs84;
+        var crs = bboxCrs ?? OgcCrs.Crs84;
         // An axis the client gave no size for gets the native one: the span of the region over the pixel size
         // of the coverage. Whatever the size, it is checked against the limit, never clamped
         if (width <= 0 || height <= 0)
         {
             var info = await ProbeRasterAsync(ddb, layer, ct);
-            var bboxWgs84 = crs.Project(bbox, WcsCrs.Crs84);
+            var bboxWgs84 = crs.Project(bbox, OgcCrs.Crs84);
             var (nativeWidth, nativeHeight) = NativeGrid(info, layer.BboxWgs84 ?? bboxWgs84).SizeOf(bboxWgs84);
             if (width <= 0) width = nativeWidth;
             if (height <= 0) height = nativeHeight;
@@ -265,11 +262,11 @@ public class WcsCoverageService : OgcManagerBase
         try
         {
             return await _gate.RunAsync(NativeLane.Heavy, () => DdbWrapper.RenderRasterRegion(src, bbox, crs.Code,
-                width, height, mimeNorm, bands, outputCrs), ct);
+                width, height, mimeNorm, bands, outputCrs?.Code), ct);
         }
         catch (DdbInvalidArgumentsException ex)
         {
-            throw WcsRenderRefusal.ToOgcException(ex);
+            throw WcsRenderRefusal.ToOgcException(ex, outputCrs);
         }
     }
 

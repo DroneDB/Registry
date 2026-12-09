@@ -160,10 +160,10 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         var gridPoints = new[] { bbox[0] + grid.Dx / 2, bbox[1] + grid.Dy / 2, bbox[2] - grid.Dx / 2, bbox[3] - grid.Dy / 2 };
         await w.WriteStartElementAsync("wcs", "Domain", null);
         await w.WriteStartElementAsync("wcs", "SpatialDomain", null);
-        foreach (var urn in WcsCrs.SupportedUrns11)
+        foreach (var urn in OgcCrs.SupportedUrns11)
         {
-            var crs = WcsCrs.Parse(urn)!;
-            var box = crs.Written(WcsCrs.Crs84.Project(gridPoints, crs));
+            var crs = OgcCrs.Parse(urn)!;
+            var box = crs.Written(OgcCrs.Crs84.Project(gridPoints, crs));
             await w.WriteStartElementAsync("ows", "BoundingBox", NsOws);
             w.WriteAttributeString("crs", urn);
             w.WriteAttributeString("dimensions", "2");
@@ -174,7 +174,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
 
         // GridCRS
         await w.WriteStartElementAsync("wcs", "GridCRS", null);
-        await w.WriteElementStringAsync("wcs", "GridBaseCRS", null, WcsCrs.Crs84Urn);
+        await w.WriteElementStringAsync("wcs", "GridBaseCRS", null, OgcCrs.Crs84Urn);
         await w.WriteElementStringAsync("wcs", "GridType", null,
             "urn:ogc:def:method:WCS:1.1:2dGridIn2dCrs");
         var (originLon, originLat) = grid.FirstCellCentre(bbox);
@@ -214,7 +214,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         await w.WriteEndElementAsync(); // Range
 
         // SupportedCRS / SupportedFormat: CRS84, the CRS of the grid, first
-        foreach (var urn in WcsCrs.SupportedUrns11)
+        foreach (var urn in OgcCrs.SupportedUrns11)
             await w.WriteElementStringAsync("wcs", "SupportedCRS", null, urn);
         foreach (var f in WcsConformance.SupportedFormats)
             await w.WriteElementStringAsync("wcs", "SupportedFormat", null, f);
@@ -233,7 +233,8 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
 
         // WCS 1.1: BoundingBox=min1,min2,max1,max2,<crs>, in the order of the axes of the CRS (OWS Common 1.1): latitude
         // first for urn:ogc:def:crs:EPSG::4326. The output grid is in GridBaseCRS, the CRS of the box when not given
-        var (written, boxReference) = OgcRequestParser.ParseBbox(OgcRequestParser.GetRequired(query, "BoundingBox"));
+        var boundingBox = OgcRequestParser.GetRequired(query, "BoundingBox");
+        var (written, boxReference) = OgcRequestParser.ParseBbox(boundingBox);
         var boxCrs = SupportedCrs(boxReference, "BoundingBox");
         var gridBase = OgcRequestParser.Get(query, "GridBaseCRS");
         var gridCrs = string.IsNullOrWhiteSpace(gridBase) ? boxCrs : SupportedCrs(gridBase, "GridBaseCRS");
@@ -250,6 +251,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         }
 
         var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct);
+        RequireOverlap(boundingBox, boxCrs, gridCrs.Project(bbox, OgcCrs.Crs84), layer.BboxWgs84);
 
         // OGC 07-067r5 §9.3.2.4 - optional band subset via RangeSubset.
         var info = await _svc.ProbeRasterAsync(ddb, layer, ct);
@@ -260,9 +262,24 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         return new WcsCoverageResult(bytes, format);
     }
 
-    private static WcsCrs SupportedCrs(string reference, string parameter) =>
-        WcsCrs.Parse(reference) ?? throw new OgcException("InvalidParameterValue",
-            $"The CRS '{reference}' of {parameter} is not supported; use one of {string.Join(", ", WcsCrs.SupportedUrns11)}",
+    /// <summary>
+    /// Refuses a BoundingBox wholly outside the coverage before its size is known: the place is the mistake, and the size
+    /// of an area far away (the axes swapped, or another place) would only be refused as too large. The refusal gives
+    /// the extent of the coverage in the CRS and the axis order of the BoundingBox; a box partly outside is served.
+    /// </summary>
+    private static void RequireOverlap(string boundingBox, OgcCrs boxCrs, double[] boxWgs84, double[]? coverageWgs84)
+    {
+        if (coverageWgs84 == null) return;
+        var outside = boxWgs84[2] < coverageWgs84[0] || boxWgs84[0] > coverageWgs84[2]
+                      || boxWgs84[3] < coverageWgs84[1] || boxWgs84[1] > coverageWgs84[3];
+        if (outside)
+            throw WcsSubsetParser.OutsideTheExtent($"BoundingBox '{boundingBox}'",
+                boxCrs.Written(OgcCrs.Crs84.Project(coverageWgs84, boxCrs)), "InvalidParameterValue", 400, "BoundingBox");
+    }
+
+    private static OgcCrs SupportedCrs(string reference, string parameter) =>
+        OgcCrs.Parse(reference) ?? throw new OgcException("InvalidParameterValue",
+            $"The CRS '{reference}' of {parameter} is not supported; use one of {string.Join(", ", OgcCrs.SupportedUrns11)}",
             400, parameter);
 
     /// <summary>
@@ -270,7 +287,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
     /// for a 2dSimpleGrid (the offset along each axis), four for a 2dGridIn2dCrs (the offset vector of each grid axis,
     /// one of whose coordinates is 0 on a grid that is not rotated). False when there are none or they are not that.
     /// </summary>
-    private static bool TryReadGridSteps(string? gridOffsets, WcsCrs crs, out double east, out double north)
+    private static bool TryReadGridSteps(string? gridOffsets, OgcCrs crs, out double east, out double north)
     {
         east = north = 0;
         if (string.IsNullOrWhiteSpace(gridOffsets)) return false;

@@ -7,9 +7,10 @@ namespace Registry.Web.Utilities.Ogc;
 
 /// <summary>
 /// What a WCS client reads when libddb refuses to render a coverage (an invalid argument): its refusal of a render above
-/// the raster budget of one request, in the words of this service with the numbers of libddb, and any other refusal
-/// without the name of the libddb function that raised it. libddb gives that refusal no reason code, so it is known by
-/// the words of its message, here only.
+/// the raster budget of one request, in the words of this service with the numbers of libddb; its refusal of the CRS
+/// the client asked the output in (an EPSG code PROJ does not know), as the refusal of that parameter that lists the
+/// CRSs (<see cref="OgcOutputCrs.Unsupported"/>); and any other refusal without the name of the libddb function that
+/// raised it. libddb gives these refusals no reason code, so they are known by the words of their message, here only.
 /// </summary>
 public static partial class WcsRenderRefusal
 {
@@ -20,12 +21,18 @@ public static partial class WcsRenderRefusal
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex BudgetRefusal();
 
+    // libddb (region_warp.cpp): "Invalid CRS: PROJ cannot parse 'EPSG:99999': proj_create: crs not found", for the CRS
+    // of the output or of the box; the box is always in a CRS of OgcCrs, so it is the output's
+    private const string CrsRefusal = "Invalid CRS";
+
     // The name of the libddb function that prefixes its messages ("renderRasterRegion: ...")
     [GeneratedRegex(@"^render[A-Za-z]+:\s*", RegexOptions.CultureInvariant)]
     private static partial Regex FunctionPrefix();
 
     /// <summary>The OGC exception (400, InvalidParameterValue) a WCS client gets for a refusal of libddb.</summary>
-    public static OgcException ToOgcException(DdbInvalidArgumentsException refusal)
+    /// <param name="refusal">The refusal of libddb.</param>
+    /// <param name="outputCrs">The CRS the client asked the output in, null when it asked none.</param>
+    public static OgcException ToOgcException(DdbInvalidArgumentsException refusal, OgcOutputCrs? outputCrs = null)
     {
         ArgumentNullException.ThrowIfNull(refusal);
         var message = refusal.Message;
@@ -38,6 +45,8 @@ public static partial class WcsRenderRefusal
                 "(SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).", 400, "size");
 
         var text = FunctionPrefix().Replace(message, string.Empty);
+        if (outputCrs != null && text.StartsWith(CrsRefusal, StringComparison.Ordinal))
+            return outputCrs.Unsupported();
         if (text.Length > 0) text = char.ToUpperInvariant(text[0]) + text[1..];
         return new OgcException("InvalidParameterValue", text, 400);
     }

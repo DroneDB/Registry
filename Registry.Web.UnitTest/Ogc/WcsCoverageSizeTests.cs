@@ -82,9 +82,9 @@ public class WcsCoverageSizeTests
 
         ex.Code.ShouldBe("InvalidParameterValue");
         ex.HttpStatusCode.ShouldBe(400);
-        // 6272 x 5120 is 32.1 megapixels, 4096 x 4096 is 16.8
-        ex.Message.ShouldContain($"{OgcContractWorld.NativeWidth} x {OgcContractWorld.NativeHeight} pixels (32.1 megapixels)");
-        ex.Message.ShouldContain("limit of 16.8 megapixels per request");
+        // 6272 x 5120 is 32,112,640 pixels, 4096 x 4096 is 16,777,216
+        ex.Message.ShouldContain($"{OgcContractWorld.NativeWidth} x {OgcContractWorld.NativeHeight} pixels (32,112,640)");
+        ex.Message.ShouldContain("limit of 16,777,216 pixels (4096 x 4096) per request");
         world.Wrapper.Verify(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), It.IsAny<string?>()), Times.Never);
     }
@@ -243,8 +243,9 @@ public class WcsCoverageSizeTests
         ex.Code.ShouldBe("InvalidParameterValue");
         ex.HttpStatusCode.ShouldBe(400);
         ex.Locator.ShouldBe("size");
-        ex.Message.ShouldBe("The coverage would be 9000 x 9000 pixels (81 megapixels), above the WCS limit of 67.1 " +
-                            "megapixels per request. Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).");
+        ex.Message.ShouldBe("The coverage would be 9000 x 9000 pixels (81,000,000), above the WCS limit of 67,108,864 " +
+                            "pixels (8192 x 8192) per request. Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, " +
+                            "WIDTH, HEIGHT).");
         world.Wrapper.Verify(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), It.IsAny<string?>(),
             It.IsAny<uint?>()), Times.Never);
@@ -322,7 +323,8 @@ public class WcsCoverageSizeTests
         // A setting of 1000 is a budget of 1000 x 1000 pixels, in any shape
         var ex = await Should.ThrowAsync<OgcException>(() => world.Wcs(maxPixels: 1000).GetCoverageAsync("org", "ds",
             "2.0.1", Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(1001),Lat(1000)"))));
-        ex.Message.ShouldContain("1001 x 1000 pixels (1 megapixels), above the WCS limit of 1 megapixels per request");
+        ex.Message.ShouldContain("1001 x 1000 pixels (1,001,000), above the WCS limit of 1,000,000 pixels (1000 x 1000) " +
+                                 "per request");
 
         await world.Wcs(maxPixels: 1000).GetCoverageAsync("org", "ds", "2.0.1",
             Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(4000),Lat(250)")));

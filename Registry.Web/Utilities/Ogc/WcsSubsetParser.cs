@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Registry.Web.Exceptions;
 
 namespace Registry.Web.Utilities.Ogc;
@@ -96,15 +97,13 @@ public static class WcsSubsetParser
             double hi = parsed.Length == 2 ? parsed[1] : parsed[0];
             if (parsed.Length == 2 && lo > hi)
                 throw new OgcException("InvalidSubsetting",
-                    $"subset '{raw}' has low ({lo}) > high ({hi})", 404, "subset");
+                    $"subset '{raw}' has low ({Number(lo)}) > high ({Number(hi)})", 404, "subset");
 
             // Req32/33: positions must lie within the coverage extent.
             var axisMin = isLon ? coverageBboxWgs84[0] : coverageBboxWgs84[1];
             var axisMax = isLon ? coverageBboxWgs84[2] : coverageBboxWgs84[3];
             if (hi < axisMin || lo > axisMax)
-                throw new OgcException("InvalidSubsetting",
-                    $"subset '{raw}' is outside the coverage extent [{axisMin}, {axisMax}]",
-                    404, "subset");
+                throw OutsideTheExtent($"subset '{raw}'", [axisMin, axisMax], "InvalidSubsetting", 404, "subset");
 
             if (isLon) { minLon = Math.Max(minLon, lo); maxLon = Math.Min(maxLon, hi); haveLon = true; }
             else       { minLat = Math.Max(minLat, lo); maxLat = Math.Min(maxLat, hi); haveLat = true; }
@@ -113,4 +112,22 @@ public static class WcsSubsetParser
         if (!haveLon && !haveLat) return null;
         return [minLon, minLat, maxLon, maxLat];
     }
+
+    /// <summary>
+    /// The refusal of a request for an area wholly outside the coverage (WCS 2.0 SUBSET, WCS 1.1 BoundingBox): the
+    /// request and the extent of the coverage, in the numbers a client parses whatever the culture of the server. An
+    /// area that is partly outside is served.
+    /// </summary>
+    /// <param name="request">What the client asked, as it reads it (<c>subset 'Long(10,11)'</c>).</param>
+    /// <param name="extent">The extent of the coverage along what the request names, in its order and CRS.</param>
+    /// <param name="code">The OGC exception code of the version.</param>
+    /// <param name="status">The HTTP status of the version.</param>
+    /// <param name="locator">The parameter.</param>
+    public static OgcException OutsideTheExtent(string request, IEnumerable<double> extent, string code, int status,
+        string locator) =>
+        new(code, $"{request} is outside the coverage extent [{string.Join(", ", extent.Select(Number))}]", status,
+            locator);
+
+    // The shortest text that reads back as the number, with a '.' on every server
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

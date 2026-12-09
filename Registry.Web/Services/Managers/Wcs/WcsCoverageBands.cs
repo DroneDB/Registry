@@ -88,7 +88,7 @@ public sealed class WcsCoverageBands
         for (var i = 0; i < count; i++)
         {
             // A band the list does not name is the alpha band of the raster: the last one
-            raw.Add(i < info.BandNames.Count ? info.BandNames[i] : i == count - 1 ? SourceAlphaName : $"band{i + 1}");
+            raw.Add(i < info.BandNames.Count ? info.BandNames[i] : i == count - 1 ? SourceAlphaName : FormattableString.Invariant($"band{i + 1}"));
         }
 
         var hasAlpha = count > 0 && (info.BandNames.Count < count || IsAlpha(raw[^1]) ||
@@ -147,7 +147,8 @@ public sealed class WcsCoverageBands
             {
                 if (Count > 0 && (index < 1 || index > Count))
                     throw new OgcException("InvalidParameterValue",
-                        $"{parameterName} band index {index} is out of range [1,{Count}]", 400, parameterName);
+                        FormattableString.Invariant($"{parameterName} band index {index} is out of range [1,{Count}]"), 400,
+                        parameterName);
                 resolved.Add(index);
                 continue;
             }

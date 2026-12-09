@@ -289,7 +289,7 @@ public class WcsAxisOrderTests
     [TestCase("http://www.opengis.net/def/crs/EPSG/0/3857", "EPSG:3857", false)]
     public void Parse_GivesTheCrsAndTheOrderOfItsReference(string reference, string code, bool latitudeFirst)
     {
-        var crs = WcsCrs.Parse(reference).ShouldNotBeNull();
+        var crs = OgcCrs.Parse(reference).ShouldNotBeNull();
 
         crs.Code.ShouldBe(code);
         crs.LatitudeFirst.ShouldBe(latitudeFirst);
@@ -301,16 +301,16 @@ public class WcsAxisOrderTests
     [TestCase("EPSG:2056")]
     [TestCase("urn:ogc:def:crs:OGC::imageCRS")]
     [TestCase("nonsense")]
-    public void Parse_OfACrsThatIsNotSupported_IsNull(string? reference) => WcsCrs.Parse(reference).ShouldBeNull();
+    public void Parse_OfACrsThatIsNotSupported_IsNull(string? reference) => OgcCrs.Parse(reference).ShouldBeNull();
 
     [Test]
     public void Project_BetweenWgs84AndWebMercator_IsExactBothWays()
     {
         double[] wgs84 = [-91.99477289722, 46.84211896052, -91.99310713023, 46.8430133003];
 
-        var metres = WcsCrs.Crs84.Project(wgs84, WcsCrs.WebMercator);
+        var metres = OgcCrs.Crs84.Project(wgs84, OgcCrs.WebMercator);
 
         ShouldBeBox(metres, [Easting(wgs84[0]), Northing(wgs84[1]), Easting(wgs84[2]), Northing(wgs84[3])], 1e-6);
-        ShouldBeBox(WcsCrs.WebMercator.Project(metres, WcsCrs.Crs84), wgs84, 1e-12);
+        ShouldBeBox(OgcCrs.WebMercator.Project(metres, OgcCrs.Crs84), wgs84, 1e-12);
     }
 }

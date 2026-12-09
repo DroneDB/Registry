@@ -169,11 +169,7 @@ public class WfsController : ControllerBaseEx
             if (!string.IsNullOrWhiteSpace(srsName))
             {
                 var sn = srsName!.Trim();
-                if (!(sn.Equals("EPSG:4326", StringComparison.OrdinalIgnoreCase)
-                    || sn.Equals("urn:ogc:def:crs:EPSG::4326", StringComparison.OrdinalIgnoreCase)
-                    || sn.Equals("http://www.opengis.net/def/crs/EPSG/0/4326", StringComparison.OrdinalIgnoreCase)
-                    || sn.Equals("CRS:84", StringComparison.OrdinalIgnoreCase)
-                    || sn.Equals("urn:ogc:def:crs:OGC:1.3:CRS84", StringComparison.OrdinalIgnoreCase)))
+                if (!OgcCrs.IsWgs84(sn))
                     throw new OgcException("InvalidParameterValue", $"CRS '{sn}' not supported", 400, "srsName");
             }
 
@@ -283,11 +279,7 @@ public class WfsController : ControllerBaseEx
                 if (!string.IsNullOrWhiteSpace(srsParam) && bboxArr == null)
                 {
                     var sn = srsParam!.Trim();
-                    if (!(sn.Equals("EPSG:4326", StringComparison.OrdinalIgnoreCase)
-                        || sn.Equals("urn:ogc:def:crs:EPSG::4326", StringComparison.OrdinalIgnoreCase)
-                        || sn.Equals("http://www.opengis.net/def/crs/EPSG/0/4326", StringComparison.OrdinalIgnoreCase)
-                        || sn.Equals("CRS:84", StringComparison.OrdinalIgnoreCase)
-                        || sn.Equals("urn:ogc:def:crs:OGC:1.3:CRS84", StringComparison.OrdinalIgnoreCase)))
+                    if (!OgcCrs.IsWgs84(sn))
                         throw new OgcException("InvalidParameterValue",
                             $"CRS '{sn}' not supported", 400, "srsName");
                     bboxCrs ??= sn;

@@ -137,8 +137,12 @@ internal sealed class OgcContractWorld
     public WmtsManager Wmts() => new(Dependencies, NullLogger<WmtsManager>.Instance,
         new OgcRasterTileSource(NewCacheManager()));
 
-    public WmsManager Wms() => new(Dependencies, NullLogger<WmsManager>.Instance, NewCacheManager(),
-        new RasterIndexCatalog(RasterInfo, NullLogger<RasterIndexCatalog>.Instance));
+    /// <param name="logger">What the manager logs (none when not given).</param>
+    /// <param name="cacheLogger">What its render cache logs (none when not given).</param>
+    public WmsManager Wms(Microsoft.Extensions.Logging.ILogger<WmsManager>? logger = null,
+        Microsoft.Extensions.Logging.ILogger<CacheManager>? cacheLogger = null) =>
+        new(Dependencies, logger ?? NullLogger<WmsManager>.Instance, NewCacheManager(cacheLogger),
+            new RasterIndexCatalog(RasterInfo, NullLogger<RasterIndexCatalog>.Instance));
 
     public WcsCoverageService WcsService(int? maxPixels = null) => new(Dependencies, RasterInfo,
         Microsoft.Extensions.Options.Options.Create(maxPixels is { } max
@@ -155,10 +159,10 @@ internal sealed class OgcContractWorld
         ]);
     }
 
-    private static CacheManager NewCacheManager()
+    private static CacheManager NewCacheManager(Microsoft.Extensions.Logging.ILogger<CacheManager>? logger = null)
     {
         IDistributedCache store = TestCaches.MemoryStore();
-        var cacheManager = new CacheManager(store, NullLogger<CacheManager>.Instance,
+        var cacheManager = new CacheManager(store, logger ?? NullLogger<CacheManager>.Instance,
             new NullCacheKeyScanner(NullLogger<NullCacheKeyScanner>.Instance));
         cacheManager.Register(MagicStrings.OgcRenderCacheSeed, CacheProviderFactories.CreatePassThroughProvider(),
             TimeSpan.FromMinutes(10));
