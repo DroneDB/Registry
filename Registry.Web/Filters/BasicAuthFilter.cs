@@ -75,7 +75,7 @@ public class BasicAuthFilter : IAsyncAuthorizationFilter, IAlwaysRunResultFilter
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         var httpContext = context.HttpContext;
-        if (!TryReadCredentials(httpContext.Request.Headers.Authorization, out var username, out var password))
+        if (!TryReadCredentials(AuthorizationHeader.Of(httpContext.Request).Value, out var username, out var password))
             return;
 
         // Credentials are tried only while the address has attempts left; a right password never uses one up
@@ -107,13 +107,14 @@ public class BasicAuthFilter : IAsyncAuthorizationFilter, IAlwaysRunResultFilter
     public static bool TryReadCredentials(string? header, out string username, out string password)
     {
         username = password = string.Empty;
-        if (header == null || !header.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+        var credentials = AuthorizationHeader.Parse(header).BasicCredentials;
+        if (string.IsNullOrEmpty(credentials))
             return false;
 
         string decoded;
         try
         {
-            decoded = Encoding.Latin1.GetString(Convert.FromBase64String(header["Basic ".Length..].Trim()));
+            decoded = Encoding.Latin1.GetString(Convert.FromBase64String(credentials));
         }
         catch (FormatException)
         {

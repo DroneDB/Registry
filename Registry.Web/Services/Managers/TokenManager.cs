@@ -1,10 +1,9 @@
-using System;
 using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Primitives;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Managers;
 
@@ -40,14 +39,10 @@ public class TokenManager : ITokenManager
         if (request == null)
             return null;
 
-        var authorizationHeader = request.Headers["authorization"];
-
-
-        // The options validator refuses to start without a cookie name
-        return
-            authorizationHeader == StringValues.Empty ?
-                request.Cookies[_appSettings.AuthCookieName!] :
-                (authorizationHeader.SingleOrDefault(h => h?.StartsWith("Bearer", StringComparison.OrdinalIgnoreCase) == true) ?? "").Split(" ").Last();
+        // The options validator refuses to start without a cookie name. A header sent more than once has no token of
+        // its own: the authorization refused the request already, unless its endpoint is open to anyone
+        var header = AuthorizationHeader.Of(request);
+        return header.IsPresent ? header.BearerToken ?? string.Empty : request.Cookies[_appSettings.AuthCookieName!];
     }
 
 }

@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,8 +8,6 @@ namespace Registry.Web.Utilities.Auth;
 
 public static class AuthorizationExtensions
 {
-    private const string BearerPrefix = "Bearer ";
-
     /// <summary>
     /// Allows the request when it carries the configured MonitorToken (bearer header, else the
     /// "token" query parameter) or when the user is an admin: <see cref="AdminOrMonitorTokenRequirement"/>,
@@ -26,10 +23,11 @@ public static class AuthorizationExtensions
     /// query parameter).</summary>
     internal static bool HasMonitorToken(HttpContext httpContext, string? monitorToken)
     {
-        var authHeader = httpContext.Request.Headers.Authorization.FirstOrDefault();
-        var token = !string.IsNullOrEmpty(authHeader) && authHeader.StartsWith(BearerPrefix, StringComparison.Ordinal)
-            ? authHeader[BearerPrefix.Length..].Trim()
-            : httpContext.Request.Query["token"].FirstOrDefault();
+        // A header sent more than once matches nothing, and the query is not read instead of it
+        var header = AuthorizationHeader.Of(httpContext.Request);
+        var token = header.IsAmbiguous
+            ? null
+            : header.BearerToken ?? httpContext.Request.Query["token"].FirstOrDefault();
 
         return TokensMatch(token, monitorToken);
     }
