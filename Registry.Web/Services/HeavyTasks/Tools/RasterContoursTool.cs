@@ -97,7 +97,7 @@ public sealed class RasterContoursTool(IBuildArtifactResolver artifacts, IFileSy
         new(null, QuotaKey: ToolId, DefaultFileName: FileNameOf(request, p), ContentType: "application/geo+json");
 
     private static string FileNameOf(HeavyToolRequest request, Parameters p) =>
-        ToolFileNames.Safe(p.FileName, $"{Path.GetFileNameWithoutExtension(request.Path)}_contours.geojson");
+        ToolFileNames.Safe(p.FileName, $"{ToolFileNames.EntryStem(request.Path)}_contours.geojson");
 
     protected override async Task<HeavyToolArtifact?> ExecuteAsync(HeavyToolRequest request, Parameters p,
         IHeavyToolExecutionContext ctx, IProgress<HeavyToolProgress> progress, CancellationToken ct)

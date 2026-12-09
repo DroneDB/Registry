@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 
@@ -55,15 +56,26 @@ internal static class EntryFiles
     /// <summary>
     /// The folders above <paramref name="path"/> that are not on the disk, the innermost first: those a move to
     /// <paramref name="path"/> creates (<see cref="MoveEntry"/>), so that a move that fails can take them away again
-    /// (<see cref="RemoveEmptyFolders"/>).
+    /// (<see cref="RemoveEmptyFolders"/>). The folders keep the separator of <paramref name="path"/>.
     /// </summary>
     public static IReadOnlyList<string> MissingFoldersAbove(this IFileSystem fs, string path)
     {
         var missing = new List<string>();
-        for (var folder = Path.GetDirectoryName(path); !string.IsNullOrEmpty(folder) && !fs.FolderExists(folder);
-             folder = Path.GetDirectoryName(folder))
+        for (var folder = ParentOf(path); !string.IsNullOrEmpty(folder) && !fs.FolderExists(folder);
+             folder = ParentOf(folder))
             missing.Add(folder);
         return missing;
+    }
+
+    /// <summary>
+    /// The folder above <paramref name="path"/> in the separator <paramref name="path"/> uses: a local path of a
+    /// dataset is '/' separated on every OS (<c>IDDB.GetLocalPath</c>), and <see cref="Path.GetDirectoryName(string)"/>
+    /// writes '\' on Windows, so the folders it gives would not be the ones the caller knows by name.
+    /// </summary>
+    private static string? ParentOf(string path)
+    {
+        var parent = Path.GetDirectoryName(path);
+        return parent is null || path.Contains('\\') ? parent : parent.ToDdbPath();
     }
 
     /// <summary>

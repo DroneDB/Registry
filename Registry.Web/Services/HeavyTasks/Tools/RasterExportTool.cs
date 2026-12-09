@@ -262,7 +262,7 @@ public sealed class RasterExportTool : HeavyToolBase<RasterExportTool.Parameters
         }
 
         var fileName = ToolFileNames.Safe(p.FileName,
-                           $"{Path.GetFileNameWithoutExtension(request.Path)}_export.tif");
+                           $"{ToolFileNames.EntryStem(request.Path)}_export.tif");
 
         return new HeavyToolPlan(estimate, QuotaKey: "raster-export", DefaultFileName: fileName, ContentType: "image/tiff");
     }
@@ -278,7 +278,7 @@ public sealed class RasterExportTool : HeavyToolBase<RasterExportTool.Parameters
             throw new InvalidOperationException("RasterExportTool requires a work directory.");
 
         var fileName = ToolFileNames.Safe(p.FileName,
-                           $"{Path.GetFileNameWithoutExtension(request.Path)}_export.tif");
+                           $"{ToolFileNames.EntryStem(request.Path)}_export.tif");
         var outputPath = Path.Combine(ctx.WorkDir, fileName);
 
 

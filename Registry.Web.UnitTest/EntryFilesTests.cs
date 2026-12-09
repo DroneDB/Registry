@@ -1,3 +1,4 @@
+using System.IO;
 using Moq;
 using NUnit.Framework;
 using Registry.Ports;
@@ -71,6 +72,16 @@ public class EntryFilesTests
         _fs.Setup(f => f.FolderExists("/data/ds")).Returns(true);
 
         _fs.Object.MissingFoldersAbove("/data/ds/new1/new2/a.txt").ShouldBe(["/data/ds/new1/new2", "/data/ds/new1"]);
+    }
+
+    [Test]
+    public void MissingFoldersAbove_APathInTheSeparatorOfTheOs_KeepsIt()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "data", "ds");
+        _fs.Setup(f => f.FolderExists(root)).Returns(true);
+
+        _fs.Object.MissingFoldersAbove(Path.Combine(root, "new1", "new2", "a.txt"))
+            .ShouldBe([Path.Combine(root, "new1", "new2"), Path.Combine(root, "new1")]);
     }
 
     [Test]

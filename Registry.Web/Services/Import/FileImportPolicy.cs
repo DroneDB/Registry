@@ -78,7 +78,7 @@ public static class FileImportPolicy
 
         var candidate = !string.IsNullOrWhiteSpace(contentDispositionFileName)
             ? contentDispositionFileName
-            : Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath));
+            : Uri.UnescapeDataString(LastSegment(uri.AbsolutePath));
 
         var name = SanitizeFileName(candidate);
         for (var again = SanitizeFileName(name); again != name; again = SanitizeFileName(name))
@@ -98,10 +98,7 @@ public static class FileImportPolicy
     {
         if (string.IsNullOrWhiteSpace(name)) return "imported-file";
 
-        // Strip any directory components (both separators).
-        var bare = name.ToDdbPath();
-        var slash = bare.LastIndexOf('/');
-        if (slash >= 0) bare = bare[(slash + 1)..];
+        var bare = LastSegment(name);
 
         // Drop any query/fragment that leaked in from a raw URL segment.
         var q = bare.IndexOfAny(['?', '#']);
@@ -116,6 +113,30 @@ public static class FileImportPolicy
             return "imported-file";
 
         return ApplyReservedAndLength(bare);
+    }
+
+    /// <summary>
+    /// The part of <paramref name="path"/> after its last '/' or '\' (all of it when it has neither): the name of a
+    /// file without its folders, the same on every OS. <see cref="Path.GetFileName(string)"/> is not, because on
+    /// Windows it also reads "x:" at the start as a drive and drops it ("a:b.zip" gives "b.zip"), while ':' is a
+    /// character the sanitizing replaces like the others.
+    /// </summary>
+    public static string LastSegment(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var ddbPath = path.ToDdbPath();
+        return ddbPath[(ddbPath.LastIndexOf('/') + 1)..];
+    }
+
+    /// <summary>
+    /// <see cref="LastSegment"/> without its extension (from its last '.'), the same on every OS, unlike
+    /// <see cref="Path.GetFileNameWithoutExtension(string)"/> (see <see cref="LastSegment"/>).
+    /// </summary>
+    public static string LastSegmentStem(string path)
+    {
+        var name = LastSegment(path);
+        var dot = name.LastIndexOf('.');
+        return dot >= 0 ? name[..dot] : name;
     }
 
     /// <summary>
