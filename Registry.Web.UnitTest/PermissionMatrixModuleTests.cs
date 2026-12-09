@@ -146,7 +146,10 @@ public sealed class PermissionMatrixModuleTests
         module.ShouldContain("export const CAPABILITIES = Object.freeze(['read', 'write', 'delete', 'admin']);");
         module.ShouldContain("export const PERMISSION_MATRIX");
         module.ShouldContain(
-            "'organization.delete': Object.freeze({ scope: 'organization', capability: 'admin' }),");
+            "'organization.delete': Object.freeze({ scope: 'organization', capability: 'admin', membersOnly: true }),");
+        // The Hub evaluates a row for the members only with the isMember of the organization's permissions
+        module.ShouldContain("'task.read': Object.freeze({ scope: 'organization', capability: 'read', membersOnly: true }),");
+        module.ShouldContain("'dataset.read': Object.freeze({ scope: 'dataset', capability: 'read', membersOnly: false }),");
         module.ShouldContain(
             "Object.freeze({ value: 2, key: 'ReadWriteDelete', name: 'Read/Write/Delete', role: 'Editor+' }),");
         module.ShouldNotContain("\r");

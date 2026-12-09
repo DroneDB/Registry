@@ -41,7 +41,7 @@ public static class PermissionMatrixModule
         js.Append("/** @typedef {'read' | 'write' | 'delete' | 'admin'} Capability */\n");
         js.Append("/** @typedef {'organization' | 'dataset'} PermissionScope */\n");
         js.Append("/** @typedef {{ value: number, key: string, name: string, role: string }} PermissionLevel */\n");
-        js.Append("/** @typedef {{ scope: PermissionScope, capability: Capability }} PermissionRow */\n");
+        js.Append("/** @typedef {{ scope: PermissionScope, capability: Capability, membersOnly: boolean }} PermissionRow */\n");
         js.Append('\n');
 
         js.Append("// The organization levels, lowest first, with the name and the role tag shown for each\n");
@@ -64,14 +64,16 @@ public static class PermissionMatrixModule
             .Append("]);\n");
         js.Append('\n');
 
-        js.Append("// Every guarded action: what it is done on and the capability it needs\n");
+        js.Append("// Every guarded action: what it is done on and the capability it needs. A row with membersOnly needs the\n");
+        js.Append("// isMember of the organization's permissions too: the public read of a public organization grants none of them\n");
         js.Append("/** @type {Readonly<Record<string, Readonly<PermissionRow>>>} */\n");
         js.Append("export const PERMISSION_MATRIX = Object.freeze({\n");
         foreach (var action in PermissionMatrix.All)
         {
             js.Append("    ").Append(Quote(action.Id))
                 .Append(": Object.freeze({ scope: ").Append(Quote(Wire(action.Scope.ToString())))
-                .Append(", capability: ").Append(Quote(Wire(action.Capability.ToString()))).Append(" }),\n");
+                .Append(", capability: ").Append(Quote(Wire(action.Capability.ToString())))
+                .Append(", membersOnly: ").Append(action.MembersOnly ? "true" : "false").Append(" }),\n");
         }
         js.Append("});\n");
 

@@ -1368,7 +1368,7 @@ schema OrganizationDto { slug:string, name:string, description:string, creationD
 schema OrganizationLogoDto { logoUrl:string }
 schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, grantedAt:string(date-time), grantedBy:string }
 schema OrganizationPermissions {  }
-schema OrganizationPermissionsDto { canRead:boolean, canWrite:boolean, canDelete:boolean, canAdmin:boolean, canManageMembers:boolean }
+schema OrganizationPermissionsDto { canRead:boolean, canWrite:boolean, canDelete:boolean, canAdmin:boolean, canManageMembers:boolean, isMember:boolean }
 schema OrganizationReportSettingsDto { templates:array<ReportTemplateDto>, schema:ReportSchemaDto, organizationLogoUrl:string, version:integer(int32) }
 schema PasswordPolicyDto { minLength:integer(int32), requireDigit:boolean, requireUppercase:boolean, requireLowercase:boolean, requireNonAlphanumeric:boolean }
 schema PendingBuildInfoDto { path:string, hash:string, missingDependencies:array<string>, lastAttempt:string(date-time), awaitingFiles:boolean, artifacts:array<ArtifactLinkDto> }

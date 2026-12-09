@@ -3449,7 +3449,8 @@
         "canWrite": true,
         "canDelete": true,
         "canAdmin": true,
-        "canManageMembers": true
+        "canManageMembers": true,
+        "isMember": true
       }
     },
     "sparse": {
@@ -3495,14 +3496,16 @@
       "canWrite": true,
       "canDelete": true,
       "canAdmin": true,
-      "canManageMembers": true
+      "canManageMembers": true,
+      "isMember": true
     },
     "sparse": {
       "canRead": false,
       "canWrite": false,
       "canDelete": false,
       "canAdmin": false,
-      "canManageMembers": false
+      "canManageMembers": false,
+      "isMember": false
     }
   },
   "Registry.Web.Models.DTO.OrganizationReportSettingsDto": {

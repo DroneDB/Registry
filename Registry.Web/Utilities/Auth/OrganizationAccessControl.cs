@@ -44,9 +44,9 @@ public class OrganizationAccessControl : AccessControlBase
     /// organization: it keeps <see cref="PermissionMatrix.OrganizationEdit"/>,
     /// <see cref="PermissionMatrix.OrganizationManageMembers"/> and <see cref="PermissionMatrix.DatasetCreate"/>, and
     /// every action on its datasets, deletes included, which <see cref="DatasetAccessControl"/> judges), and the level of
-    /// a member against the capability of the action. The public read of a public organization grants no action: it is
-    /// the read of the organization (<see cref="AccessType.Read"/>), and an action of the organization scope, such as
-    /// <see cref="PermissionMatrix.TaskRead"/>, is for its members.
+    /// a member against the capability of the action. The public read of a public organization grants no action that is
+    /// <see cref="PermissionAction.MembersOnly"/> (every action of the organization scope, such as
+    /// <see cref="PermissionMatrix.TaskRead"/>): it is the read of the organization (<see cref="AccessType.Read"/>).
     /// </summary>
     /// <param name="userId">Id of an existing user, or null for anonymous access</param>
     public Task<bool> CanAccessOrganization(Organization org, PermissionAction action, string? userId)
@@ -54,7 +54,7 @@ public class OrganizationAccessControl : AccessControlBase
         ArgumentNullException.ThrowIfNull(action);
 
         return CanAccessOrganization(org, action.Capability,
-            deletesOrganization: action == PermissionMatrix.OrganizationDelete, publicRead: false, userId);
+            deletesOrganization: action == PermissionMatrix.OrganizationDelete, publicRead: !action.MembersOnly, userId);
     }
 
     // deletesOrganization: the request deletes the organization, which the owner of the public organization may not do.

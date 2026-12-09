@@ -41,7 +41,15 @@ public enum PermissionScope
 /// <param name="Capability">What the action asks of the member.</param>
 /// <param name="Refused">The action in plain words, as its refusal names it: "The current user is not allowed to
 /// {Refused}" (an action of the administrators has the one message of the administrator rule).</param>
-public sealed record PermissionAction(string Id, PermissionScope Scope, Capability Capability, string Refused);
+public sealed record PermissionAction(string Id, PermissionScope Scope, Capability Capability, string Refused)
+{
+    /// <summary>
+    /// Whether only the members of the organization (any level), its owner and the server administrators may do the
+    /// action: every action of the organization scope. The public read of a public organization (the read of the
+    /// organization and of its public datasets) grants none of them.
+    /// </summary>
+    public bool MembersOnly => Scope == PermissionScope.Organization;
+}
 
 /// <summary>
 /// The one permission matrix: every guarded action, what it is done on and the capability it needs.

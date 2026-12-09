@@ -20,7 +20,8 @@
         "canWrite": true,
         "canDelete": true,
         "canAdmin": true,
-        "canManageMembers": true
+        "canManageMembers": true,
+        "isMember": true
       }
     }
   ]

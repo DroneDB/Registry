@@ -701,6 +701,36 @@ public sealed class PermissionMatrixHttpTests : IDisposable
         log.ShouldBe(200, logBody);
     }
 
+    // The Hub decides a row with the organization's permissions of GET /orgs/{org} and the row of the generated module:
+    // the boolean of its capability, and isMember for a row that is for the members only. A user who only reads a
+    // public organization (canRead) is no member, so task.read evaluates false for them, as the server refuses it, and
+    // true for a Read Only member, whom the server lets in
+    [TestCase(Actor.Outsider, false)]
+    [TestCase(Actor.ReadOnly, true)]
+    [TestCase(Actor.Owner, true)]
+    public async Task TheOrganizationsPermissions_EvaluateTaskRead_AsTheServerDecidesIt(Actor actor, bool expected)
+    {
+        var world = await NewWorldAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
+            (await context.Organizations.SingleAsync(o => o.Slug == world.Org)).IsPublic = true;
+            await context.SaveChangesAsync();
+        }
+
+        var (status, body) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, $"/orgs/{world.Org}"), actor);
+        status.ShouldBe(200, body);
+        var permissions = JsonNode.Parse(body)!["permissions"]!.AsObject();
+        var row = PermissionMatrix.TaskRead;
+        var capability = permissions["can" + row.Capability]!.GetValue<bool>();
+        var evaluated = capability && (!row.MembersOnly || permissions["isMember"]!.GetValue<bool>());
+
+        permissions["canRead"]!.GetValue<bool>().ShouldBeTrue("the public organization stays readable");
+        evaluated.ShouldBe(expected);
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks"), actor)).Status
+            .ShouldBe(expected ? 200 : 403);
+    }
+
     // The caller who started a task of a read tool (an export of a public dataset) follows it without being a member:
     // a signed-in user its own task, a visitor a task of no user of a read tool, as an anonymous export is
     [Test]

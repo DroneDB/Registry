@@ -9,7 +9,9 @@ namespace Registry.Web.Models.DTO;
 
 /// <summary>
 /// What the current user may do in an organization: one boolean for each capability of the permission matrix
-/// (<see cref="Capability"/>), which the Hub reads with the rows of the matrix to decide every guarded action.
+/// (<see cref="Capability"/>) and whether the user is a member, which the Hub reads with the rows of the matrix to decide
+/// every guarded action: a row grants its capability's boolean, and a row that is
+/// <see cref="PermissionAction.MembersOnly"/> also needs <see cref="IsMember"/>, as the server decides it.
 /// </summary>
 public class OrganizationPermissionsDto
 {
@@ -28,6 +30,13 @@ public class OrganizationPermissionsDto
     /// <summary>The user may manage the members: the same level as <see cref="CanAdmin"/>.</summary>
     public bool CanManageMembers { get; set; }
 
+    /// <summary>
+    /// The user is a member of the organization (any level), its owner or a server administrator: false for a user who
+    /// only reads a public organization, whose <see cref="CanRead"/> is that public read. The actions that are
+    /// <see cref="PermissionAction.MembersOnly"/> (the read of the tasks of its datasets) need it.
+    /// </summary>
+    public bool IsMember { get; set; }
+
     public static OrganizationPermissionsDto FromPermissions(OrganizationPermissions permissions)
     {
         return new OrganizationPermissionsDto
@@ -36,17 +45,20 @@ public class OrganizationPermissionsDto
             CanWrite = Capability.Write.IsGrantedBy(permissions),
             CanDelete = Capability.Delete.IsGrantedBy(permissions),
             CanAdmin = Capability.Admin.IsGrantedBy(permissions),
-            CanManageMembers = permissions.CanManageMembers()
+            CanManageMembers = permissions.CanManageMembers(),
+            IsMember = true
         };
     }
 
+    /// <summary>The permissions of a user who is not a member of a public organization: its public read, no member action.</summary>
     public static readonly OrganizationPermissionsDto ReadOnly = new()
     {
         CanRead = true,
         CanWrite = false,
         CanDelete = false,
         CanAdmin = false,
-        CanManageMembers = false
+        CanManageMembers = false,
+        IsMember = false
     };
 }
 
