@@ -98,7 +98,7 @@ internal static class WfsLocalFilter
     /// collection, which filters may have referenced.
     /// </summary>
     internal static string PageMembers(XmlDocument collection, List<XmlElement> matches, int startIndex, int count,
-        WfsPageLinks? links = null)
+        OgcPageLinks? links = null)
     {
         var root = collection.DocumentElement!;
         var page = matches.Skip(startIndex).Take(count).ToHashSet();

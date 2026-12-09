@@ -187,7 +187,7 @@ public class WmtsManager : OgcManagerBase
         w.WriteElementString("ows", "Identifier", null, WmtsConformance.DefaultTileMatrixSet);
         w.WriteElementString("ows", "SupportedCRS", null, "urn:ogc:def:crs:EPSG::3857");
         const double initialScale = 559082264.0287178;
-        for (var z = 0; z <= 18; z++)
+        for (var z = 0; z <= WmtsConformance.MaxTileMatrix; z++)
         {
             var scale = initialScale / Math.Pow(2, z);
             var size = (int)Math.Pow(2, z);
@@ -211,6 +211,7 @@ public class WmtsManager : OgcManagerBase
         // Validation/protocol errors MUST surface as proper OGC exceptions and run outside the safety net.
         WmtsConformance.ValidateStyle(style);
         WmtsConformance.ValidateTileMatrixSet(tileMatrixSet);
+        WmtsConformance.ValidateTile(z, y, x);
 
         try
         {

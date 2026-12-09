@@ -417,60 +417,67 @@ GET /orgs/{orgSlug}/ds/{dsSlug}/obj/uploads/{uploadId}
   404 application/problem+json ProblemDetails
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi
   200 application/json OgcApiLandingDto; text/json OgcApiLandingDto; text/plain OgcApiLandingDto
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
+GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/api
+  200 application/vnd.oai.openapi+json;version=3.0 string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections
   200 application/json OgcApiCollectionsDto; text/json OgcApiCollectionsDto; text/plain OgcApiCollectionsDto
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId}
   200 application/json OgcApiCollectionDto; text/json OgcApiCollectionDto; text/plain OgcApiCollectionDto
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId}/items
   200 application/geo+json string
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId}/items/{featureId}
   200 application/geo+json string
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId}/tiles
   200 application/json OgcApiTileSetsDto; text/json OgcApiTileSetsDto; text/plain OgcApiTileSetsDto
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId}/tiles/{tileMatrixSet}/{z}/{y}/{x}
   200 application/vnd.mapbox-vector-tile string(binary); image/png string(binary)
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/conformance
   200 application/json OgcConformanceDto; text/json OgcConformanceDto; text/plain OgcConformanceDto
-  400 application/xml string; text/xml string
-  401 application/xml string; text/xml string
-  403 application/xml string; text/xml string
-  404 application/xml string; text/xml string
-  503 application/xml string; text/xml string
+  400 application/problem+json string
+  401 application/problem+json string
+  403 application/problem+json string
+  404 application/problem+json string
+  503 application/problem+json string
 GET /orgs/{orgSlug}/ds/{dsSlug}/organization-logo
   200
   304

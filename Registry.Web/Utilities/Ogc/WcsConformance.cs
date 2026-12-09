@@ -57,6 +57,12 @@ public static class WcsConformance
         };
     }
 
+    /// <summary>
+    /// The interpolation of WCS 1.0 (OGC 03-065r6 §9.2.2.10): the only one DescribeCoverage lists, its default, and the
+    /// only value GetCoverage takes in INTERPOLATION.
+    /// </summary>
+    public const string Wcs10Interpolation = "nearest neighbor";
+
     /// <summary>Supported CRSs advertised in WCS 1.0/1.1 capabilities.</summary>
     public static readonly string[] SupportedCrs =
     [

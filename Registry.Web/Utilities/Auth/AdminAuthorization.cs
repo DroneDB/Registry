@@ -185,9 +185,10 @@ public sealed class RegistryAuthorizationResultHandler : IAuthorizationMiddlewar
             return;
         }
 
-        context.Response.ContentType = OgcExceptionFormatter.ContentType;
-        await context.Response.WriteAsync(OgcAuthorizationFilter.ExceptionReport(context.Request,
-            OgcExceptionFilter.OgcCodeFor(StatusCodes.Status401Unauthorized), AccessDeniedMessages.NotSignedIn));
+        var report = OgcServiceResolver.Report(context.Request, StatusCodes.Status401Unauthorized,
+            OgcExceptionFilter.OgcCodeFor(StatusCodes.Status401Unauthorized), AccessDeniedMessages.NotSignedIn);
+        context.Response.ContentType = report.ContentType;
+        await context.Response.WriteAsync(report.Content);
     }
 
     /// <summary>The message of the failed rule: the admin requirements have theirs, any other a generic one.</summary>

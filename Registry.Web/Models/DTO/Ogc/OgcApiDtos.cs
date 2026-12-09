@@ -86,11 +86,5 @@ public sealed record OgcApiTileLinkDto(string Href, string Rel, string Type);
 public class OgcConformanceDto
 {
     [JsonPropertyName("conformsTo")] public List<string> ConformsTo { get; set; } =
-    [
-        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core",
-        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30",
-        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson",
-        "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/core",
-        "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/geodata-tilesets"
-    ];
+        [.. Utilities.Ogc.OgcApiFeaturesConformance.ConformsTo];
 }

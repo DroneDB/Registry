@@ -54,7 +54,7 @@ public static class WfsFeatureCollectionWriter
     /// the number returned.</param>
     /// <param name="links">The next and previous pages (none when null).</param>
     public static string ToFeatureCollection(string ogrGml, string layerName, long? numberMatched = null,
-        WfsPageLinks? links = null)
+        OgcPageLinks? links = null)
     {
         ArgumentNullException.ThrowIfNull(ogrGml);
         var featureType = OgcNames.ToNcName(layerName);
@@ -120,7 +120,7 @@ public static class WfsFeatureCollectionWriter
 
     // The document and the wfs:FeatureCollection element up to its content: namespaces, time stamp, the numbers and
     // the page links
-    private static void WriteCollectionStart(XmlWriter w, long returned, long matched, WfsPageLinks? links)
+    private static void WriteCollectionStart(XmlWriter w, long returned, long matched, OgcPageLinks? links)
     {
         w.WriteStartDocument();
         w.WriteStartElement("wfs", "FeatureCollection", OgcNamespaces.Wfs);

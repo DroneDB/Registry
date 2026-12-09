@@ -75,6 +75,7 @@ POST /orgs/{orgSlug}/ds/{dsSlug}/obj/chunk/{fileId}/commit -> none [open] @ Obje
 POST /orgs/{orgSlug}/ds/{dsSlug}/obj/copy -> none [open] @ ObjectsController.Copy
 GET /orgs/{orgSlug}/ds/{dsSlug}/obj/uploads/{uploadId} -> none [open] @ ObjectUploadsController.GetUpload
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi -> Filter(BasicAuthFilter) + Filter(OgcAuthorizationFilter) [open] @ OgcApiController.Landing
+GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/api -> Filter(BasicAuthFilter) + Filter(OgcAuthorizationFilter) [open] @ OgcApiController.Api
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections -> Filter(BasicAuthFilter) + Filter(OgcAuthorizationFilter) [open] @ OgcApiController.Collections
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId} -> Filter(BasicAuthFilter) + Filter(OgcAuthorizationFilter) [open] @ OgcApiController.Collection
 GET /orgs/{orgSlug}/ds/{dsSlug}/ogcapi/collections/{collectionId}/items -> Filter(BasicAuthFilter) + Filter(OgcAuthorizationFilter) [open] @ OgcApiController.Items

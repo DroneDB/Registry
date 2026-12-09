@@ -24,6 +24,40 @@ public static class WmtsConformance
     public const string DefaultTileMatrixSet = "GoogleMapsCompatible";
 
     /// <summary>
+    /// The last tile matrix (zoom level) of <see cref="DefaultTileMatrixSet"/>: its matrices are 0 to 18, as the
+    /// well-known scale set of that name (OGC 07-057r7 Annex E.4) has them and GetCapabilities lists them.
+    /// </summary>
+    public const int MaxTileMatrix = 18;
+
+    /// <summary>
+    /// Validates the tile a GetTile asks for (KVP and RESTful) against <see cref="DefaultTileMatrixSet"/>, with the
+    /// exception codes OGC 07-057r7 gives GetTile: a TileMatrix that is not one of the set's (0 to <see cref="MaxTileMatrix"/>) is
+    /// InvalidParameterValue, a TileRow or TileCol outside the matrix (0 to 2^TileMatrix - 1) is TileOutOfRange, each with
+    /// the parameter as locator. A tile of the matrix where the layer has no data is not an error (a transparent or
+    /// empty tile).
+    /// </summary>
+    /// <exception cref="OgcException">400 InvalidParameterValue or TileOutOfRange.</exception>
+    public static void ValidateTile(int tileMatrix, int tileRow, int tileCol)
+    {
+        if (tileMatrix < 0 || tileMatrix > MaxTileMatrix)
+            throw new OgcException("InvalidParameterValue",
+                FormattableString.Invariant(
+                    $"TileMatrix '{tileMatrix}' is not in the tile matrix set '{DefaultTileMatrixSet}' (0 to {MaxTileMatrix})"),
+                400, "tileMatrix");
+        var size = 1L << tileMatrix;
+        if (tileRow < 0 || tileRow >= size)
+            throw TileOutOfRange("tileRow", tileRow, tileMatrix, size);
+        if (tileCol < 0 || tileCol >= size)
+            throw TileOutOfRange("tileCol", tileCol, tileMatrix, size);
+    }
+
+    private static OgcException TileOutOfRange(string locator, int value, int tileMatrix, long size) =>
+        new("TileOutOfRange",
+            FormattableString.Invariant(
+                $"{(locator == "tileRow" ? "TileRow" : "TileCol")} '{value}' is outside the tile matrix '{tileMatrix}' (0 to {size - 1})"),
+            400, locator);
+
+    /// <summary>
     /// The extension of a RESTful tile URL (<c>.../{TileCol}.png</c>) and the media type it stands for: the one map
     /// the RESTful route, the <c>ResourceURL</c> templates of GetCapabilities and the Hub's share templates use
     /// (FR-XC-31).

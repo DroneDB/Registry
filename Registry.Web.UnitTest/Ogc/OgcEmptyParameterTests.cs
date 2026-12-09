@@ -251,17 +251,20 @@ public class OgcEmptyParameterTests
         ShouldHaveDrawnNothing(world);
     }
 
-    [Test]
-    public async Task Wcs10_ANegativeSize_IsRefused_NotServedAtTheSizeOfTheCoverage()
+    [TestCase("WIDTH", "-5")]
+    [TestCase("WIDTH", "0")]
+    [TestCase("HEIGHT", "0")]
+    public async Task Wcs10_ASizeBelowOnePixel_IsRefused_NotServedAtTheSizeOfTheCoverage(string key, string value)
     {
+        // WIDTH=0 was served at the native width, while -5 was refused
         var world = new OgcContractWorld();
 
         var ex = await Should.ThrowAsync<OgcException>(() =>
-            world.Wcs().GetCoverageAsync(Org, Ds, "1.0.0", Query(Wcs10, ("WIDTH", "-5"))));
+            world.Wcs().GetCoverageAsync(Org, Ds, "1.0.0", Query(Wcs10, (key, value))));
 
         ex.Code.ShouldBe("InvalidParameterValue");
-        ex.Locator.ShouldBe("WIDTH");
-        ex.Message.ShouldBe("Parameter 'WIDTH' must be at least 0");
+        ex.Locator.ShouldBe(key);
+        ex.Message.ShouldBe($"Parameter '{key}' must be at least 1");
         ShouldHaveDrawnNothing(world);
     }
 

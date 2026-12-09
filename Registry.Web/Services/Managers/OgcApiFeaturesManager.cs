@@ -10,6 +10,7 @@ using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO.Ogc;
+using Registry.Web.Utilities.Ogc;
 
 namespace Registry.Web.Services.Managers;
 
@@ -35,15 +36,32 @@ public class OgcApiFeaturesManager : OgcManagerBase
         var b = baseUrl.TrimEnd('/');
         return new OgcApiLandingDto
         {
-            Title = $"OGC API for {orgSlug}/{dsSlug}",
+            Title = Title(orgSlug, dsSlug),
             Links =
             [
                 new() { Href = $"{b}/", Rel = "self", Type = "application/json" },
+                // The definition of the API (OGC 17-069r4 §7.2.4): QGIS opens no layer of a landing page without it
+                new()
+                {
+                    Href = $"{b}/api", Rel = "service-desc", Type = OgcApiFeaturesConformance.OpenApiMediaType,
+                    Title = "The definition of the API (OpenAPI 3.0)"
+                },
                 new() { Href = $"{b}/conformance", Rel = "conformance", Type = "application/json" },
                 new() { Href = $"{b}/collections", Rel = "data", Type = "application/json" }
             ]
         };
     }
+
+    /// <summary>The definition of the API of the dataset (<see cref="OgcApiDefinition"/>), whose landing page is
+    /// <paramref name="baseUrl"/>.</summary>
+    public async Task<string> GetApiDefinitionAsync(string orgSlug, string dsSlug, string baseUrl,
+        CancellationToken ct = default)
+    {
+        await ResolveAsync(orgSlug, dsSlug, ct);
+        return OgcApiDefinition.Build(baseUrl.TrimEnd('/'), Title(orgSlug, dsSlug));
+    }
+
+    private static string Title(string orgSlug, string dsSlug) => $"OGC API for {orgSlug}/{dsSlug}";
 
     public async Task<OgcApiCollectionsDto> GetCollectionsAsync(string orgSlug, string dsSlug, string baseUrl,
         CancellationToken ct = default)
@@ -63,7 +81,8 @@ public class OgcApiFeaturesManager : OgcManagerBase
         return dto;
     }
 
-    public async Task<OgcApiCollectionDto?> GetCollectionAsync(string orgSlug, string dsSlug,
+    /// <exception cref="OgcException">NotFound (404) for a collection the dataset does not have.</exception>
+    public async Task<OgcApiCollectionDto> GetCollectionAsync(string orgSlug, string dsSlug,
         string collectionId, string baseUrl, CancellationToken ct = default)
     {
         var name = Uri.UnescapeDataString(collectionId);
@@ -72,14 +91,21 @@ public class OgcApiFeaturesManager : OgcManagerBase
         // never listed in /collections.
         var layer = await LayerCatalog.ResolveAsync(orgSlug, dsSlug, name, includeLocal: true, ct: ct);
         // A raster without a COG is not found, as it is not in /collections
-        return layer == null || IsUnbuiltRaster(layer) ? null : BuildCollection(layer, baseUrl.TrimEnd('/'));
+        return layer == null || IsUnbuiltRaster(layer)
+            ? throw OgcApiFeaturesConformance.UnknownCollection(collectionId)
+            : BuildCollection(layer, baseUrl.TrimEnd('/'));
     }
 
+    /// <summary>
+    /// The page of <paramref name="limit"/> features from <paramref name="offset"/> (<see cref="OgcPaging"/>) of the
+    /// features of the collection whose geometry intersects <paramref name="bbox"/> (all of them without one), in the
+    /// order of their id: the GeoJSON feature collection with numberMatched, numberReturned and the links of the pages
+    /// around it (<see cref="OgcApiItemsPage"/>), so that a client that follows <c>next</c> reads every feature.
+    /// </summary>
     public async Task<string> GetItemsAsync(string orgSlug, string dsSlug, string collectionId,
         double[]? bbox, int limit, int offset, CancellationToken ct = default)
     {
-        if (limit <= 0) limit = 10;
-        limit = Math.Clamp(limit, 1, 1000);
+        limit = limit <= 0 ? OgcPaging.DefaultCount : Math.Min(limit, OgcPaging.MaxCount);
         if (offset < 0) offset = 0;
 
         var (gpkg, layer) = await ResolveFeatureCollectionAsync(orgSlug, dsSlug, collectionId, ct);
@@ -88,35 +114,39 @@ public class OgcApiFeaturesManager : OgcManagerBase
                 "This collection has no coordinate system (local drawing coordinates); bbox is not supported",
                 400, "bbox");
 
-        return DdbWrapper.QueryVector(gpkg, new VectorQuery(layer.InnerLayerName, bbox,
-            bbox != null ? "EPSG:4326" : null, MaxFeatures: limit, StartIndex: offset));
+        // The page and the count of one selection: DroneDB pages the features the count counts
+        var query = new VectorQuery(layer.InnerLayerName, bbox, bbox != null ? OgcCrs.Wgs84Code : null,
+            MaxFeatures: limit, StartIndex: offset);
+        var page = DdbWrapper.QueryVector(gpkg, query);
+        var matched = DdbWrapper.CountVector(gpkg, query);
+
+        var request = HttpContext?.HttpContext?.Request;
+        var keys = OgcApiFeaturesConformance.Paging;
+        var self = request != null ? OgcPaging.PageUrl(request, keys, offset, limit) : string.Empty;
+        return OgcApiItemsPage.Write(page, matched, self, OgcPaging.Links(request, keys, offset, limit, matched));
     }
 
+    /// <exception cref="OgcException">NotFound (404) for a feature the collection does not have (an id that is not
+    /// the id of a feature included).</exception>
     public async Task<string> GetItemAsync(string orgSlug, string dsSlug, string collectionId, string featureId,
         CancellationToken ct = default)
     {
+        var (gpkg, layer) = await ResolveFeatureCollectionAsync(orgSlug, dsSlug, collectionId, ct);
+
         // Feature ids are the GeoPackage fids (GeoJSON "id"): one primary-key read
         if (!long.TryParse(featureId, NumberStyles.None, CultureInfo.InvariantCulture, out var fid))
-            return "{}";
+            throw UnknownFeature(collectionId, featureId);
 
-        var (gpkg, layer) = await ResolveFeatureCollectionAsync(orgSlug, dsSlug, collectionId, ct);
         var items = DdbWrapper.QueryVector(gpkg, new VectorQuery(layer.InnerLayerName, Fids: [fid], MaxFeatures: 1));
-        try
-        {
-            using var collection = JsonDocument.Parse(items);
-            return collection.RootElement.Member("features") is { ValueKind: JsonValueKind.Array } features &&
-                   features.GetArrayLength() > 0
-                ? features[0].GetRawText()
-                : "{}";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "OGC API Features: failed to parse items for {Org}/{Ds}/{Collection}/{FeatureId}",
-                orgSlug, dsSlug, collectionId, featureId);
-            return "{}";
-        }
+        using var collection = JsonDocument.Parse(items);
+        return collection.RootElement.Member("features") is { ValueKind: JsonValueKind.Array } features &&
+               features.GetArrayLength() > 0
+            ? features[0].GetRawText()
+            : throw UnknownFeature(collectionId, featureId);
     }
+
+    private static OgcException UnknownFeature(string collectionId, string featureId) =>
+        new("NotFound", $"Feature '{featureId}' not found in collection '{collectionId}'", 404, "featureId");
 
     /// <summary>The GeoPackage and layer of a vector collection (local layers included).</summary>
     private async Task<(string Gpkg, OgcLayerDto Layer)> ResolveFeatureCollectionAsync(string orgSlug, string dsSlug,
@@ -125,11 +155,10 @@ public class OgcApiFeaturesManager : OgcManagerBase
         var name = Uri.UnescapeDataString(collectionId);
         var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
         var layer = await LayerCatalog.ResolveAsync(orgSlug, dsSlug, name, includeLocal: true, ct: ct)
-                    ?? throw new OgcException("InvalidParameterValue",
-                        $"Unknown collection '{collectionId}'", 404, "collectionId");
+                    ?? throw OgcApiFeaturesConformance.UnknownCollection(collectionId);
         if (layer.EntryType != EntryType.Vector)
             throw new OgcException("OperationNotSupported",
-                "OGC API – Features supports only Vector layers", 400);
+                "OGC API – Features supports only Vector layers", 400, "collectionId");
         return (ResolveVectorArtifact(ddb, layer), layer);
     }
 

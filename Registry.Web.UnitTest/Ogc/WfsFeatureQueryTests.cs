@@ -297,7 +297,9 @@ public class WfsFeatureQueryTests
         _wrapper.Verify(w => w.QueryVector(Gpkg, It.Is<VectorQuery>(q =>
             Fids(q, 42) && q.MaxFeatures == 1 && q.OutputFormat == "application/json")), Times.Once);
 
-        (await CreateFeatures().GetItemAsync(Org, Ds, Layer.Name, "not-a-fid")).ShouldBe("{}");
+        // An id that is no feature id is a feature the collection does not have: 404 (it was an empty object)
+        (await Should.ThrowAsync<OgcException>(() => CreateFeatures().GetItemAsync(Org, Ds, Layer.Name, "not-a-fid")))
+            .HttpStatusCode.ShouldBe(404);
     }
 
     [TestCase("application/x-shapefile")]

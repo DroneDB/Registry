@@ -327,10 +327,12 @@ public class OgcUnbuiltRasterTests
     [Test]
     public async Task OgcApiCollection_UnbuiltRaster_IsNotFound()
     {
-        var collection = await new OgcApiFeaturesManager(_dependencies, NullLogger<OgcApiFeaturesManager>.Instance)
-            .GetCollectionAsync(Org, Ds, "raw.tif", BaseUrl);
+        var ex = await Should.ThrowAsync<OgcException>(() =>
+            new OgcApiFeaturesManager(_dependencies, NullLogger<OgcApiFeaturesManager>.Instance)
+                .GetCollectionAsync(Org, Ds, "raw.tif", BaseUrl));
 
-        collection.ShouldBeNull();
+        ex.Code.ShouldBe("NotFound");
+        ex.HttpStatusCode.ShouldBe(404);
     }
 
     [Test]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -128,5 +129,78 @@ public class OgcExceptionFilterTest
         NewFilter().OnException(ctx);
         var r = (ContentResult)ctx.Result!;
         r.Content.ShouldNotBeNull().ShouldContain("ServiceExceptionReport");
+    }
+
+    [TestCase("/orgs/o/ds/d/wms", "1.3.0")]
+    [TestCase("/orgs/o/ds/d/wcs", "1.0.0")]
+    public void ServiceExceptionReports_NameTheParameterAsLocator(string path, string version)
+    {
+        // The WMS 1.3.0 and WCS 1.0 reports named the parameter in their text only, without the locator attribute their
+        // schemas have (and the OWS reports of the other services carry)
+        var ctx = MakeContext(path, new OgcException("InvalidParameterValue", "Parameter 'WIDTH' has an empty value",
+            400, "WIDTH"), ("VERSION", version));
+        NewFilter().OnException(ctx);
+
+        var r = (ContentResult)ctx.Result!;
+        var exception = System.Xml.Linq.XDocument.Parse(r.Content!).Descendants()
+            .Single(e => e.Name.LocalName == "ServiceException");
+        exception.Attribute("code")!.Value.ShouldBe("InvalidParameterValue");
+        exception.Attribute("locator")!.Value.ShouldBe("WIDTH");
+        exception.Value.ShouldBe("Parameter 'WIDTH' has an empty value");
+    }
+
+    [Test]
+    public void OgcApiPath_IsAJsonProblemWithTheOgcCodeAndLocator()
+    {
+        var ctx = MakeContext("/orgs/o/ds/d/ogcapi/collections/c/items",
+            new OgcException("InvalidParameterValue", "limit '0' is not a positive integer", 400, "limit"));
+        NewFilter().OnException(ctx);
+
+        var r = (ContentResult)ctx.Result!;
+        r.StatusCode.ShouldBe(400);
+        r.ContentType.ShouldBe("application/problem+json");
+        var problem = System.Text.Json.Nodes.JsonNode.Parse(r.Content!)!;
+        ((string)problem["type"]!).ShouldBe("about:blank");
+        ((string)problem["title"]!).ShouldBe("Bad Request");
+        ((int)problem["status"]!).ShouldBe(400);
+        ((string)problem["detail"]!).ShouldBe("limit '0' is not a positive integer");
+        ((string)problem["code"]!).ShouldBe("InvalidParameterValue");
+        ((string)problem["locator"]!).ShouldBe("limit");
+    }
+
+    [Test]
+    public void OgcApiPath_AServerFault_IsAJsonProblemWithoutItsMessage()
+    {
+        var ctx = MakeContext("/orgs/o/ds/d/ogcapi/collections/c/items",
+            new InvalidOperationException("internal detail"));
+        NewFilter().OnException(ctx);
+
+        var r = (ContentResult)ctx.Result!;
+        r.StatusCode.ShouldBe(500);
+        r.ContentType.ShouldBe("application/problem+json");
+        r.Content.ShouldNotBeNull().ShouldNotContain("internal detail");
+        ((string)System.Text.Json.Nodes.JsonNode.Parse(r.Content!)!["code"]!).ShouldBe("NoApplicableCode");
+    }
+
+    [TestCase("/orgs/o/ds/ogcapi/wfs", OgcServiceResolver.Service.Wfs)]
+    [TestCase("/orgs/o/ds/wfs/ogcapi/collections", OgcServiceResolver.Service.OgcApi)]
+    [TestCase("/orgs/wms/ds/wcs/wfs", OgcServiceResolver.Service.Wfs)]
+    [TestCase("/orgs/o/ds/wms/wmts/1.0.0/a/default/GoogleMapsCompatible/1/0/0.png", OgcServiceResolver.Service.Wmts)]
+    [TestCase("/orgs/o/ds/d/mvt/h/1/0/0.pbf", OgcServiceResolver.Service.Other)]
+    public void TheServiceOfAPath_IsTheSegmentAfterTheDataset_WhateverTheSlugs(string path,
+        OgcServiceResolver.Service service) =>
+        OgcServiceResolver.DetectService(path).ShouldBe(service);
+
+    [Test]
+    public void Wms111Report_HasNoLocator_WhichItsDtdDoesNotDeclare()
+    {
+        // WMS_exception_1_1_1.dtd: <!ATTLIST ServiceException code CDATA #IMPLIED>, nothing else
+        var ctx = MakeContext("/orgs/o/ds/d/wms", new OgcException("InvalidParameterValue", "WIDTH must be in [1,4096]",
+            400, "WIDTH"), ("VERSION", "1.1.1"));
+        NewFilter().OnException(ctx);
+
+        var exception = System.Xml.Linq.XDocument.Parse(((ContentResult)ctx.Result!).Content!).Descendants()
+            .Single(e => e.Name.LocalName == "ServiceException");
+        exception.Attributes().Select(a => a.Name.LocalName).ShouldBe(["code"]);
     }
 }

@@ -15,6 +15,12 @@
         "title": null
       },
       {
+        "href": "http://localhost/orgs/golden-org/ds/golden-ds/ogcapi/api",
+        "rel": "service-desc",
+        "type": "application/vnd.oai.openapi+json;version=3.0",
+        "title": "The definition of the API (OpenAPI 3.0)"
+      },
+      {
         "href": "http://localhost/orgs/golden-org/ds/golden-ds/ogcapi/conformance",
         "rel": "conformance",
         "type": "application/json",

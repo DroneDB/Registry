@@ -94,6 +94,26 @@ public class OgcAuthorizationFilterTest
     }
 
     [Test]
+    public async Task ReadDenied_Anonymous_OnOgcApi_IsAJsonProblemWithTheBasicChallenge()
+    {
+        // Every error of OGC API is a JSON problem with the OGC code, also a refused access (it was an OWS XML report)
+        var ds = new Dataset { Slug = "ds" };
+        SetupDataset(ds);
+        _auth.Setup(a => a.RequestAccess(ds, AccessType.Read)).ReturnsAsync(false);
+        var ctx = MakeContext("org", "ds");
+        ctx.HttpContext.Request.Path = "/orgs/org/ds/ds/ogcapi/collections";
+        await _filter.OnAuthorizationAsync(ctx);
+        var r = (ContentResult)ctx.Result!;
+        r.StatusCode.ShouldBe(401);
+        r.ContentType.ShouldBe("application/problem+json");
+        var problem = System.Text.Json.Nodes.JsonNode.Parse(r.Content!)!;
+        ((string)problem["code"]!).ShouldBe("AuthenticationFailed");
+        ((string)problem["detail"]!).ShouldBe("Not signed in");
+        ((int)problem["status"]!).ShouldBe(401);
+        ctx.HttpContext.Response.Headers.WWWAuthenticate.ToString().ShouldBe("Basic realm=\"DroneDB\"");
+    }
+
+    [Test]
     public async Task ReadDenied_Authenticated_Returns403WithoutChallenge()
     {
         // signed-in OGC clients that lack access are not asked for credentials again

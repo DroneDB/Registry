@@ -10,6 +10,7 @@ using Registry.Web.Filters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Models;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Utilities.Ogc;
 
@@ -43,18 +44,6 @@ public class OgcAuthorizationFilter : IAsyncAuthorizationFilter
         endpoint?.Metadata.GetOrderedMetadata<ServiceFilterAttribute>()
             .Any(f => f.ServiceType == typeof(OgcAuthorizationFilter)) == true;
 
-    /// <summary>
-    /// The exception report of a refusal of <paramref name="request"/>, in the format of the service and version it
-    /// asks for (a 401 on /wfs must not be reported as a WMS 1.3.0 ServiceExceptionReport).
-    /// </summary>
-    public static string ExceptionReport(HttpRequest request, string code, string message)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var service = OgcServiceResolver.DetectService(request.Path.Value);
-        var version = OgcServiceResolver.NegotiateVersion(service, request.Query);
-        return OgcServiceResolver.FormatException(service, version, code, message);
-    }
-
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         var rv = context.RouteData.Values;
@@ -74,14 +63,14 @@ public class OgcAuthorizationFilter : IAsyncAuthorizationFilter
         catch (ForbiddenException)
         {
             // A signed-in caller who lacks access gets 403; an anonymous one 401 with the Basic
-            // challenge, so the OGC client asks for credentials
+            // challenge, so the OGC client asks for credentials, and the message of every 401
             var status = ApiExceptionClassifier.AccessDeniedStatus(
                 context.HttpContext.User.Identity?.IsAuthenticated == true);
             if (status == StatusCodes.Status401Unauthorized)
                 BasicAuthFilter.SendBasicAuthRequest(context.HttpContext.Response);
             Fail(context, status, OgcExceptionFilter.OgcCodeFor(status),
                 status == StatusCodes.Status401Unauthorized
-                    ? "Authentication required to access this dataset"
+                    ? AccessDeniedMessages.NotSignedIn
                     : "The current user cannot access this dataset");
         }
         catch (NotFoundException)
@@ -110,10 +99,11 @@ public class OgcAuthorizationFilter : IAsyncAuthorizationFilter
 
     private static void Fail(AuthorizationFilterContext context, int status, string code, string message)
     {
+        var report = OgcServiceResolver.Report(context.HttpContext.Request, status, code, message);
         context.Result = new ContentResult
         {
-            Content = ExceptionReport(context.HttpContext.Request, code, message),
-            ContentType = OgcExceptionFormatter.ContentType,
+            Content = report.Content,
+            ContentType = report.ContentType,
             StatusCode = status
         };
     }

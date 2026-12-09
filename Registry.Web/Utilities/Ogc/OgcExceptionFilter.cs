@@ -8,8 +8,9 @@ using Registry.Web.Exceptions;
 namespace Registry.Web.Utilities.Ogc;
 
 /// <summary>
-/// Translates exceptions thrown by OGC controllers into the appropriate XML response
-/// (ExceptionReport / ServiceExceptionReport) following the OGC version negotiated by the request.
+/// Translates exceptions thrown by OGC controllers into the exception report of the service
+/// (ExceptionReport / ServiceExceptionReport, following the OGC version negotiated by the request; a JSON problem for
+/// OGC API, <see cref="OgcServiceResolver.Report"/>).
 /// OGC and DDB exceptions keep their OGC-specific codes and messages; every other exception takes its
 /// status, message and log level from <see cref="ApiExceptionClassifier"/>, like the JSON API.
 /// Always marks the exception handled so the global
@@ -27,11 +28,6 @@ public class OgcExceptionFilter : IExceptionFilter
     public void OnException(ExceptionContext context)
     {
         var path = context.HttpContext.Request.Path.Value ?? string.Empty;
-
-        // Detect service + negotiate version via the shared resolver so this filter and
-        // OgcAuthorizationFilter always agree on the envelope flavor for the same request.
-        var service = OgcServiceResolver.DetectService(path);
-        var version = OgcServiceResolver.NegotiateVersion(service, context.HttpContext.Request.Query);
 
         string code;
         string message;
@@ -113,12 +109,13 @@ public class OgcExceptionFilter : IExceptionFilter
                 break;
         }
 
-        var xml = OgcServiceResolver.FormatException(service, version, code, message, locator);
+        // The shared writer, so this filter and OgcAuthorizationFilter always agree on the format for the same request
+        var report = OgcServiceResolver.Report(context.HttpContext.Request, status, code, message, locator);
 
         context.Result = new ContentResult
         {
-            Content = xml,
-            ContentType = OgcExceptionFormatter.ContentType,
+            Content = report.Content,
+            ContentType = report.ContentType,
             StatusCode = status
         };
         context.ExceptionHandled = true;

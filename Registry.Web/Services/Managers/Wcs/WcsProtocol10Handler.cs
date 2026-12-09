@@ -242,8 +242,8 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
 
         // supportedInterpolations
         await w.WriteStartElementAsync(null, "supportedInterpolations", NsWcs);
-        w.WriteAttributeString("default", "nearest neighbor");
-        await w.WriteElementStringAsync(null, "interpolationMethod", NsWcs, "nearest neighbor");
+        w.WriteAttributeString("default", WcsConformance.Wcs10Interpolation);
+        await w.WriteElementStringAsync(null, "interpolationMethod", NsWcs, WcsConformance.Wcs10Interpolation);
         await w.WriteEndElementAsync();
 
         await w.WriteEndElementAsync(); // CoverageOffering
@@ -281,9 +281,22 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         var (bbox, _) = OgcRequestParser.ParseBbox(
             OgcRequestParser.GetRequiredValue(query, "BBOX"), crs, "1.0.0");
 
+        var interpolation = OgcRequestParser.GetValue(query, "INTERPOLATION");
+        if (interpolation != null &&
+            !string.Equals(interpolation.Trim(), WcsConformance.Wcs10Interpolation, StringComparison.OrdinalIgnoreCase))
+            throw new OgcException("InvalidParameterValue",
+                $"INTERPOLATION '{interpolation}' is not supported; use '{WcsConformance.Wcs10Interpolation}'", 400,
+                "INTERPOLATION");
+
+        // RESPONSE_CRS (WCS 1.0) overrides the output CRS without changing the
+        // BBOX CRS. Falls back to RESPONSE_CRS_URI for QGIS compatibility.
+        var responseCrs = OgcRequestParser.GetValue(query, "RESPONSE_CRS");
+        var outputCrs = responseCrs == null
+            ? OgcCrs.ParseOutput(OgcRequestParser.GetValue(query, "RESPONSE_CRS_URI"), "RESPONSE_CRS_URI")
+            : OgcCrs.ParseOutput(responseCrs, "RESPONSE_CRS");
+
         // The limit of the size is WcsCoverageService's (FR-SHR-02): above it the answer is an exception, never a clamp
-        var width = OgcRequestParser.GetInt(query, "WIDTH", 0, 0, int.MaxValue);
-        var height = OgcRequestParser.GetInt(query, "HEIGHT", 0, 0, int.MaxValue);
+        var (width, height) = GridSize(query, bbox, boxCrs, outputCrs);
 
         var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct);
 
@@ -294,15 +307,58 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         var bands = WcsRangeSubsetParser.ParseBands10(OgcRequestParser.GetValue(query, "BANDS"),
             WcsCoverageBands.From(info));
 
-        // RESPONSE_CRS (WCS 1.0) overrides the output CRS without changing the
-        // BBOX CRS. Falls back to RESPONSE_CRS_URI for QGIS compatibility.
-        var responseCrs = OgcRequestParser.GetValue(query, "RESPONSE_CRS");
-        var outputCrs = responseCrs == null
-            ? OgcCrs.ParseOutput(OgcRequestParser.GetValue(query, "RESPONSE_CRS_URI"), "RESPONSE_CRS_URI")
-            : OgcCrs.ParseOutput(responseCrs, "RESPONSE_CRS");
-
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands, outputCrs, boxCrs, ct);
         return new WcsCoverageResult(bytes, mime);
+    }
+
+    /// <summary>
+    /// The size of the grid of a GetCoverage (OGC 03-065r6 §9.2.2, Table 9): WIDTH and HEIGHT in pixels, or RESX and RESY,
+    /// the size of a pixel in the units of the CRS of the reply (RESPONSE_CRS, else CRS), from which the size is the
+    /// span of the BBOX over the resolution, rounded, at least 1. A size that is not given is 0: the native size of the
+    /// area (WcsCoverageService). The two ways cannot be mixed, RESX and RESY go together, a size is at least 1 pixel
+    /// and a resolution a positive number; a RESPONSE_CRS whose extent of the box this service cannot compute (not
+    /// WGS 84 nor Web Mercator) takes WIDTH and HEIGHT.
+    /// </summary>
+    /// <exception cref="OgcException">400 InvalidParameterValue or MissingParameterValue, with the parameter as
+    /// locator.</exception>
+    private static (int Width, int Height) GridSize(IQueryCollection query, double[] bbox, OgcCrs boxCrs,
+        OgcOutputCrs? outputCrs)
+    {
+        var width = OgcRequestParser.GetInt(query, "WIDTH", 0, 1, int.MaxValue);
+        var height = OgcRequestParser.GetInt(query, "HEIGHT", 0, 1, int.MaxValue);
+        var resX = OgcRequestParser.GetValue(query, "RESX");
+        var resY = OgcRequestParser.GetValue(query, "RESY");
+        if (resX == null && resY == null)
+            return (width, height);
+
+        if (width > 0 || height > 0)
+            throw new OgcException("InvalidParameterValue",
+                "Give the size of the coverage either as WIDTH and HEIGHT or as RESX and RESY, not both", 400,
+                resX != null ? "RESX" : "RESY");
+        if (resX == null || resY == null)
+            throw new OgcException("MissingParameterValue",
+                $"{(resX == null ? "RESX" : "RESY")} is required with {(resX == null ? "RESY" : "RESX")}", 400,
+                resX == null ? "RESX" : "RESY");
+
+        var replyCrs = outputCrs == null ? boxCrs : OgcCrs.Parse(outputCrs.Code);
+        if (replyCrs == null)
+            throw new OgcException("InvalidParameterValue",
+                $"RESX and RESY are read in the units of the reply CRS, which must be one of " +
+                $"{string.Join(", ", OgcCrs.SupportedNames)} for them; ask for {outputCrs!.Reference} with WIDTH and HEIGHT",
+                400, "RESX");
+        var box = boxCrs.Project(bbox, replyCrs);
+        return (Cells(box[2] - box[0], resX, "RESX"), Cells(box[3] - box[1], resY, "RESY"));
+    }
+
+    // The pixels of a span at a resolution: rounded, at least 1; a size above the largest integer is that integer, which
+    // the limit of the size refuses
+    private static int Cells(double span, string resolution, string key)
+    {
+        if (!double.TryParse(resolution, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value) || value <= 0)
+            throw new OgcException("InvalidParameterValue", $"{key} '{resolution}' is not a positive number", 400, key);
+        var cells = Math.Round(Math.Abs(span) / value, MidpointRounding.AwayFromZero);
+        return cells >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)cells);
     }
 
     // The CRSs DescribeCoverage lists, and CRS84 in any spelling: WCS 1.0 writes a BBOX x then y whatever the CRS, so a

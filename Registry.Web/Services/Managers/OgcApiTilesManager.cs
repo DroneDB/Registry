@@ -30,8 +30,7 @@ public class OgcApiTilesManager : OgcManagerBase
         var name = Uri.UnescapeDataString(collectionId);
         await ResolveAsync(orgSlug, dsSlug, ct);
         var layer = await LayerCatalog.ResolveAsync(orgSlug, dsSlug, name, ct: ct)
-                    ?? throw new OgcException("InvalidParameterValue",
-                        $"Unknown collection '{collectionId}'", 404);
+                    ?? throw OgcApiFeaturesConformance.UnknownCollection(collectionId);
         // A raster without a COG has no tiles to offer
         RequireBuiltRaster(layer, "collectionId");
 
@@ -53,8 +52,7 @@ public class OgcApiTilesManager : OgcManagerBase
         var name = Uri.UnescapeDataString(collectionId);
         var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
         var layer = await LayerCatalog.ResolveAsync(orgSlug, dsSlug, name, ct: ct)
-                    ?? throw new OgcException("InvalidParameterValue",
-                        $"Unknown collection '{collectionId}'", 404);
+                    ?? throw OgcApiFeaturesConformance.UnknownCollection(collectionId);
 
         if (layer.EntryType == EntryType.Vector)
         {

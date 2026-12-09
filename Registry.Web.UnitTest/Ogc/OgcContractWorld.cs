@@ -101,6 +101,10 @@ internal sealed class OgcContractWorld
             Wrapper.Setup(w => w.DescribeVector($"/data/{HashOf(path)}.gpkg")).Returns(
                 "{\"layers\":[{\"name\":\"roads\",\"geometryType\":\"LineString\",\"srs\":\"EPSG:4326\"," +
                 "\"extent\":[10,40,11,41]}]}");
+            Wrapper.Setup(w => w.QueryVector($"/data/{HashOf(path)}.gpkg", It.IsAny<VectorQuery>()))
+                .Returns((string _, VectorQuery q) => VectorPage(q));
+            Wrapper.Setup(w => w.CountVector($"/data/{HashOf(path)}.gpkg", It.IsAny<VectorQuery>()))
+                .Returns(VectorFeatureCount);
         }
 
         Wrapper.Setup(w => w.GetRasterInfo(It.IsAny<string>())).Returns(
@@ -118,6 +122,26 @@ internal sealed class OgcContractWorld
             new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
             artifacts.Object, Wrapper.Object, catalog, Records, new HttpContextAccessor { HttpContext = Http });
         RasterInfo = new RasterInfoCache(Wrapper.Object, Records);
+    }
+
+    /// <summary>The features of each vector layer: ids 1 to this number.</summary>
+    public const int VectorFeatureCount = 25;
+
+    /// <summary>
+    /// The page of features DroneDB writes for <paramref name="query"/> of a vector layer, as GDAL's GeoJSON driver
+    /// writes it: <see cref="VectorFeatureCount"/> features, ids from 1, paged by the start index and the count (those of its ids when it names ids).
+    /// </summary>
+    public static string VectorPage(VectorQuery query)
+    {
+        var ids = (query.Fids != null
+                ? query.Fids.Where(id => id is >= 1 and <= VectorFeatureCount).Select(id => (int)id)
+                : Enumerable.Range(1, VectorFeatureCount))
+            .Skip(query.StartIndex).Take(query.MaxFeatures);
+        return "{\n\"type\": \"FeatureCollection\",\n\"name\": \"roads\",\n\"features\": [\n" +
+               string.Join(",\n", ids.Select(id =>
+                   $"{{ \"type\": \"Feature\", \"id\": {id}, \"properties\": {{ \"name\": \"road {id}\" }}, " +
+                   "\"geometry\": { \"type\": \"LineString\", \"coordinates\": [ [ 10.1, 40.1 ], [ 10.2, 40.2 ] ] } }")) +
+               "\n]\n}\n";
     }
 
     /// <summary>The bytes of the vector tile the world serves for a vector layer.</summary>
