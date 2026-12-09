@@ -26,8 +26,9 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
 {
     /// <summary>
     /// How libddb begins the text of an alignment the two rasters do not allow (too few of the matches agree on one
-    /// transform, too little overlap, a transform that resizes or turns the source, no data to match): it gives that
-    /// refusal no code of its own, so this is the one place that reads it.
+    /// transform, too little overlap, a transform that resizes or turns the source, no data to match). libddb 2.16.2
+    /// returns that refusal as an invalid argument (<see cref="Registry.Ports.DroneDB.DdbInvalidArgumentsException"/>);
+    /// an earlier libddb gave it no code of its own, so this is the one place that reads it.
     /// </summary>
     internal const string RefusalPrefix = "Alignment failed: ";
 
@@ -41,7 +42,12 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
             return await Task.Run(
                 () => ctx.Ddb.AlignRaster(sourcePath, referencePath, outputPath, mode, overwrite: replacing), ct);
         }
-        // The port raises libddb's error as an InvalidOperationException around its DdbException
+        // libddb 2.16.2 refuses what the rasters cannot support as an invalid argument, with its reason
+        catch (Registry.Ports.DroneDB.DdbInvalidArgumentsException ex)
+        {
+            throw new BadRequestException(ex.Message, noRetry: true, ex);
+        }
+        // An earlier libddb: the port raises its error as an InvalidOperationException around its DdbException
         catch (InvalidOperationException ex) when (RefusalOf(ex) is { } refusal)
         {
             throw new BadRequestException(refusal, noRetry: true, ex);

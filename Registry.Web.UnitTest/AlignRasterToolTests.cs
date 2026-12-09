@@ -218,6 +218,24 @@ public class AlignRasterToolTests
         Registry.Web.Services.Jobs.JobLogText.UserMessage(ex, _h.Folder).ShouldBe(refusal);
     }
 
+    // libddb 2.16.2 returns that refusal as DDBERR_INVALIDARGS (an invalid argument of the port, raised as it is): the
+    // same client error with libddb's reason, which the task shows and the server logs as a client error
+    [Test]
+    public async Task ARefusalOfTheAlignmentAsAnInvalidArgument_IsAClientErrorWithLibddbsReason()
+    {
+        const string refusal = "Alignment failed: too few of the matches of the source on the reference agree on one " +
+                               "transform (97 of 400, the minimum is 8 and 25%); the rasters may not show the same area";
+        _h.Ddb.Setup(d => d.AlignRaster("src.tif", "ref.tif", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Throws(new DdbInvalidArgumentsException(refusal));
+
+        var ex = await Should.ThrowAsync<BadRequestException>(() => Execute(Request("new.tif")));
+
+        ex.Message.ShouldBe(refusal);
+        ex.NoRetry.ShouldBeTrue();
+        Registry.Web.Utilities.ApiExceptionClassifier.IsClientError(ex).ShouldBeTrue();
+        Registry.Web.Services.Jobs.JobLogText.UserMessage(ex, _h.Folder).ShouldBe(refusal);
+    }
+
     [Test]
     public async Task AnotherFailureOfLibddb_StaysAFaultOfTheServer()
     {
