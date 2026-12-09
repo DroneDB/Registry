@@ -21,9 +21,9 @@ public static partial class WcsRenderRefusal
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex BudgetRefusal();
 
-    // libddb (region_warp.cpp): "Invalid CRS: PROJ cannot parse 'EPSG:99999': proj_create: crs not found", for the CRS
-    // of the output or of the box; the box is always in a CRS of OgcCrs, so it is the output's
-    private const string CrsRefusal = "Invalid CRS";
+    // libddb (raster_region.cpp, through requireSrsUserInput): "Invalid output CRS: EPSG:999999", for an output CRS that
+    // PROJ does not know. The box is always in a CRS of OgcCrs, so libddb never refuses its CRS here.
+    private const string CrsRefusal = "Invalid output CRS";
 
     // The name of the libddb function that prefixes its messages ("renderRasterRegion: ...")
     [GeneratedRegex(@"^render[A-Za-z]+:\s*", RegexOptions.CultureInvariant)]

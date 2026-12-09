@@ -44,7 +44,7 @@ public class WmsManager : OgcManagerBase
     public async Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string version,
         string? folderPath = null, CancellationToken ct = default)
     {
-        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, $"caps-wms-v2-{version}", folderPath, ct);
+        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, $"caps-wms-v3-{version}", folderPath, ct);
         return await Records.GetOrCreateRecordAsync(key, async token =>
         {
             var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, token);
@@ -79,6 +79,14 @@ public class WmsManager : OgcManagerBase
                 await w.WriteAttributeStringAsync("xlink", "type", NsXlink, "simple");
                 await w.WriteAttributeStringAsync("xlink", "href", NsXlink, baseUrl + "?");
                 await w.WriteEndElementAsync(); // OnlineResource
+                if (version == "1.3.0")
+                {
+                    // The largest image GetMap draws; WmsValidator refuses a larger WIDTH or HEIGHT (1.1.1 has no
+                    // element for it)
+                    var max = WmsValidator.MaxDim.ToString(CultureInfo.InvariantCulture);
+                    w.WriteElementString("MaxWidth", max);
+                    w.WriteElementString("MaxHeight", max);
+                }
                 await w.WriteEndElementAsync(); // Service
 
                 w.WriteStartElement("Capability");
@@ -86,7 +94,8 @@ public class WmsManager : OgcManagerBase
                 foreach (var req in Requests)
                 {
                     w.WriteStartElement(req);
-                    w.WriteElementString("Format", req == "GetMap" ? "image/png" : "text/xml");
+                    foreach (var format in FormatsOf(req))
+                        w.WriteElementString("Format", format);
                     WriteWmsDcp(w, baseUrl);
                     await w.WriteEndElementAsync();
                 }
@@ -144,6 +153,15 @@ public class WmsManager : OgcManagerBase
             return xml;
         }, CapabilitiesCache, ct);
     }
+
+    /// <summary>The formats GetCapabilities lists for a request; for GetFeatureInfo every format it answers, the list
+    /// it validates against (<see cref="WmsValidator.SupportedInfoFormats"/>).</summary>
+    private static string[] FormatsOf(string request) => request switch
+    {
+        "GetMap" => ["image/png"],
+        "GetFeatureInfo" => WmsValidator.SupportedInfoFormats,
+        _ => ["text/xml"]
+    };
 
     private static void WriteBbox(XmlWriter w, string version, double[] bbox)
     {
@@ -492,9 +510,7 @@ public class WmsManager : OgcManagerBase
         var src = ResolveRasterArtifact(ddb, layer, "QUERY_LAYERS");
         var json = DdbWrapper.QueryRasterPoint(src, geoX, geoY, WmsValidator.ResolveCrs(crs).Code);
 
-        return infoFormat.Contains("xml", StringComparison.OrdinalIgnoreCase) ?
-            $"<FeatureInfoResponse>{System.Net.WebUtility.HtmlEncode(json)}</FeatureInfoResponse>" :
-            json;
+        return WmsFeatureInfo.Format(json, layer.Name, infoFormat);
     }
 }
 

@@ -60,8 +60,9 @@ public class WmsController : ControllerBaseEx
                 var layers = OgcRequestParser.GetList(q, "LAYERS") ?? [];
                 var styles = OgcRequestParser.GetList(q, "STYLES") ?? [];
                 var crs = OgcRequestParser.Get(q, version == "1.3.0" ? "CRS" : "SRS") ?? "EPSG:4326";
-                var width = OgcRequestParser.GetInt(q, "WIDTH", 256, 1, 4096);
-                var height = OgcRequestParser.GetInt(q, "HEIGHT", 256, 1, 4096);
+                // As sent: WmsValidator refuses a size outside [1, MaxDim] (never drawn at another size)
+                var width = OgcRequestParser.GetInt(q, "WIDTH", 256);
+                var height = OgcRequestParser.GetInt(q, "HEIGHT", 256);
                 var format = OgcRequestParser.Get(q, "FORMAT") ?? "image/png";
 
                 // Validate cheap parameters BEFORE BBOX parsing so the most common
@@ -91,8 +92,9 @@ public class WmsController : ControllerBaseEx
                 if (queryLayers.Length == 0)
                     throw new OgcException("MissingParameterValue", "QUERY_LAYERS required", 400, "QUERY_LAYERS");
                 var crs = OgcRequestParser.Get(q, version == "1.3.0" ? "CRS" : "SRS") ?? "EPSG:4326";
-                var width = OgcRequestParser.GetInt(q, "WIDTH", 256, 1, 4096);
-                var height = OgcRequestParser.GetInt(q, "HEIGHT", 256, 1, 4096);
+                // As sent: WmsValidator refuses a size outside [1, MaxDim] (never drawn at another size)
+                var width = OgcRequestParser.GetInt(q, "WIDTH", 256);
+                var height = OgcRequestParser.GetInt(q, "HEIGHT", 256);
                 WmsValidator.ValidateCrs(crs);
                 WmsValidator.ValidateDimensions(width, height);
 

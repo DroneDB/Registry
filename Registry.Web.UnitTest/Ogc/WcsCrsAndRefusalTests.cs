@@ -111,24 +111,47 @@ public class WcsCrsAndRefusalTests
         world.Wrapper.Invocations.ShouldNotContain(i => i.Method.Name == nameof(IDdbWrapper.RenderRasterRegion));
     }
 
-    // An EPSG code PROJ does not know is refused by libddb: the client reads the refusal of its parameter, not PROJ's
-    [Test]
-    public async Task Wcs10_AnEpsgCodeLibddbRefuses_IsTheRefusalOfTheParameterWithTheList()
+    // An EPSG code PROJ does not know is refused by libddb ("Invalid output CRS: EPSG:999999", its words): the client
+    // reads the refusal of its parameter with the list, as for any other CRS the server does not render
+    private static OgcContractWorld WorldThatRefusesTheOutputCrs(string code)
     {
         var world = new OgcContractWorld();
         world.Wrapper.Setup(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), "EPSG:99999", It.IsAny<uint?>()))
-            .Throws(new DdbInvalidArgumentsException(
-                "Invalid CRS: PROJ cannot parse 'EPSG:99999': proj_create: crs not found: EPSG:99999"));
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), code, It.IsAny<uint?>()))
+            .Throws(new DdbInvalidArgumentsException("Invalid output CRS: " + code));
+        return world;
+    }
+
+    [Test]
+    public async Task Wcs10_AnEpsgCodeLibddbRefuses_IsTheRefusalOfTheParameterWithTheList()
+    {
+        var world = WorldThatRefusesTheOutputCrs("EPSG:999999");
 
         var ex = await Should.ThrowAsync<OgcException>(() =>
-            world.Wcs().GetCoverageAsync("org", "ds", "1.0.0", Wcs10(("RESPONSE_CRS", "EPSG:99999"))));
+            world.Wcs().GetCoverageAsync("org", "ds", "1.0.0", Wcs10(("RESPONSE_CRS", "EPSG:999999"))));
 
+        ex.Code.ShouldBe("InvalidParameterValue");
         ex.HttpStatusCode.ShouldBe(400);
         ex.Locator.ShouldBe("RESPONSE_CRS");
-        ex.Message.ShouldBe("The CRS 'EPSG:99999' of RESPONSE_CRS is not supported; use one of EPSG:4326, EPSG:3857, " +
+        ex.Message.ShouldBe("The CRS 'EPSG:999999' of RESPONSE_CRS is not supported; use one of EPSG:4326, EPSG:3857, " +
                             "CRS:84 or another EPSG code");
-        ex.Message.ShouldNotContain("PROJ");
+    }
+
+    [Test]
+    public async Task Wcs20_AnEpsgCodeLibddbRefuses_IsTheRefusalOfOutputCrsWithTheList()
+    {
+        const string url = "http://www.opengis.net/def/crs/EPSG/0/999999";
+        var world = WorldThatRefusesTheOutputCrs("EPSG:999999");
+
+        var ex = await Should.ThrowAsync<OgcException>(() => world.Wcs().GetCoverageAsync("org", "ds", "2.0.1",
+            Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SUBSET", "Long(10.5,10.6)"),
+                ("SUBSET", "Lat(40.5,40.6)"), ("OUTPUTCRS", url))));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.HttpStatusCode.ShouldBe(400);
+        ex.Locator.ShouldBe("OUTPUTCRS");
+        ex.Message.ShouldBe($"The CRS '{url}' of OUTPUTCRS is not supported; use one of EPSG:4326, EPSG:3857, " +
+                            "CRS:84 or another EPSG code");
     }
 
     // ---- Numbers in the refusals ----
