@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 
@@ -170,9 +171,14 @@ public sealed class BuildScheduler
         return enqueue(Payload(target, userId, origin, path, hash));
     }
 
-    // The one place that picks the job of a build: a build, or the background rebuild of an entry nobody waits for
+    // The one place that picks the job of a build: a build, or the background rebuild of an entry nobody waits for.
+    // The build of an entry is queued with an open write record: a cancel at any moment is recorded where the build
+    // marks its commit when it publishes its output (BuildCommit), so the two cannot both win
     private string Enqueue(DatasetKey dataset, string? path, bool force, bool background, IndexPayload payload)
     {
+        if (path != null)
+            payload = payload with { WriteRecordJson = payload.WriteRecordJson ?? new TaskWriteRecord().ToJson() };
+
         if (!background)
             return _jobs.EnqueueBuild(dataset, path, force, payload);
 

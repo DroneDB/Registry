@@ -7,6 +7,7 @@ using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
+using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Jobs;
@@ -28,10 +29,12 @@ public class DdbJobs : DdbRetriedJob
     private readonly ILogger<DdbJobs> _logger;
     private readonly HostResourceBudget _budget;
     private readonly BuildJobProgress? _progress;
+    private readonly BuildCommit? _commit;
 
     /// <param name="progress">Writes the progress of a build job to its row (FR-PRC-42); null: the jobs report none.</param>
+    /// <param name="commit">The commit point of the build of an entry (<see cref="BuildCommit"/>); null: none.</param>
     public DdbJobs(IDdbManager ddbManager, PendingBuildEnqueuer pending, IFileSystem fs, ILogger<DdbJobs> logger,
-        HostResourceBudget budget, BuildJobProgress? progress = null)
+        HostResourceBudget budget, BuildJobProgress? progress = null, BuildCommit? commit = null)
     {
         _ddbManager = ddbManager ?? throw new ArgumentNullException(nameof(ddbManager));
         _pending = pending ?? throw new ArgumentNullException(nameof(pending));
@@ -39,6 +42,7 @@ public class DdbJobs : DdbRetriedJob
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _budget = budget ?? throw new ArgumentNullException(nameof(budget));
         _progress = progress;
+        _commit = commit;
     }
 
     /// <summary>Builds <paramref name="path"/> (null: the whole dataset).</summary>
@@ -240,7 +244,8 @@ public class DdbJobs : DdbRetriedJob
     /// a build whose lock another process holds is skipped (the holder does the work); any other
     /// failure is written to the job log tail and rethrown (Hangfire's Failed state, the retry
     /// policy, the failure filters). With <paramref name="progress"/>, the build reports its fraction and phase there
-    /// (<see cref="BuildProgress"/>).
+    /// (<see cref="BuildProgress"/>), and the build of an entry in a job commits when libddb publishes its output
+    /// (<see cref="BuildCommit"/>): a cancel after it is refused, one before it stops the build.
     /// </summary>
     public void BuildNow(IDDB ddb, string? path, bool force, PerformContext? context, BuildOptions? options = null,
         IProgress<HeavyTasks.Models.HeavyToolProgress>? progress = null)
@@ -255,11 +260,15 @@ public class DdbJobs : DdbRetriedJob
         else
             console.Debug("Running build");
         string? skipped = null;
+        using var commit = progress != null ? _commit?.Begin(context, path) : null;
         try
         {
             // null: the whole dataset
             if (progress != null)
-                ddb.BuildWithProgress(path, force, options, BuildProgress.To(progress));
+            {
+                var observer = BuildProgress.To(progress);
+                ddb.BuildWithProgress(path, force, options, commit?.Observe(observer) ?? observer);
+            }
             else if (options == null)
                 ddb.Build(path, force: force);
             else
@@ -277,6 +286,12 @@ public class DdbJobs : DdbRetriedJob
             // Hangfire canceled the job (shutdown: it is requeued; aborted: it ends here). libddb stopped the build
             // at its next checkpoint and left no partial artifact: not a build failure
             console.Debug("Build canceled");
+            throw;
+        }
+        catch (TaskWriteRecordClosedException)
+        {
+            // A user cancelled the build before it published its output: libddb stopped there, nothing was published
+            console.Debug("Build canceled before it published its output");
             throw;
         }
         catch (Exception ex)

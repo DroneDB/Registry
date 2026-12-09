@@ -38,33 +38,35 @@ public class HeavyToolAddsDatasetFilesTests
     }
 
     /// <summary>
-    /// The rescans commit their task themselves at the end of the scan; with the tools that add dataset files, they are
-    /// the tools whose task is queued with a write record, so that a cancel always finds one.
+    /// The rescans commit their task themselves at the end of the scan, and a build when libddb publishes its output;
+    /// with the tools that add dataset files, they are the tools whose task is queued with a write record, so that a
+    /// cancel always finds one.
     /// </summary>
     [Test]
-    public void TheRescansCommitTheirResult_AndTheirTasksHaveAWriteRecord_AsThoseOfTheToolsThatAddFiles()
+    public void TheRescansAndTheBuildCommitTheirResult_AndTheirTasksHaveAWriteRecord_AsThoseOfTheToolsThatAddFiles()
     {
         AllTools().Where(t => Uninitialized(t).CommitsItsResult).Select(t => t.Name).Order().ToArray()
-            .ShouldBe([nameof(RescanEntriesTool), nameof(RescanIndexTool)]);
+            .ShouldBe([nameof(BuildTool), nameof(RescanEntriesTool), nameof(RescanIndexTool)]);
 
         AllTools().Where(t => Uninitialized(t).HasWriteRecord).Select(t => t.Name).Order().ToArray().ShouldBe(
         [
-            nameof(AlignRasterTool), nameof(ArchiveExtractTool), nameof(FileUrlImportTool), nameof(ImportDatasetTool),
-            nameof(MaskBordersTool), nameof(MergeMultispectralTool), nameof(PhotogrammetryTool),
+            nameof(AlignRasterTool), nameof(ArchiveExtractTool), nameof(BuildTool), nameof(FileUrlImportTool),
+            nameof(ImportDatasetTool), nameof(MaskBordersTool), nameof(MergeMultispectralTool), nameof(PhotogrammetryTool),
             nameof(RescanEntriesTool), nameof(RescanIndexTool)
         ]);
     }
 
     /// <summary>
-    /// The tasks retried after their commit are those of the rescans, which repeat their whole run; a tool that adds
-    /// files or deletes sources keeps its output and is never retried after its commit.
+    /// The tasks retried after their commit are those of the rescans and the build, which repeat their whole run; a
+    /// tool that adds files or deletes sources keeps its output and is never retried after its commit.
     /// </summary>
     [Test]
-    public void TheToolsThatRunAgainAfterTheirCommit_AreTheRescans_WhichCommitTheirResultAndAddNoFiles()
+    public void TheToolsThatRunAgainAfterTheirCommit_AreTheRescansAndTheBuild_WhichCommitTheirResultAndAddNoFiles()
     {
         var again = AllTools().Where(t => Uninitialized(t).RunsAgainAfterItsCommit).ToArray();
 
-        again.Select(t => t.Name).Order().ToArray().ShouldBe([nameof(RescanEntriesTool), nameof(RescanIndexTool)]);
+        again.Select(t => t.Name).Order().ToArray()
+            .ShouldBe([nameof(BuildTool), nameof(RescanEntriesTool), nameof(RescanIndexTool)]);
         again.ShouldAllBe(t => Uninitialized(t).CommitsItsResult && !Uninitialized(t).AddsDatasetFiles);
     }
 

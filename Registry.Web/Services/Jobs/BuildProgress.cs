@@ -23,6 +23,12 @@ public static class BuildProgress
     public const string Done = "done";
 
     /// <summary>
+    /// The phase libddb reports when the output of an entry is made and moves into place: a cancel at this report stops
+    /// the build before anything is published, none after it (<see cref="BuildCommit"/>).
+    /// </summary>
+    public const string Publishing = "publishing";
+
+    /// <summary>
     /// The observer to hand to <see cref="IDdbBuild.BuildWithProgress"/>: each report of libddb is reported to
     /// <paramref name="progress"/>. libddb makes one call at a time (from the calling thread or a worker of the build).
     /// </summary>

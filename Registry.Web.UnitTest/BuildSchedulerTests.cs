@@ -7,6 +7,7 @@ using Moq;
 using NUnit.Framework;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Builds;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
@@ -152,7 +153,9 @@ public class BuildSchedulerTests
     {
         var payload = new IndexPayload("org", "ds", "h", "service", null, "a.tif");
         var methods = new List<string>();
-        _jobs.Setup(j => j.EnqueueIndexed(It.IsAny<Expression<Action<DdbJobs>>>(), payload))
+        // The build of an entry is queued with an open write record: the payload otherwise as given
+        var queued = payload with { WriteRecordJson = new TaskWriteRecord().ToJson() };
+        _jobs.Setup(j => j.EnqueueIndexed(It.IsAny<Expression<Action<DdbJobs>>>(), queued))
             .Callback<Expression<Action<DdbJobs>>, IndexPayload>((job, _) =>
                 methods.Add(((MethodCallExpression)job.Body).Method.Name))
             .Returns("job-1");

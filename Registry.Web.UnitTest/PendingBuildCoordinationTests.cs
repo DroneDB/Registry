@@ -22,6 +22,7 @@ using Registry.Adapters.Testing;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Data.Models;
 using Registry.Web.Filters;
 using Registry.Web.Models;
@@ -532,7 +533,8 @@ public class PendingBuildCoordinationTests
         var retriedJob = Job.FromExpression(retried.Job);
         DdbJobDescriptor.Of(retriedJob).ShouldBe(new DdbJobDescriptor(DdbJobKind.RebuildInBackground, "model.obj"));
         new BuildQueueRoutingFilter((_, _) => false).QueueFor(retriedJob).ShouldBe(JobQueues.Rebuilds);
-        retried.Meta.ShouldBe(new IndexPayload(Org, Ds, "model-hash", MagicStrings.AutoBuildServiceUserId, null, "model.obj"));
+        retried.Meta.ShouldBe(new IndexPayload(Org, Ds, "model-hash", MagicStrings.AutoBuildServiceUserId, null, "model.obj",
+            WriteRecordJson: new TaskWriteRecord().ToJson()));
     }
 
     // The pending-build job of "model.obj" (a pending marker, due) over the given build jobs of the job index; the

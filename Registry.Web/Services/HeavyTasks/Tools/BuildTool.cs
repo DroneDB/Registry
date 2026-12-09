@@ -48,6 +48,15 @@ public sealed class BuildTool : HeavyToolBase<BuildTool.Parameters>
     public override HeavyToolPermission RequiredAccess => HeavyToolPermission.Write;
     public override bool ProducesArtifact => false;
     public override bool RunsNativeBuild => true;
+
+    /// <summary>
+    /// The build of an entry commits when libddb publishes its output (<see cref="BuildCommit"/>): a cancel after it is
+    /// refused, and the task ends Succeeded with the output.
+    /// </summary>
+    public override bool CommitsItsResult => true;
+
+    /// <summary>A build run again builds again (libddb skips an entry that is complete), and commits again.</summary>
+    public override bool RunsAgainAfterItsCommit => true;
     public override JsonDocument InputSchema => Schema;
 
     /// <summary>The label of a build that has no entry: it builds what is pending in the dataset (FR-PRC-43).</summary>

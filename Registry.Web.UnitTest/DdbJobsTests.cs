@@ -17,6 +17,7 @@ using Registry.Adapters.Testing;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data.Models;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Filters;
 using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
@@ -490,7 +491,8 @@ public class DdbJobsTests
         enqueued.ShouldAllBe(e => e.Method == nameof(DdbJobs.Build) && e.OrgSlug == Org && e.InternalRef == Ref && !e.Force);
 
         var root = enqueued[0].Meta;
-        root.ShouldBe(new IndexPayload(Org, Ds, "h-root", MagicStrings.AutoBuildServiceUserId, null, "model.obj"));
+        root.ShouldBe(new IndexPayload(Org, Ds, "h-root", MagicStrings.AutoBuildServiceUserId, null, "model.obj",
+            WriteRecordJson: new TaskWriteRecord().ToJson()));
         root.ToolId.ShouldBe("build");
         enqueued[1].Meta.Hash.ShouldBe("h-sub");
 
@@ -531,7 +533,7 @@ public class DdbJobsTests
         ]);
         enqueued.ShouldAllBe(e => e.OrgSlug == Org && e.InternalRef == Ref && !e.Force);
         enqueued[0].Meta.ShouldBe(new IndexPayload(Org, Ds, "h-old", MagicStrings.AutoBuildServiceUserId, null,
-            "old/model.obj"));
+            "old/model.obj", WriteRecordJson: new TaskWriteRecord().ToJson()));
         Logged.ShouldContain(m => m.Contains("Enqueued background rebuild of 'old/model.obj' (job job-1)"));
         Logged.ShouldContain(m => m.Contains("Enqueued build of 'ortho.tif' (job job-2)"));
     }
@@ -661,7 +663,7 @@ public class DdbJobsTests
 
         enqueued.Count.ShouldBe(1);
         enqueued[0].Meta.ShouldBe(new IndexPayload(Org, Ds, "h1", MagicStrings.AutoBuildServiceUserId, null,
-            "sub/model.obj"));
+            "sub/model.obj", WriteRecordJson: new TaskWriteRecord().ToJson()));
         _ddb.Verify(x => x.BuildPending(It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         tail.ToJson().ShouldContain("Done build pending");
         tail.ToJson().ShouldNotContain("falling back");

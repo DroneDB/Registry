@@ -99,6 +99,7 @@ public static class ProcessingNodeServiceCollectionExtensions
         services.AddScoped<PendingBuildEnqueuer>();
         services.AddScoped<DdbJobs>();
         services.AddSingleton<BuildJobProgress>();
+        services.AddSingleton<BuildCommit>();
         services.AddScoped<FileJobs>();
         services.AddScoped<HealthCheckJob>();
         services.AddScoped<ExpiredRecurringJobsSweep>();

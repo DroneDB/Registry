@@ -48,6 +48,14 @@ public sealed class TaskCanceller
     public static bool DeleteIfNotStarted(IBackgroundJobsProcessor processor, string jobId, ILogger logger) =>
         DeleteJob(processor, jobId, NotStartedStates, logger) || DeleteJob(processor, jobId, NotStartedStates, logger);
 
+    /// <summary>
+    /// Deletes job <paramref name="jobId"/> while it is Processing: true when it was deleted. The end of a run that
+    /// learns it was cancelled before the cancel deleted its job (its commit refused by the cancel): the job ends
+    /// cancelled, not Failed. A job that has ended keeps its end.
+    /// </summary>
+    public static bool DeleteIfRunning(IBackgroundJobsProcessor processor, string jobId, ILogger logger) =>
+        DeleteJob(processor, jobId, [ProcessingState.StateName], logger);
+
     public TaskCanceller(IBackgroundJobsProcessor processor, IJobIndexWriter writer, ITaskWriteRecordStore records,
         ITaskRollback rollback, ILogger<TaskCanceller> logger, IUserTaskSlots? slots = null)
     {
@@ -86,7 +94,7 @@ public sealed class TaskCanceller
 
         // Running: its worker rolls back when it sees its job deleted. Only from Processing, never from any state: a job
         // that ended meanwhile (Succeeded, Failed) keeps its end
-        if (DeleteJob(_processor, jobId, [ProcessingState.StateName], _logger))
+        if (DeleteIfRunning(_processor, jobId, _logger))
             return true;
 
         // Ended meanwhile, or in no state the cancel knows: the task stays as it is. Only a task whose job the store no
