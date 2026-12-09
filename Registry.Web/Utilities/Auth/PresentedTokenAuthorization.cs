@@ -35,16 +35,14 @@ public sealed class PresentedTokenAuthorizationHandler : AuthorizationHandler<Pr
     }
 
     /// <summary>
-    /// Whether <paramref name="http"/> carries a token of its own that the authentication refused, or sends the
-    /// <c>Authorization</c> header more than once (<see cref="AuthorizationHeader"/>: no value of it is the client's
-    /// credential). The result is the one the authentication middleware computed (a handler authenticates once per
-    /// request): no token is validated again.
+    /// Whether <paramref name="http"/> carries a token of its own that the authentication refused, which includes an
+    /// <c>Authorization</c> header sent more than once (<see cref="RegistryJwtBearerEvents"/>). The result is the one
+    /// the authentication middleware computed (a handler authenticates once per request): no token is validated again.
     /// </summary>
     internal static async Task<bool> IsRefusedAsync(HttpContext http)
     {
         if (JwtInCookieMiddleware.IsCookieToken(http))
             return false;
-        var header = AuthorizationHeader.Of(http.Request);
-        return header.IsAmbiguous || (header.IsPresent && (await http.AuthenticateAsync()).Failure != null);
+        return AuthorizationHeader.Of(http.Request).IsPresent && (await http.AuthenticateAsync()).Failure != null;
     }
 }

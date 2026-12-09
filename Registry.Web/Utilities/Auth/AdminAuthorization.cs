@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
+using Registry.Web.Filters;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Ogc;
 
 namespace Registry.Web.Utilities.Auth;
 
@@ -108,7 +110,9 @@ public sealed class AdminAuthorizationHandler : IAuthorizationHandler
 /// monitoring endpoints, the Hangfire dashboard) answers a ProblemDetails body from
 /// <see cref="ApiErrorResponder.Create"/>, like every other refusal of the API. A challenge runs the
 /// schemes' own challenge first, so the 401 keeps its <c>WWW-Authenticate</c> header, then writes
-/// <see cref="AccessDeniedMessages.NotSignedIn"/> (<c>noRetry: false</c>: signing in helps). A refused
+/// <see cref="AccessDeniedMessages.NotSignedIn"/> (<c>noRetry: false</c>: signing in helps); on an endpoint that
+/// takes Basic credentials the challenge is the Basic one, with the exception report of the OGC services there
+/// (<see cref="BasicAuthFilter.AcceptsBasic"/>, <see cref="OgcAuthorizationFilter.Guards"/>). A refused
 /// signed-in caller gets a 403 with the message of the failed rule (<see cref="AccessDeniedMessages.AdminRequired"/>
 /// for the admin requirements, <c>noRetry: true</c>). Every other outcome is the framework's default.
 /// </summary>
@@ -129,6 +133,13 @@ public sealed class RegistryAuthorizationResultHandler : IAuthorizationMiddlewar
     {
         if (authorizeResult.Challenged)
         {
+            var endpoint = context.GetEndpoint();
+            if (BasicAuthFilter.AcceptsBasic(endpoint))
+            {
+                await ChallengeForBasicAsync(context, endpoint);
+                return;
+            }
+
             // The schemes' challenge sets the status and WWW-Authenticate; the body is ours
             if (policy.AuthenticationSchemes.Count > 0)
                 foreach (var scheme in policy.AuthenticationSchemes)
@@ -154,6 +165,29 @@ public sealed class RegistryAuthorizationResultHandler : IAuthorizationMiddlewar
         }
 
         await _default.HandleAsync(next, context, policy, authorizeResult);
+    }
+
+    /// <summary>
+    /// The 401 of an endpoint that takes Basic credentials (the OGC services, the vector tiles, the build files), for a
+    /// token the authentication refused or an <c>Authorization</c> header sent more than once: the Basic challenge, as
+    /// every other 401 there, so a GIS client asks for the credentials it can send, and on the endpoints whose access
+    /// <see cref="OgcAuthorizationFilter"/> checks the exception report of the service, as every other refusal there.
+    /// </summary>
+    private async Task ChallengeForBasicAsync(HttpContext context, Endpoint? endpoint)
+    {
+        if (context.Response.HasStarted)
+            return;
+
+        BasicAuthFilter.SendBasicAuthRequest(context.Response);
+        if (!OgcAuthorizationFilter.Guards(endpoint))
+        {
+            await WriteAsync(context, StatusCodes.Status401Unauthorized, AccessDeniedMessages.NotSignedIn, noRetry: false);
+            return;
+        }
+
+        context.Response.ContentType = OgcExceptionFormatter.ContentType;
+        await context.Response.WriteAsync(OgcAuthorizationFilter.ExceptionReport(context.Request,
+            OgcExceptionFilter.OgcCodeFor(StatusCodes.Status401Unauthorized), AccessDeniedMessages.NotSignedIn));
     }
 
     /// <summary>The message of the failed rule: the admin requirements have theirs, any other a generic one.</summary>

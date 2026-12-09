@@ -6,9 +6,9 @@ namespace Registry.Web.Utilities.Auth;
 /// <summary>
 /// The <c>Authorization</c> header of a request, as every reader of the Registry reads it (the bearer token, the Basic
 /// credentials, the monitor token, the revocation check). A request carries one credential: a request that sends the
-/// header more than once is ambiguous (which one would be the client's?), and none of its values is read. Such a request
-/// is refused as one whose token the authentication refused (<see cref="PresentedTokenRequirement"/>), a 401 and never a
-/// server error.
+/// header more than once is ambiguous (which one would be the client's?), and none of its values is read. The
+/// authentication refuses such a request (<see cref="RegistryJwtBearerEvents"/>) as one whose token it does not accept:
+/// a 401 with its challenge on every endpoint that checks a sign-in, and never a server error.
 /// </summary>
 public readonly record struct AuthorizationHeader
 {

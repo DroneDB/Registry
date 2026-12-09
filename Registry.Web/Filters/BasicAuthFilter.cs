@@ -53,6 +53,14 @@ public class BasicAuthFilter : IAsyncAuthorizationFilter, IAlwaysRunResultFilter
         response.StatusCode = StatusCodes.Status401Unauthorized;
     }
 
+    /// <summary>
+    /// Whether <paramref name="endpoint"/> takes Basic credentials (<see cref="BasicAuthenticationAttribute"/>): every
+    /// 401 it answers carries the Basic challenge, also the one of the authorization middleware, which runs before
+    /// this filter (<c>RegistryAuthorizationResultHandler</c>).
+    /// </summary>
+    public static bool AcceptsBasic(Endpoint? endpoint) =>
+        endpoint?.Metadata.GetMetadata<BasicAuthenticationAttribute>() != null;
+
     /// <summary>Runs for every result, including the ProblemDetails of the exception filter.</summary>
     public void OnResultExecuting(ResultExecutingContext context)
     {

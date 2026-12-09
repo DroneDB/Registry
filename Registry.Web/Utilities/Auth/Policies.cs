@@ -26,7 +26,7 @@ public static class Policies
     /// <summary>
     /// Type of the claim that carries the Identity security stamp of the user at the moment the JWT was issued. The stamp
     /// changes with the password, so a token whose stamp is not the user's current one is refused
-    /// (<see cref="SecurityStampJwtEvents"/>); a token without the claim (issued before it existed) is accepted until it
+    /// (<see cref="RegistryJwtBearerEvents"/>); a token without the claim (issued before it existed) is accepted until it
     /// expires.
     /// </summary>
     public const string SecurityStampClaimType = "sstamp";

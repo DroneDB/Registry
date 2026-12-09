@@ -69,7 +69,7 @@ public static class RegistryAuthServiceCollectionExtensions
             {
                 jwt.RequireHttpsMetadata = false;
                 jwt.SaveToken = true;
-                jwt.EventsType = typeof(SecurityStampJwtEvents);
+                jwt.EventsType = typeof(RegistryJwtBearerEvents);
                 jwt.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuerSigningKey = true,
@@ -80,7 +80,7 @@ public static class RegistryAuthServiceCollectionExtensions
             });
 
         services.AddAuthorization(options => options.AddRegistryPolicies());
-        services.AddScoped<SecurityStampJwtEvents>();
+        services.AddScoped<RegistryJwtBearerEvents>();
         // A refused token is the handler's one line with its reason, without its other record that carries the stack
         services.AddSingleton<ILogEventFilter, BearerTokenRefusalLog>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
