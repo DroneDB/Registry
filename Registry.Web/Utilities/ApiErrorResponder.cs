@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging;
 using Registry.Web.Exceptions;
+using Registry.Web.Filters;
 
 namespace Registry.Web.Utilities;
 
@@ -76,6 +77,8 @@ public sealed class ApiErrorResponder
 
         if (descriptor.RetryAfterSeconds is { } retryAfter)
             httpContext.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
+        if (descriptor.StatusCode == StatusCodes.Status401Unauthorized)
+            Challenge(httpContext);
 
         var problem = ApiExceptionClassifier.IsClientGone(descriptor)
             ? null
@@ -99,6 +102,26 @@ public sealed class ApiErrorResponder
 
         return (descriptor, problem);
     }
+
+    /// <summary>
+    /// The challenge of a 401 (RFC 9110 §15.5.2 requires one): <c>WWW-Authenticate: Bearer</c>, the scheme of the API,
+    /// as the authorization middleware's 401 has it; <c>Basic</c> on an endpoint that takes Basic credentials (the OGC
+    /// services, the vector tiles, the build files: <see cref="BasicAuthFilter.AcceptsBasic"/>). A response that has a
+    /// challenge already keeps it.
+    /// </summary>
+    public static void Challenge(HttpContext httpContext)
+    {
+        var response = httpContext.Response;
+        if (response.HasStarted || response.Headers.WWWAuthenticate.Count > 0)
+            return;
+        if (BasicAuthFilter.AcceptsBasic(httpContext.GetEndpoint()))
+            BasicAuthFilter.AddChallenge(response);
+        else
+            response.Headers.WWWAuthenticate = BearerChallenge;
+    }
+
+    /// <summary>The challenge of a 401 of the API.</summary>
+    public const string BearerChallenge = "Bearer";
 
     /// <summary>Marks <paramref name="problem"/> as the refusal of a session that has ended (<see cref="SessionEndedMember"/>).</summary>
     public static void MarkSessionEnded(ProblemDetails problem) => problem.Extensions[SessionEndedMember] = true;

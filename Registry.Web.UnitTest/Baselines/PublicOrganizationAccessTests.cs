@@ -106,7 +106,7 @@ public sealed class PublicOrganizationAccessTests : DatasetAccessFixture
 
         var (anonymous, _, anonymousProblem) =
             await SendAsync(Request(HttpMethod.Get, "/orgs/" + GoneOwnerOrg, Caller.Anonymous));
-        ShouldBeProblem(anonymous, anonymousProblem, 401, "The current user is not allowed to read this organization");
+        ShouldBeNotSignedIn(anonymous, anonymousProblem);
     }
 
     [TestCase(null)]

@@ -145,6 +145,22 @@ public abstract class DatasetAccessFixture : IDisposable
         problem["noRetry"]!.GetValue<bool>().ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The 401 of a request that needs a user, whatever refused it (the access rule of a dataset or an organization, a
+    /// manager): "Not signed in" with the Bearer challenge, as the authorization middleware answers, and noRetry false
+    /// (signing in helps). It used to carry the message of the rule and no challenge.
+    /// </summary>
+    protected static void ShouldBeNotSignedIn(HttpResponseMessage response, JsonObject? problem)
+    {
+        ((int)response.StatusCode).ShouldBe(401);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe(ProblemJson);
+        response.Headers.WwwAuthenticate.Select(h => h.Scheme).ShouldBe(["Bearer"]);
+        problem.ShouldNotBeNull();
+        problem["status"]!.GetValue<int>().ShouldBe(401);
+        problem["detail"]!.GetValue<string>().ShouldBe("Not signed in");
+        problem["noRetry"]!.GetValue<bool>().ShouldBeFalse();
+    }
+
     protected async Task<T> WithContextAsync<T>(Func<RegistryContext, Task<T>> query)
     {
         using var scope = Factory.Services.CreateScope();
@@ -265,9 +281,9 @@ public sealed class DatasetAccessBehaviourTests : DatasetAccessFixture
         var (response, _, problem) = await SendAsync(Request(HttpMethod.Get, Ds, Caller.Stranger));
         ShouldBeProblem(response, problem, 403, "The current user is not allowed to read this dataset");
 
-        // the same rule answers an anonymous caller 401
+        // the same rule answers an anonymous caller the 401 of every request that needs a user
         (response, _, problem) = await SendAsync(Request(HttpMethod.Get, Ds, Caller.Anonymous));
-        ShouldBeProblem(response, problem, 401, "The current user is not allowed to read this dataset");
+        ShouldBeNotSignedIn(response, problem);
     }
 
     [Test]

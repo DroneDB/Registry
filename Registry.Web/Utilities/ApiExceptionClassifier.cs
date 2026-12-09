@@ -30,8 +30,9 @@ public readonly record struct ApiErrorDescriptor(
 /// <list type="bullet">
 /// <item>Every <see cref="RegistryException"/> carries its own status, <c>noRetry</c>, Retry-After and log
 /// level: a new client error is a subclass or a throw site, never a new arm here.</item>
-/// <item>A <see cref="ForbiddenException"/> answers 403 to an authenticated request and 401 to an
-/// anonymous one; <see cref="UnauthorizedException"/> (no valid credentials) is always 401.</item>
+/// <item>A <see cref="ForbiddenException"/> answers 403 to an authenticated request and, to an anonymous one, the 401 of
+/// <see cref="NotSignedInException"/> ("Not signed in", as every 401 of a caller that is not signed in);
+/// <see cref="UnauthorizedException"/> (no valid credentials) is always 401.</item>
 /// <item>The client went away (its <c>RequestAborted</c> is canceled, or its body ended before its declared length)
 /// while a read was canceled or its body was cut short: 499 without a body; a cancellation the client did not ask for is 503 + Retry-After.</item>
 /// <item>The other arms are types the Registry does not own: the DDB port's typed
@@ -85,8 +86,11 @@ public static class ApiExceptionClassifier
             return;
         }
 
-        // The client that went away has no message: nobody wrote one
-        var message = IsClientGone(descriptor) ? "the client closed the request" : descriptor.Message;
+        // The client that went away has no message: nobody wrote one. A refusal the client reads in other words than
+        // the exception's (a rule refused to an anonymous caller is "Not signed in") keeps the exception's in the log
+        var message = IsClientGone(descriptor) ? "the client closed the request"
+            : descriptor.Message == exception.Message ? descriptor.Message
+            : $"{descriptor.Message} ({exception.Message})";
         logger.Log(descriptor.Level, "{Method} {Path} -> {StatusCode}: {Message}", request.Method, request.Path,
             descriptor.StatusCode, message);
     }
@@ -158,9 +162,11 @@ public static class ApiExceptionClassifier
 
         return ex switch
         {
-            // A missing permission is a 403 only for a caller who is signed in
-            ForbiddenException e =>
-                new ApiErrorDescriptor(AccessDeniedStatus(authenticated), null, e.NoRetry, e.Message, e.Level),
+            // A missing permission is a 403 only for a caller who is signed in; refused to an anonymous one it is the
+            // 401 of a request that needs a user (NotSignedInException): signing in may help
+            ForbiddenException e => authenticated
+                ? new ApiErrorDescriptor(StatusCodes.Status403Forbidden, null, e.NoRetry, e.Message, e.Level)
+                : Classify(new NotSignedInException(), authenticated),
             RegistryException e => new ApiErrorDescriptor(e.StatusCode, e.RetryAfterSeconds, e.NoRetry, e.Message, e.Level),
 
             // The DDB port's transient contention: 503 + Retry-After so clients can retry. Ordered

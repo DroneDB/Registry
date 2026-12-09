@@ -16,6 +16,7 @@ using Registry.Web.Models.DTO;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Organizations;
 
@@ -55,8 +56,10 @@ public sealed class OrganizationQueries
     {
         var currentUser = await _authManager.GetCurrentUser();
 
-        if (currentUser == null || !await _authManager.CanListOrganizations(currentUser))
-            throw new UnauthorizedException("Invalid user");
+        if (currentUser == null)
+            throw new NotSignedInException();
+        if (!await _authManager.CanListOrganizations(currentUser))
+            throw await _authManager.RefusalAsync(AccessDeniedMessages.OperationRefused);
 
         var isAdmin = await _authManager.IsUserAdmin();
 

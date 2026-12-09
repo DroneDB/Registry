@@ -74,7 +74,8 @@ public class BasicAuthFilter : IAsyncAuthorizationFilter, IAlwaysRunResultFilter
         // Nothing to do after the result
     }
 
-    private static void AddChallenge(HttpResponse response)
+    /// <summary>Adds the Basic challenge to <paramref name="response"/>, once.</summary>
+    public static void AddChallenge(HttpResponse response)
     {
         if (!response.Headers.WWWAuthenticate.ToArray().Contains(Challenge))
             response.Headers.Append(HeaderNames.WWWAuthenticate, Challenge);

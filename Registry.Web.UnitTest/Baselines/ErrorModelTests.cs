@@ -107,14 +107,21 @@ public sealed class ErrorModelTests : IDisposable
         problem["noRetry"]!.GetValue<bool>().ShouldBeTrue();
     }
 
-    [Test]
-    public async Task PrivateDataset_Anonymous_Is401ProblemDetails()
+    [TestCase("/orgs/" + PrivateOrg + "/ds/" + PrivateDs)]
+    [TestCase("/orgs/" + PrivateOrg + "/ds/" + PrivateDs + "/list")]
+    [TestCase("/orgs/" + PrivateOrg + "/ds")]
+    [TestCase("/orgs")]
+    public async Task PrivateResource_Anonymous_IsTheNotSignedIn401WithTheBearerChallenge(string url)
     {
-        var (response, problem) = await SendAsync(HttpMethod.Get, $"/orgs/{PrivateOrg}/ds/{PrivateDs}");
+        // The 401 of every request that needs a user, as the authorization middleware's (/users/me): a private dataset,
+        // its list, a private organization's datasets and the list of organizations used to answer the message of
+        // their rule ("not allowed to read this dataset", "Invalid user") without a challenge
+        var (response, problem) = await SendAsync(HttpMethod.Get, url);
 
         ShouldBeProblem(response, problem, StatusCodes.Status401Unauthorized);
-        problem["detail"]!.GetValue<string>().ShouldBe("The current user is not allowed to read this dataset"); // the access denial message
-        problem["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        response.Headers.WwwAuthenticate.Select(h => h.Scheme).ShouldBe(["Bearer"]);
+        problem["detail"]!.GetValue<string>().ShouldBe("Not signed in");
+        problem["noRetry"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Test]
@@ -179,17 +186,6 @@ public sealed class ErrorModelTests : IDisposable
     }
 
     [Test]
-    public async Task Organizations_Anonymous_KeepsTheManager401()
-    {
-        // No [Authorize] gate: the manager answers an anonymous caller, with its own message (FR-DEV-09)
-        var (response, problem) = await SendAsync(HttpMethod.Get, "/orgs");
-
-        ShouldBeProblem(response, problem, StatusCodes.Status401Unauthorized);
-        problem["detail"]!.GetValue<string>().ShouldBe("Invalid user");
-        problem["noRetry"]!.GetValue<bool>().ShouldBeTrue();
-    }
-
-    [Test]
     public async Task InvalidBearerToken_Is401ProblemDetailsWithTheBearerChallenge()
     {
         // A token the JWT scheme refuses: its challenge sets WWW-Authenticate, the body is the ProblemDetails
@@ -226,6 +222,8 @@ public sealed class ErrorModelTests : IDisposable
         var (response, problem) = await SendAsync(request);
 
         ShouldBeProblem(response, problem, StatusCodes.Status401Unauthorized);
+        // A 401 always has a challenge (RFC 9110 §15.5.2); a failed sign-in keeps its own detail
+        response.Headers.WwwAuthenticate.Select(h => h.Scheme).ShouldBe(["Bearer"]);
     }
 
     // ---- ProblemDetails from MVC, model validation and middleware ----

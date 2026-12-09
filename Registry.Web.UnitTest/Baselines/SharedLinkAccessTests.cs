@@ -90,7 +90,7 @@ public sealed class SharedLinkAccessTests : DatasetAccessFixture
         // The look-up the Hub's header makes on a dataset page, without the global 401 handler
         var (response, _, problem) = await SendAsync(Request(HttpMethod.Get, Org + suffix, Caller.Anonymous));
 
-        ShouldBeProblem(response, problem, 401, "The current user is not allowed to read this organization");
+        ShouldBeNotSignedIn(response, problem);
     }
 
     [Test]
@@ -98,7 +98,7 @@ public sealed class SharedLinkAccessTests : DatasetAccessFixture
     {
         var (response, _, problem) = await SendAsync(Request(HttpMethod.Get, Private, Caller.Anonymous));
 
-        ShouldBeProblem(response, problem, 401, "The current user is not allowed to read this dataset");
+        ShouldBeNotSignedIn(response, problem);
     }
 
     [TestCase(Unlisted)]
@@ -107,13 +107,13 @@ public sealed class SharedLinkAccessTests : DatasetAccessFixture
     {
         var (meta, _, metaProblem) = await SendAsync(Request(HttpMethod.Post, url + "/meta/set", Caller.Anonymous,
             Form(("key", "name"), ("data", "\"taken\""))));
-        ShouldBeProblem(meta, metaProblem, 401, "The current user is not allowed to edit files and metadata in this dataset");
+        ShouldBeNotSignedIn(meta, metaProblem);
 
         var (clear, _, clearProblem) = await SendAsync(Request(HttpMethod.Post, url + "/tasks/clear", Caller.Anonymous));
-        ShouldBeProblem(clear, clearProblem, 401, "The current user is not allowed to write to this dataset");
+        ShouldBeNotSignedIn(clear, clearProblem);
 
         var (delete, _, deleteProblem) = await SendAsync(Request(HttpMethod.Delete, url, Caller.Anonymous));
-        ShouldBeProblem(delete, deleteProblem, 401, "The current user is not allowed to delete this dataset");
+        ShouldBeNotSignedIn(delete, deleteProblem);
 
         Factory.DdbWrapper.Verify(d => d.MetaSet(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string?>()), Times.Never);

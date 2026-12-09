@@ -260,10 +260,12 @@ public class ApiExceptionClassifierTests
         authenticated.Message.ShouldBe("no access");
         authenticated.Level.ShouldBe(LogLevel.Information);
 
+        // Refused to an anonymous caller, it is the 401 of every request that needs a user: "Not signed in", and
+        // signing in may help
         var anonymous = ApiExceptionClassifier.Classify(new ForbiddenException("no access"), authenticated: false);
         anonymous.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
-        anonymous.NoRetry.ShouldBeTrue();
-        anonymous.Message.ShouldBe("no access");
+        anonymous.NoRetry.ShouldBeFalse();
+        anonymous.Message.ShouldBe("Not signed in");
     }
 
     [Test]

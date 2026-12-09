@@ -90,5 +90,5 @@ public static class AuthManagerExtensions
 
     /// <summary>The current user; an anonymous caller (or the token of a deleted user) is unauthorized.</summary>
     public static async Task<User> GetRequiredCurrentUser(this IAuthManager authManager) =>
-        await authManager.GetCurrentUser() ?? throw new UnauthorizedException("Unauthorized", noRetry: false);
+        await authManager.GetCurrentUser() ?? throw new NotSignedInException();
 }

@@ -37,7 +37,7 @@ public sealed class ShareBatches
 
         var currentUser = await _authManager.GetCurrentUser();
         if (currentUser == null)
-            throw new UnauthorizedException("Invalid user");
+            throw new NotSignedInException();
 
         // Honoured until the target (which may be a new dataset) and the batch are written
         ct.ThrowIfCancellationRequested();

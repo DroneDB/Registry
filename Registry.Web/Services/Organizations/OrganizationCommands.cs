@@ -72,7 +72,7 @@ public sealed class OrganizationCommands
             var currentUser = await _authManager.GetCurrentUser();
 
             if (currentUser == null)
-                throw new UnauthorizedException("Invalid user");
+                throw new NotSignedInException();
 
             if (!SlugRules.IsValid(organization.Slug))
                 throw new BadRequestException(SlugRules.InvalidMessage("Organization"));

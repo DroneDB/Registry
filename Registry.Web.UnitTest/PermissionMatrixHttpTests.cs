@@ -654,8 +654,9 @@ public sealed class PermissionMatrixHttpTests : IDisposable
 
     /// <summary>
     /// The tasks of a public dataset name the users who started and cancelled them: their list, the stream of their
-    /// changes, a task and its log are for the members of the organization. A visitor is refused with 401 and a
-    /// signed-in user who is not a member with 403, with the text of the row; the dataset itself stays readable.
+    /// changes, a task and its log are for the members of the organization. A visitor is refused with 401 ("Not signed
+    /// in") and a signed-in user who is not a member with 403, with the text of the row; the dataset itself stays
+    /// readable.
     /// </summary>
     [TestCase("/tasks")]
     [TestCase("/tasks/events")]
@@ -674,7 +675,9 @@ public sealed class PermissionMatrixHttpTests : IDisposable
             var (status, body) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, path), actor);
 
             status.ShouldBe(expected, $"{suffix} as {actor}: {body}");
-            JsonNode.Parse(body)!["detail"]!.GetValue<string>().ShouldBe(TaskReadRefusal);
+            // A visitor gets the 401 of every request that needs a user; the outsider the text of the row
+            JsonNode.Parse(body)!["detail"]!.GetValue<string>()
+                .ShouldBe(actor == Actor.Visitor ? "Not signed in" : TaskReadRefusal);
         }
 
         (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world)), Actor.Visitor)).Status.ShouldBe(200);
