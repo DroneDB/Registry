@@ -71,16 +71,31 @@ public sealed class BuildQueueRoutingFilter : JobFilterAttribute, IElectStateFil
             return null;
 
         if (DdbJobDescriptor.Of(job) is { } ddbJob)
-            return ddbJob.IsBackgroundRebuild ? JobQueues.Rebuilds : ddbJob.RunsNativeBuild ? JobQueues.Builds : null;
+            return ddbJob.Queue;
 
         if (job.Type == typeof(HeavyTaskJobWrapper) && job.Method.Name == nameof(HeavyTaskJobWrapper.Run))
         {
-            return job.Args.Count >= 2 && job.Args[0] is string toolId && job.Args[1] is string version &&
-                   _toolRunsNativeBuild(toolId, version)
-                ? JobQueues.Builds
+            return job.Args.Count >= 2 && job.Args[0] is string toolId && job.Args[1] is string version
+                ? HeavyTaskQueue(toolId, version)
                 : JobQueues.Tasks;
         }
 
         return null;
     }
+
+    /// <summary>The <see cref="Job.ToString()"/> text of a heavy task's job, which its task row keeps.</summary>
+    private const string HeavyTaskMethodDisplay = nameof(HeavyTaskJobWrapper) + "." + nameof(HeavyTaskJobWrapper.Run);
+
+    /// <summary>
+    /// The queue the job of a task row runs on, by the same rule as <see cref="QueueFor(Job?)"/>: from the job text
+    /// the row keeps (<paramref name="methodDisplay"/>) and, for a heavy task, its tool and version; null when the row
+    /// names no job this filter routes.
+    /// </summary>
+    public string? QueueFor(string? methodDisplay, string toolId, string toolVersion) =>
+        DdbJobDescriptor.OfDisplay(methodDisplay) is { } ddbJob ? ddbJob.Queue
+        : methodDisplay == HeavyTaskMethodDisplay ? HeavyTaskQueue(toolId, toolVersion)
+        : null;
+
+    private string HeavyTaskQueue(string toolId, string version) =>
+        _toolRunsNativeBuild(toolId, version) ? JobQueues.Builds : JobQueues.Tasks;
 }

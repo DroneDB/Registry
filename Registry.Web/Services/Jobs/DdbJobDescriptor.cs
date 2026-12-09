@@ -119,5 +119,12 @@ public readonly record struct DdbJobDescriptor(DdbJobKind Kind, string? Path)
     /// </summary>
     public bool RunsNativeBuild => Kind is DdbJobKind.Build or DdbJobKind.MaskBorders;
 
+    /// <summary>
+    /// The queue whose workers run the job: <see cref="JobQueues.Rebuilds"/> for a background rebuild,
+    /// <see cref="JobQueues.Builds"/> for a job that runs a native build, null for a job that keeps the queue it was
+    /// enqueued with.
+    /// </summary>
+    public string? Queue => IsBackgroundRebuild ? JobQueues.Rebuilds : RunsNativeBuild ? JobQueues.Builds : null;
+
     private static string? Arg(Job job, int index) => job.Args.Count > index ? job.Args[index] as string : null;
 }

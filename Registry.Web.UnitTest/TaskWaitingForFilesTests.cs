@@ -100,7 +100,8 @@ public class TaskWaitingForFilesTests
                 }));
         var auth = new Mock<IAuthManager>();
         return new TaskHistory(new JobIndexQuery(_db), cache ?? Mock.Of<IRecordCache>(),
-            new TaskAuthorizer(access.Object, new JobIndexQuery(_db), auth.Object), null!, Waits(),
+            new TaskAuthorizer(access.Object, new JobIndexQuery(_db), auth.Object), null!,
+            new TaskListWaits(Waits(), TestJobs.BuildTurns()),
             TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()));
     }
 

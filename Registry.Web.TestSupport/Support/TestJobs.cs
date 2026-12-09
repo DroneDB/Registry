@@ -54,6 +54,15 @@ public static class TestJobs
             NullLogger<Services.PlatformTasks.BuildTaskWaits>.Instance);
 
     /// <summary>
+    /// The build a queued build waits behind (<see cref="Services.PlatformTasks.BuildTurns"/>), with the real queue
+    /// rule (the build tool runs a native build, the other heavy tools do not) over <paramref name="servers"/> (no
+    /// worker on any queue unless given).
+    /// </summary>
+    public static Services.PlatformTasks.BuildTurns BuildTurns(ILiveJobServers? servers = null) =>
+        new(new BuildQueueRoutingFilter((toolId, _) => toolId == Services.HeavyTasks.HeavyToolIds.Build),
+            servers ?? new FakeLiveJobServers());
+
+    /// <summary>
     /// The one stop of a task (<see cref="Services.PlatformTasks.TaskCanceller"/>) on the test's database: the real
     /// job index writer and write record store, <paramref name="jobs"/> as the job store and a loose rollback unless given.
     /// </summary>

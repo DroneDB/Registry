@@ -130,6 +130,30 @@ public class ProcessingBudgetTests
         Filter.QueueFor(null).ShouldBeNull();
     }
 
+    // A task row keeps the text of its job (Job.ToString) with its tool and version: the queue it reads from them is
+    // the queue the job was routed to
+    [Test]
+    public void QueueFor_ATaskRow_IsTheQueueOfItsJob()
+    {
+        Job[] jobs =
+        [
+            BuildJob(), LegacyBuildJob(), RebuildJob(), TaskJob("build"), TaskJob("raster-export"),
+            TaskJob("bulk-download"), Job.FromExpression<DdbJobs>(j => j.Cleanup("org", Ref, null)),
+            Job.FromExpression<DdbJobs>(j => j.MaskBorders("org", Ref, "a", "b", 15, false, null))
+        ];
+
+        foreach (var job in jobs)
+        {
+            var (tool, version) = job.Type == typeof(HeavyTaskJobWrapper)
+                ? ((string)job.Args[0]!, (string)job.Args[1]!)
+                : ("build", "1");
+            Filter.QueueFor(job.ToString(), tool, version).ShouldBe(Filter.QueueFor(job), job.ToString());
+        }
+
+        Filter.QueueFor(null, "build", "1").ShouldBeNull("a row that kept no job text");
+        Filter.QueueFor("SomethingElse.Run", "build", "1").ShouldBeNull();
+    }
+
     private sealed class Storage : IDisposable
     {
         public InMemoryStorage Jobs { get; } = new();

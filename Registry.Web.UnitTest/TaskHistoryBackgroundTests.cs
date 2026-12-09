@@ -56,7 +56,8 @@ public class TaskHistoryBackgroundTests
             .ReturnsAsync(() => new DatasetAccess(new Dataset { Slug = "ds" }, Mock.Of<Registry.Ports.DroneDB.IDDB>));
         var history = new TaskHistory(new JobIndexQuery(_db),
             Mock.Of<IRecordCache>(), new TaskAuthorizer(access.Object, new JobIndexQuery(_db), Mock.Of<IAuthManager>()),
-            null!, TestJobs.BuildTaskWaits(_db), TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()));
+            null!, new TaskListWaits(TestJobs.BuildTaskWaits(_db), TestJobs.BuildTurns()),
+            TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()));
 
         // A filter bypasses the cache of the canonical page
         var page = await history.ListPageAsync("org", "ds", "build", null, 0, 50);

@@ -26,6 +26,7 @@ using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Shouldly;
 using Registry.Web.Models;
+using Registry.Web.Models.DTO;
 
 namespace Registry.Web.Test;
 
@@ -128,7 +129,8 @@ public class TaskRowsTests
 
     // ---- The task list ----
 
-    private TaskHistory History(User? user, bool ownsDataset, bool canWrite, TaskUserNames? names = null)
+    private TaskHistory History(User? user, bool ownsDataset, bool canWrite, TaskUserNames? names = null,
+        ILiveJobServers? servers = null)
     {
         var ddb = new Mock<IDDB>();
         ddb.Setup(d => d.GetPendingBuildInfo()).Returns([]);
@@ -147,7 +149,8 @@ public class TaskRowsTests
             .BuildServiceProvider().GetRequiredService<IRecordCache>();
         return new TaskHistory(new JobIndexQuery(_db), cache,
             new TaskAuthorizer(access.Object, new JobIndexQuery(_db), auth.Object), null!,
-            TestJobs.BuildTaskWaits(_db), TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()), names);
+            new TaskListWaits(TestJobs.BuildTaskWaits(_db), TestJobs.BuildTurns(servers)),
+            TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()), names);
     }
 
     private static Mock<TaskUserNames> Names()
@@ -325,6 +328,79 @@ public class TaskRowsTests
 
         (await History(new User { Id = "u-admin" }, true, true, Names().Object).GetStatusAsync(Org, Ds, "synced"))
             .LogTail.ShouldBe(["[11:21:50] line at 50", "[11:21:57] line at 57"]);
+    }
+
+    // ---- The build a queued build waits behind ----
+
+    private void AddBuild(string id, string state, string path, string method = "DdbJobs.Build",
+        int startedMinutesAgo = 0) =>
+        Add(id, state, set: r =>
+        {
+            r.ToolId = "build";
+            r.Path = path;
+            r.MethodDisplay = method;
+            r.ProcessingAtUtc = state == "Processing" ? DateTime.UtcNow.AddMinutes(-startedMinutesAgo) : null;
+        });
+
+    private async Task<TaskSummaryDto> Listed(FakeLiveJobServers servers, string id) =>
+        (await History(null, false, false, servers: servers).ListPageAsync(Org, Ds, null, null, 0, 50)).Items
+        .Single(t => t.TaskId == id);
+
+    [Test]
+    public async Task AQueuedBuild_WithAFreeWorkerOnItsQueue_DoesNotSayItWaitsBehindAnotherBuild()
+    {
+        // Two builds of one user, four build workers: the second one waits only for a worker to pick it up
+        AddBuild("live", "Processing", "g1-live.tif");
+        AddBuild("trunc", "Enqueued", "trunc.tif");
+        AddBuild("tool", "Enqueued", "dsm.tif", method: "HeavyTaskJobWrapper.Run");
+        var servers = new FakeLiveJobServers { Workers = { [Utilities.JobQueues.Builds] = new QueueWorkers(4, 1) } };
+
+        (await Listed(servers, "trunc")).ShouldSatisfyAllConditions(
+            t => t.State.ShouldBe("Enqueued"),
+            t => t.PhaseMessage.ShouldBeNull());
+        (await Listed(servers, "tool")).PhaseMessage.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task AQueuedBuild_WhenEveryWorkerOfItsQueueRunsAJob_SaysWhichBuildOfTheDatasetItWaitsBehind()
+    {
+        AddBuild("first", "Processing", "orthos/big.tif", startedMinutesAgo: 5);
+        AddBuild("second", "Processing", "orthos/other.tif", startedMinutesAgo: 1);
+        AddBuild("queued", "Enqueued", "trunc.tif");
+        AddBuild("tool", "Enqueued", "dsm.tif", method: "HeavyTaskJobWrapper.Run");
+        // No background rebuild of the dataset runs: the job on the rebuild worker is of another dataset
+        AddBuild("rebuild", "Enqueued", "m.obj", method: "DdbJobs.RebuildInBackground");
+        var servers = new FakeLiveJobServers
+        {
+            Workers =
+            {
+                [Utilities.JobQueues.Builds] = new QueueWorkers(2, 2),
+                [Utilities.JobQueues.Rebuilds] = new QueueWorkers(1, 1)
+            }
+        };
+
+        var page = (await History(null, false, false, servers: servers).ListPageAsync(Org, Ds, null, null, 0, 50))
+            .Items;
+
+        page.Single(t => t.TaskId == "queued").PhaseMessage.ShouldBe("Waiting behind orthos/big.tif");
+        page.Single(t => t.TaskId == "tool").PhaseMessage.ShouldBe("Waiting behind orthos/big.tif");
+        page.Single(t => t.TaskId == "rebuild").PhaseMessage.ShouldBeNull();
+        page.Single(t => t.TaskId == "first").PhaseMessage.ShouldBeNull();
+        servers.WorkerReads.ShouldBe(1, "the workers of the builds queue are read once, those of the rebuilds never");
+    }
+
+    [Test]
+    public async Task AQueuedBuild_WithNoWorkerOnItsQueue_OrNoBuildOfTheDatasetRunning_WaitsBehindNoBuild()
+    {
+        AddBuild("live", "Processing", "g1-live.tif");
+        AddBuild("queued", "Enqueued", "trunc.tif");
+        // A web host whose job hosts are all down: no live server takes the builds queue
+        (await Listed(new FakeLiveJobServers(), "queued")).PhaseMessage.ShouldBeNull();
+
+        _db.JobIndices.Where(j => j.JobId == "live").ExecuteDelete();
+        var full = new FakeLiveJobServers { Workers = { [Utilities.JobQueues.Builds] = new QueueWorkers(1, 1) } };
+        (await Listed(full, "queued")).PhaseMessage.ShouldBeNull("the worker runs a build of another dataset");
+        full.WorkerReads.ShouldBe(0, "a dataset with no running build reads no worker");
     }
 
     [Test]

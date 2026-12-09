@@ -107,6 +107,8 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<TaskSubmission>();
         services.AddScoped<TaskHistory>();
         services.AddScoped<BuildTaskWaits>();
+        services.AddScoped<BuildTurns>();
+        services.AddScoped<TaskListWaits>();
         services.AddScoped<TaskLifecycle>();
         services.AddScoped<TaskRetry>();
         services.AddScoped<TaskAuthorizer>();

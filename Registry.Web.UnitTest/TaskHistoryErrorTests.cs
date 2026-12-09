@@ -59,7 +59,8 @@ public class TaskHistoryErrorTests
                 new Dataset { Slug = "ds", Organization = new Organization { Slug = "org" } }, () => ddb.Object));
         return new TaskHistory(new JobIndexQuery(_db), Mock.Of<IRecordCache>(),
             new TaskAuthorizer(access.Object, new JobIndexQuery(_db), Mock.Of<IAuthManager>()), null!,
-            TestJobs.BuildTaskWaits(_db), TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()));
+            new TaskListWaits(TestJobs.BuildTaskWaits(_db), TestJobs.BuildTurns()),
+            TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()));
     }
 
     [Test]
