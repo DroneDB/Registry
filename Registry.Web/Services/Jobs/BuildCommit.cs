@@ -92,12 +92,10 @@ public sealed class BuildCommit
 
             // The cancel came first: its job may not be deleted yet, and a job that ends while it is Processing would end
             // Failed instead of cancelled
-            BestEffort.Run(() =>
-            {
-                using var scope = _owner._scopes.CreateScope();
-                TaskCanceller.DeleteIfRunning(scope.ServiceProvider.GetRequiredService<IBackgroundJobsProcessor>(),
-                    _taskId, _owner._logger);
-            }, ex => _owner._logger.LogWarning(ex, "Cannot delete the job of the cancelled build {TaskId}", _taskId));
+            BestEffort.Run(() => _owner._scopes.RunAsync<IBackgroundJobsProcessor, bool>(jobs =>
+                    System.Threading.Tasks.Task.FromResult(TaskCanceller.DeleteIfRunning(jobs, _taskId, _owner._logger)))
+                .GetAwaiter().GetResult(),
+                ex => _owner._logger.LogWarning(ex, "Cannot delete the job of the cancelled build {TaskId}", _taskId));
             throw TaskWriteRecordClosedException.Cancelled(_taskId);
         }
 

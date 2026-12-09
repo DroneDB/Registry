@@ -41,7 +41,8 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
             return await Task.Run(
                 () => ctx.Ddb.AlignRaster(sourcePath, referencePath, outputPath, mode, overwrite: replacing), ct);
         }
-        catch (Exception ex) when (RefusalOf(ex) is { } refusal)
+        // The port raises libddb's error as an InvalidOperationException around its DdbException
+        catch (InvalidOperationException ex) when (RefusalOf(ex) is { } refusal)
         {
             throw new BadRequestException(refusal, noRetry: true, ex);
         }
