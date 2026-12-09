@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -553,14 +554,15 @@ public class TaskRollbackTests
         return dataset;
     }
 
-    private TaskRollback Rollback(IDatasetCacheInvalidator? caches = null)
+    private TaskRollback Rollback(IDatasetCacheInvalidator? caches = null, ILogger<TaskRollback>? logger = null)
     {
         var ddbManager = new Mock<IDdbManager>();
         ddbManager.Setup(m => m.Get(It.IsAny<string>(), It.IsAny<Guid>()))
             .Returns<string, Guid>((_, id) => _datasets[id].Ddb.Object);
         return new TaskRollback(_env.Store, _env.Db, ddbManager.Object, _jobs.Object,
             new TaskEntryChanges(caches ?? Mock.Of<IDatasetCacheInvalidator>(), _env.Db,
-                NullLogger<TaskEntryChanges>.Instance), new Registry.Adapters.FileSystem(), NullLogger<TaskRollback>.Instance);
+                NullLogger<TaskEntryChanges>.Instance), new Registry.Adapters.FileSystem(),
+            logger ?? NullLogger<TaskRollback>.Instance);
     }
 
     private static string RecordOf(DatasetKey dataset, IEnumerable<string> paths, IEnumerable<string>? folders = null,
@@ -569,6 +571,25 @@ public class TaskRollbackTests
         var record = new TaskWriteRecord { State = state, CreatedDataset = created, Attempt = attempt };
         record.Add(dataset, paths, folders ?? []);
         return record.ToJson();
+    }
+
+    // A stop the user asked for (a cancel, the delete of the dataset during an import) rolls the task back as designed:
+    // the rollback says what it deletes at Information, with no warning
+    [Test]
+    public async Task TheRollbackOfACancelledTask_IsLoggedAtInformation_WithoutAWarning()
+    {
+        var ds = NewDataset("ds", out var id);
+        ds.Write("import/a.tif");
+        _env.SeedTask("1", "Processing", RecordOf(new DatasetKey(WriteRecordEnv.Org, id), ["import/a.tif"], ["import"],
+            TaskWriteState.CancelRequested));
+        var log = new CapturingLogger<TaskRollback>();
+
+        (await Rollback(logger: log).RollBackAsync("1")).ShouldBe(TaskRollbackOutcome.RolledBack);
+
+        ds.Exists("import/a.tif").ShouldBeFalse();
+        log.Entries.ShouldContain(e => e.Level == LogLevel.Information &&
+                                       e.Message.StartsWith("Rolling back task 1: 1 path(s) and 1 folder(s)", StringComparison.Ordinal));
+        log.Entries.ShouldNotContain(e => e.Level >= LogLevel.Warning);
     }
 
     [Test]

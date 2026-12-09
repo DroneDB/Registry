@@ -46,16 +46,19 @@ public class ObjectsController : ControllerBaseEx
         _thumbnails = thumbnails.Value;
     }
 
+    /// <summary>The 404 of the thumbnail of a dataset that has no cover (none of its thumbnail candidate files).</summary>
+    public const string NoDatasetThumbnailMessage = "This dataset has no thumbnail";
+
     /// <summary>
-    /// Generates a thumbnail for a specific object.
+    /// Generates the thumbnail of an object, or of the dataset (its cover) without a path.
     /// </summary>
     /// <param name="orgSlug">The organization slug.</param>
     /// <param name="dsSlug">The dataset slug.</param>
-    /// <param name="path">The path to the object.</param>
+    /// <param name="path">The path to the object; none for the thumbnail of the dataset.</param>
     /// <param name="size">Optional thumbnail size.</param>
     /// <param name="v">Optional entry hash; when it matches the entry, the response may be cached without revalidation.</param>
     /// <returns>The thumbnail image file; 404 when the entry's type has no thumbnail (libddb's entry types) or its
-    /// build artifact does not exist yet.</returns>
+    /// build artifact does not exist yet, or without a path when the dataset has no cover.</returns>
     [HttpGet("thumb", Name = nameof(ObjectsController) + "." + nameof(GenerateThumbnail))]
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
@@ -90,12 +93,10 @@ public class ObjectsController : ControllerBaseEx
             res = await _renders.GenerateThumbnailDataAsync(obj, size, ct: ct);
         }
 
+        // Only the thumbnail of the dataset is ever missing: a dataset without a cover is a normal answer, a 404 the API
+        // logs as a client error
         if (res == null)
-        {
-            _logger.LogWarning("Thumbnail generation returned null for '{OrgSlug}/{DsSlug}' path: '{Path}'",
-                orgSlug, dsSlug, path);
-            return NotFound();
-        }
+            throw new NotFoundException(NoDatasetThumbnailMessage);
 
         _logger.LogInformation(
             "Successfully generated thumbnail for '{OrgSlug}/{DsSlug}' path: '{Path}', size: {DataSize} bytes",

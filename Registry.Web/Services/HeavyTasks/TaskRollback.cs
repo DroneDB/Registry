@@ -97,7 +97,9 @@ public sealed class TaskRollback : ITaskRollback
         if (pending is { Count: > 0 })
             AddPending(claimed, pending);
 
-        _log.LogWarning("Rolling back task {TaskId}: {Paths} path(s) and {Folders} folder(s) it created{Dataset}", taskId,
+        // A designed outcome, whatever stopped the task: the user who cancelled it (or deleted its dataset) logs nothing
+        // else, and a failure or a lost run is logged where it is found, at its own level
+        _log.LogInformation("Rolling back task {TaskId}: {Paths} path(s) and {Folders} folder(s) it created{Dataset}", taskId,
             claimed.Datasets.Sum(d => d.Paths.Count), claimed.Datasets.Sum(d => d.Folders.Count),
             claimed.CreatedDataset is { } c ? $", and the dataset {c.Org}/{c.Slug} ({c.InternalRef})" : "");
 

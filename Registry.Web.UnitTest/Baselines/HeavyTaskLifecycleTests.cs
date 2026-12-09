@@ -21,6 +21,7 @@ using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
+using Registry.Web.Exceptions;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services;
 using Registry.Web.Services.Adapters;
@@ -130,7 +131,7 @@ public class HeavyTaskLifecycleTests
         if (Directory.Exists(_temp)) Directory.Delete(_temp, true);
     }
 
-    private HeavyTaskJobWrapper Wrapper(IHeavyTool tool)
+    private HeavyTaskJobWrapper Wrapper(IHeavyTool tool, ILogger<HeavyTaskJobWrapper>? logger = null)
     {
         var registry = new Mock<IHeavyToolRegistry>();
         registry.Setup(r => r.Resolve(tool.Id, tool.Version)).Returns(tool);
@@ -138,7 +139,7 @@ public class HeavyTaskLifecycleTests
             Microsoft.Extensions.Options.Options.Create(new ProcessingPlatformSettings { ArtifactTtlHours = 6 }),
             new TaskWorkDirectories(TestScratch.For(_temp), new FileSystem(), Microsoft.Extensions.Logging.Abstractions.NullLogger<TaskWorkDirectories>.Instance),
             new FileJobs(new FileSystem(), Mock.Of<ILogger<FileJobs>>()),
-            Mock.Of<ILogger<HeavyTaskJobWrapper>>());
+            logger ?? Mock.Of<ILogger<HeavyTaskJobWrapper>>());
     }
 
     private static PerformContext Context() =>
@@ -348,6 +349,35 @@ public class HeavyTaskLifecycleTests
 
         _errors.ShouldBe([nameof(InvalidDataException)]);
         Directory.Exists(WorkDir).ShouldBeFalse();
+    }
+
+    // A refusal of the input (an alignment the rasters do not allow) is an expected outcome: the task fails with its
+    // reason as before, and the server logs one line with the reason at the level the API gives a client error, without
+    // a stack; a fault of the server keeps its warning and its exception
+    [Test]
+    public async Task AClientErrorOfATool_IsLoggedAsOneLineWithItsReason_AndAFaultWithItsStack()
+    {
+        const string refusal = "Alignment failed: too few of the matches of the source on the reference agree on one transform";
+        var log = new CapturingLogger<HeavyTaskJobWrapper>();
+        var refused = new Tool((_, _) =>
+            throw new BadRequestException(refusal, noRetry: true, new DdbException(refusal)));
+
+        await Should.ThrowAsync<BadRequestException>(() =>
+            Wrapper(refused, log).Run("t", "1", Request(), Context(), CancellationToken.None));
+
+        _messages.ShouldBe([refusal]);
+        var line = log.Records.ShouldHaveSingleItem();
+        line.Level.ShouldBe(LogLevel.Information);
+        line.Message.ShouldBe($"Task {TaskId} (t) failed: {refusal}");
+        line.Exception.ShouldBeNull();
+
+        var faultLog = new CapturingLogger<HeavyTaskJobWrapper>();
+        var fault = new Tool((_, _) => throw new InvalidDataException("corrupt input"));
+        await Should.ThrowAsync<InvalidDataException>(() =>
+            Wrapper(fault, faultLog).Run("t", "1", Request(), Context(), CancellationToken.None));
+        var warning = faultLog.Records.ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.Exception.ShouldBeOfType<InvalidDataException>();
     }
 
     // OBS-001, FR-XC-06: the task keeps the message a reader may see, not only the exception type, and its log ends

@@ -108,6 +108,13 @@ public sealed class ThumbnailPrecomputeQueue : IHostedService, IDisposable
         {
             throw;
         }
+        catch (Exception ex) when (ApiExceptionClassifier.IsClientError(ex))
+        {
+            // The file's own fault (its content is not what its type says): a normal outcome, one line with the reason.
+            // A view of the thumbnail answers the same refusal
+            _logger.Log(ApiExceptionClassifier.Classify(ex, authenticated: true).Level,
+                "Cannot pre-generate the thumbnail of '{Path}' (hash {Hash}): {Reason}", r.LocalPath, r.Hash, ex.Message);
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Cannot pre-generate the thumbnail of '{Path}' (hash {Hash})", r.LocalPath, r.Hash);

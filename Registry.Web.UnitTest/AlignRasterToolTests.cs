@@ -199,6 +199,37 @@ public class AlignRasterToolTests
             Times.Never);
     }
 
+    // libddb refuses an alignment the rasters do not allow with a text that begins "Alignment failed: " and no code of
+    // its own: the tool raises it as the refusal of the input (400, noRetry) with libddb's reason, which the task shows
+    // as before and the server logs as a client error; any other failure of libddb stays what it is
+    [Test]
+    public async Task ARefusalOfTheAlignment_IsAClientErrorWithLibddbsReason()
+    {
+        const string refusal = "Alignment failed: too few of the matches of the source on the reference agree on one " +
+                               "transform (97 of 400, the minimum is 8 and 25%); the rasters may not show the same area";
+        _h.Ddb.Setup(d => d.AlignRaster("src.tif", "ref.tif", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Throws(new InvalidOperationException("Cannot align raster: " + refusal, new DdbException(refusal)));
+
+        var ex = await Should.ThrowAsync<BadRequestException>(() => Execute(Request("new.tif")));
+
+        ex.Message.ShouldBe(refusal);
+        ex.NoRetry.ShouldBeTrue();
+        Registry.Web.Utilities.ApiExceptionClassifier.IsClientError(ex).ShouldBeTrue();
+        Registry.Web.Services.Jobs.JobLogText.UserMessage(ex, _h.Folder).ShouldBe(refusal);
+    }
+
+    [Test]
+    public async Task AnotherFailureOfLibddb_StaysAFaultOfTheServer()
+    {
+        _h.Ddb.Setup(d => d.AlignRaster("src.tif", "ref.tif", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Throws(new InvalidOperationException("Cannot align raster: GDAL error", new DdbException("GDAL error")));
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() => Execute(Request("new.tif")));
+
+        Registry.Web.Utilities.ApiExceptionClassifier.IsClientError(ex).ShouldBeFalse();
+        AlignRasterTool.RefusalOf(new DdbException("Alignment validation failed: x")).ShouldBeNull();
+    }
+
     [Test]
     public void DeclaresItsInputsOutputAndLabel()
     {

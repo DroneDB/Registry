@@ -23,6 +23,7 @@ using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.Builds;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.HeavyTasks.Adapters;
 
@@ -183,10 +184,11 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
         }
         catch (Exception ex)
         {
-            // The whole exception, with its stack, for the administrator; the task keeps the message a reader of the
-            // task may see (no server path), and its log ends with it
-            _log.LogWarning(ex, "Task {TaskId} ({ToolId}) failed", taskId, toolId);
+            // The task keeps the message a reader of the task may see (no server path), and its log ends with it. The
+            // administrator gets the whole exception, with its stack; a refusal of the input (a client error: the
+            // alignment the rasters do not allow, a name that clashes) is an expected outcome, one line with its reason
             var message = JobLogText.UserMessage(ex, ddb.DatasetFolderPath);
+            LogFailure(ex, taskId, toolId, message);
             // A failure the retry policy runs again (the index or the build lock busy, a retryable libddb error) is not
             // the task's end: its log says it waits, and no error is recorded until the last attempt fails.
             // The tool has returned: no progress report runs any more, so the buffer has no other writer
@@ -258,6 +260,17 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
     // The record refused the run (a cancel request came between the cancel's record change and its delete of the job,
     // or a rollback claimed it): the job is deleted from Processing here, so that the run ends as the cancel it is
     // (Deleted, no error, no Retry) rather than as a failure. A job that left Processing meanwhile keeps its state
+    // The failure of a task in the server log: a client error at the level the API gives it, one line without a stack;
+    // anything else as a warning with the exception
+    private void LogFailure(Exception ex, string taskId, string toolId, string message)
+    {
+        if (ApiExceptionClassifier.IsClientError(ex))
+            _log.Log(ApiExceptionClassifier.Classify(ex, authenticated: true).Level,
+                "Task {TaskId} ({ToolId}) failed: {Reason}", taskId, toolId, message);
+        else
+            _log.LogWarning(ex, "Task {TaskId} ({ToolId}) failed", taskId, toolId);
+    }
+
     private void EndCancelledRun(HeavyTaskRecords records, string taskId) =>
         BestEffort.Run(() =>
         {

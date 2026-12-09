@@ -433,6 +433,62 @@ public class ObjectsManagerThumbnailTests : TestBase
         await queue.StopAsync(default);
     }
 
+    // A file whose content is not what its type says has no thumbnail: its pre-generation is refused by the reader, a
+    // normal outcome logged as one line with the reason and no stack; any other failure keeps its warning and stack
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AThumbnailThatCannotBePreGenerated_IsLogged_AFileThatIsNotItsTypeAsOneLine(bool invalidContent)
+    {
+        SetupEntry("photo.jpg", EntryType.GeoImage, "img1");
+        FilesAreWrittenAtTheTimeOf();
+        _thumbsMock.Setup(t => t.GenerateThumbnailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<Stream>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(invalidContent
+                ? new DdbInvalidContentException("'photo.jpg' cannot be read as its file type")
+                : new IOException("The disk failed"));
+        var log = new FirstLineLogger<ThumbnailPrecomputeQueue>("Cannot pre-generate");
+        using var queue = new ThumbnailPrecomputeQueue(RealRenderCache(), _fsMock.Object, _thumbsMock.Object,
+            new UploadSettings(), log);
+
+        queue.TryEnqueue(new ThumbnailPrecomputeRequest(OrgSlug, DsSlug, "img1",
+            Path.Combine(DatasetFolder, "photo.jpg"), 128)).ShouldBeTrue();
+        var (level, message, exception) = await log.Line.WaitAsync(TimeSpan.FromSeconds(30));
+        await queue.StopAsync(default);
+
+        if (invalidContent)
+        {
+            level.ShouldBe(LogLevel.Information);
+            message.ShouldEndWith(": 'photo.jpg' cannot be read as its file type");
+            exception.ShouldBeNull();
+        }
+        else
+        {
+            level.ShouldBe(LogLevel.Warning);
+            exception.ShouldBeOfType<IOException>();
+        }
+    }
+
+    // The first line whose message starts with a text, with its level and exception
+    private sealed class FirstLineLogger<T>(string prefix) : ILogger<T>
+    {
+        private readonly TaskCompletionSource<(LogLevel Level, string Message, Exception? Exception)> _line =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<(LogLevel Level, string Message, Exception? Exception)> Line => _line.Task;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception);
+            if (message.StartsWith(prefix, StringComparison.Ordinal))
+                _line.TrySetResult((logLevel, message, exception));
+        }
+    }
+
     private int ThumbnailRenders() => _thumbsMock.Invocations.Count(i => i.Method.Name ==
                                                                        nameof(IThumbnailGenerator.GenerateThumbnailAsync));
 

@@ -24,6 +24,39 @@ namespace Registry.Web.Services.HeavyTasks.Tools;
 /// </summary>
 public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : HeavyToolBase<AlignRasterTool.Parameters>
 {
+    /// <summary>
+    /// How libddb begins the text of an alignment the two rasters do not allow (too few of the matches agree on one
+    /// transform, too little overlap, a transform that resizes or turns the source, no data to match): it gives that
+    /// refusal no code of its own, so this is the one place that reads it.
+    /// </summary>
+    internal const string RefusalPrefix = "Alignment failed: ";
+
+    // The alignment by libddb. A refusal of the rasters is the refusal of the input (a 400, noRetry): the task fails with
+    // libddb's reason as before, and the server logs it as a client error, one line without a stack, not as its own fault
+    private static async Task<string> AlignAsync(IHeavyToolExecutionContext ctx, string sourcePath, string referencePath,
+        string outputPath, string mode, bool replacing, CancellationToken ct)
+    {
+        try
+        {
+            return await Task.Run(
+                () => ctx.Ddb.AlignRaster(sourcePath, referencePath, outputPath, mode, overwrite: replacing), ct);
+        }
+        catch (Exception ex) when (RefusalOf(ex) is { } refusal)
+        {
+            throw new BadRequestException(refusal, noRetry: true, ex);
+        }
+    }
+
+    /// <summary>libddb's refusal of an alignment in <paramref name="ex"/> or its causes; null for any other failure.</summary>
+    internal static string? RefusalOf(Exception ex)
+    {
+        for (var current = ex; current != null; current = current.InnerException)
+            if (current is Registry.Ports.DroneDB.DdbException &&
+                current.Message.StartsWith(RefusalPrefix, StringComparison.Ordinal))
+                return current.Message;
+        return null;
+    }
+
     /// <summary>The tool's parameters as the request carries them (absent or ill-typed: null).</summary>
     public sealed record Parameters(string? SourcePath, string? ReferencePath, string? OutputPath, string? Mode,
         bool? Overwrite);
@@ -247,8 +280,7 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
 
             // A failed run keeps the output recorded: a file that appears there is the task's, and the rollback deletes
             // it (FR-XC-27). Without the replace, libddb refuses a file that another writer created meanwhile
-            var resultJson = await Task.Run(
-                () => ctx.Ddb.AlignRaster(sourcePath, referencePath, outputPath, mode, overwrite: replacing), ct);
+            var resultJson = await AlignAsync(ctx, sourcePath, referencePath, outputPath, mode, replacing, ct);
             replaced = replacing;
 
             // The owner of the organization must have room for the growth of the output (FR-XC-26): the task fails with
