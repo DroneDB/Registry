@@ -68,6 +68,7 @@ public static class ProcessingNodeServiceCollectionExtensions
         // cross-process lane shared with another host; it only keeps this host's write bursts
         // aligned on a single lane.
         services.AddSingleton<IDatasetIndexQueue, DatasetIndexQueue>();
+        services.AddScoped<IndexBatchServices>();
 
         // The storage quota of the owner of an organization (FR-XC-26), read by the submit checks of the web host and by the
         // tasks that add files wherever they run (the sizes of the datasets are cached until their index changes)

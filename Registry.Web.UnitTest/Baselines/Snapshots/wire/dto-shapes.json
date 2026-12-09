@@ -137,12 +137,90 @@
           "code": "Code-text",
           "message": "Message-text"
         }
+      ],
+      "changed": [
+        {
+          "status": "Status-text",
+          "properties": {
+            "Alpha": {
+              "snake_case": 1.5,
+              "whole": 2.0,
+              "count": 3,
+              "List": [
+                1,
+                2.5,
+                "text",
+                true,
+                null
+              ],
+              "nested": {
+                "Pascal": null,
+                "flag": false
+              }
+            },
+            "snake_Key": {
+              "snake_case": 1.5,
+              "whole": 2.0,
+              "count": 3,
+              "List": [
+                1,
+                2.5,
+                "text",
+                true,
+                null
+              ],
+              "nested": {
+                "Pascal": null,
+                "flag": false
+              }
+            }
+          },
+          "point_geom": {
+            "snake_case": 1.5,
+            "whole": 2.0,
+            "count": 3,
+            "List": [
+              1,
+              2.5,
+              "text",
+              true,
+              null
+            ],
+            "nested": {
+              "Pascal": null,
+              "flag": false
+            }
+          },
+          "polygon_geom": {
+            "snake_case": 1.5,
+            "whole": 2.0,
+            "count": 3,
+            "List": [
+              1,
+              2.5,
+              "text",
+              true,
+              null
+            ],
+            "nested": {
+              "Pascal": null,
+              "flag": false
+            }
+          },
+          "path": "Path-text",
+          "hash": "Hash-text",
+          "type": 1,
+          "mtime": 1792567877,
+          "size": 1234567890123,
+          "depth": 42
+        }
       ]
     },
     "sparse": {
       "entries": null,
       "unchanged": null,
-      "errors": null
+      "errors": null,
+      "changed": null
     }
   },
   "Registry.Ports.DroneDB.BatchAddUnchangedItem": {

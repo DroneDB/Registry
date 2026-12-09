@@ -80,6 +80,15 @@ public class BatchAddResult
 
     [JsonPropertyName("errors")]
     public List<BatchAddItemError> Errors { get; set; } = new();
+
+    /// <summary>
+    /// The entries the add parsed again besides its own (libddb 2.16.2, status "changed"; empty from an older
+    /// libddb): those a file of the add gives something to, such as the models and splats a georeference sidecar
+    /// (an ODM coords.txt) georeferenced, whose build key then names a build that does not exist yet. Not input
+    /// paths: outside the completeness contract of the three other lists.
+    /// </summary>
+    [JsonPropertyName("changed")]
+    public List<BatchAddedEntry> Changed { get; set; } = new();
 }
 
 /// <summary>A path that was already up to date and required no write.</summary>

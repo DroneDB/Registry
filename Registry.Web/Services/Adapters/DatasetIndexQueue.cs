@@ -640,7 +640,8 @@ public sealed class DatasetIndexQueue : IDatasetIndexQueue, IDisposable
         var hinted = items.Any(i => i.Hint != null);
 
         using var scope = _scopeFactory.CreateScope();
-        var ddbManager = scope.ServiceProvider.GetRequiredService<IDdbManager>();
+        var services = scope.ServiceProvider.GetRequiredService<IndexBatchServices>();
+        var ddbManager = services.Datasets;
 
         BatchAddResult result;
         try
@@ -749,6 +750,9 @@ public sealed class DatasetIndexQueue : IDatasetIndexQueue, IDisposable
                 req.Tcs.TrySetException(
                     new DdbException($"'{path}' was not reported by the native batch add (adapter bug)"));
         }
+
+        // The entries the batch changed besides its own (a model its coords.txt georeferenced), once for the batch
+        await services.ChangedAsync(key, result);
     }
 
     public void Dispose()

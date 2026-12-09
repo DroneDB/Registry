@@ -20,6 +20,8 @@ public static class TestIndexQueues
     {
         var services = new ServiceCollection();
         services.AddSingleton(ddbManager);
+        services.AddLogging();
+        services.AddScoped<IndexBatchServices>();
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         return new DatasetIndexQueue(scopeFactory, NullLogger<DatasetIndexQueue>.Instance,

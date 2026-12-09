@@ -9,7 +9,8 @@ public static class BuildSchedulingServiceCollectionExtensions
 {
     /// <summary>
     /// libddb's build manifest by role, the one place that queues builds, the pending flag it sets and the
-    /// pending-build retry it starts (both <see cref="BuildPendingService"/>); builds queued without an
+    /// pending-build retry it starts (both <see cref="BuildPendingService"/>), the builds of the entries an index write
+    /// changed besides its own (<see cref="ChangedEntryBuilds"/>); builds queued without an
     /// origin run as the service (the web host replaces the requester with the signed-in user). Needs the job
     /// services (<see cref="IBackgroundJobsProcessor"/>, <see cref="BuildPendingService"/>).
     /// </summary>
@@ -17,6 +18,7 @@ public static class BuildSchedulingServiceCollectionExtensions
     {
         services.AddSingleton<IBuildArtifactResolver, BuildArtifactResolver>();
         services.AddScoped<BuildScheduler>();
+        services.AddScoped<ChangedEntryBuilds>();
         services.AddScoped<IPendingBuildFlag, BuildPendingService>();
         services.AddScoped<IPendingBuildRetry, BuildPendingService>();
         services.AddScoped<IBuildRequester, ServiceBuildRequester>();
