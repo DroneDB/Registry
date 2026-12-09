@@ -13,6 +13,7 @@ using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO.Ogc;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Ogc;
 
 namespace Registry.Web.Services.Managers.Wcs;
 
@@ -206,7 +207,8 @@ public class WcsCoverageService : OgcManagerBase
     /// <summary>Render the requested region of a coverage to the chosen MIME format.</summary>
     /// <param name="ddb">Resolved DDB handle for the dataset.</param>
     /// <param name="layer">Resolved coverage.</param>
-    /// <param name="bboxWgs84">[minLon, minLat, maxLon, maxLat] in EPSG:4326.</param>
+    /// <param name="bbox">[minEast, minNorth, maxEast, maxNorth] in <paramref name="bboxCrs"/>: longitude and latitude
+    /// for WGS 84, whatever order the request wrote them in.</param>
     /// <param name="width">Target pixel width. Pass 0 for the native one: the bbox span over the pixel size of the coverage.</param>
     /// <param name="height">Target pixel height. Pass 0 for the native one.</param>
     /// <param name="mime">Output MIME type (e.g. image/tiff, image/png, image/jpeg).</param>
@@ -214,20 +216,23 @@ public class WcsCoverageService : OgcManagerBase
     /// WCS 1.1 RangeSubset / WCS 1.0 BANDS extension). When non-null the output
     /// preserves exactly these bands in the requested order.</param>
     /// <param name="outputCrs">Optional target CRS authority code (WCS 2.0 OUTPUTCRS /
-    /// WCS 1.0 RESPONSE_CRS). Null/empty = EPSG:4326 (current behaviour).</param>
+    /// WCS 1.0 RESPONSE_CRS). Null/empty = the CRS of the bbox.</param>
+    /// <param name="bboxCrs">The CRS of <paramref name="bbox"/>; null for WGS 84.</param>
     /// <param name="ct">Cancels waiting for a native render slot (not a running render).</param>
     /// <exception cref="OgcException">The bbox is invalid, or the output is above <see cref="MaxCoverageSizePixels"/>.</exception>
-    public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bboxWgs84,
+    public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bbox,
         int width, int height, string mime,
-        int[]? bands = null, string? outputCrs = null, CancellationToken ct = default)
+        int[]? bands = null, string? outputCrs = null, WcsCrs? bboxCrs = null, CancellationToken ct = default)
     {
-        if (bboxWgs84 == null || bboxWgs84.Length < 4)
+        if (bbox == null || bbox.Length < 4)
             throw new OgcException("InvalidParameterValue", "Invalid bbox", 400);
+        var crs = bboxCrs ?? WcsCrs.Crs84;
         // An axis the client gave no size for gets the native one: the span of the region over the pixel size
         // of the coverage (FR-SHR-02). Whatever the size, it is checked against the limit, never clamped
         if (width <= 0 || height <= 0)
         {
             var info = await ProbeRasterAsync(ddb, layer, ct);
+            var bboxWgs84 = crs.Project(bbox, WcsCrs.Crs84);
             var (nativeWidth, nativeHeight) = NativeGrid(info, layer.BboxWgs84 ?? bboxWgs84).SizeOf(bboxWgs84);
             if (width <= 0) width = nativeWidth;
             if (height <= 0) height = nativeHeight;
@@ -237,7 +242,7 @@ public class WcsCoverageService : OgcManagerBase
         var src = ResolveRasterArtifact(ddb, layer);
         var mimeNorm = string.IsNullOrWhiteSpace(mime) ? "image/tiff" : mime;
         // Coverages can be large: they share the Heavy lane with thumbnails
-        return await _gate.RunAsync(NativeLane.Heavy, () => DdbWrapper.RenderRasterRegion(src, bboxWgs84, "EPSG:4326",
+        return await _gate.RunAsync(NativeLane.Heavy, () => DdbWrapper.RenderRasterRegion(src, bbox, crs.Code,
             width, height, mimeNorm, bands, outputCrs), ct);
     }
 

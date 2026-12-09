@@ -99,7 +99,7 @@ public class WcsDescribeBandsTests
         {
             "2.0.1" => Query([("COVERAGEID", Layer), ("FORMAT", "image/tiff"), .. Pairs("RANGESUBSET", names)]),
             "1.1.1" => Query([("Identifier", Layer), ("FORMAT", "image/tiff"),
-                ("BoundingBox", "10,40,11,41,urn:ogc:def:crs:EPSG::4326"),
+                ("BoundingBox", "40,10,41,11,urn:ogc:def:crs:EPSG::4326"),
                 .. Pairs("RangeSubset", subset.Length == 0 ? "" : $"bands[band[{names}]]")]),
             _ => Query([("COVERAGE", Layer), ("FORMAT", "GeoTIFF"), ("CRS", "EPSG:4326"), ("BBOX", "10,40,11,41"),
                 .. Pairs("BANDS", names)])

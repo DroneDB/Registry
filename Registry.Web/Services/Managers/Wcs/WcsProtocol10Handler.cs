@@ -271,18 +271,15 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
                 $"format '{rawFormat}' is not supported", 400, "format");
 
         var crs = OgcRequestParser.GetRequired(query, "CRS");
-        // We always render in EPSG:4326 internally and assume the requested CRS is supported.
         if (!IsSupportedCrs(crs))
             throw new OgcException("InvalidParameterValue",
                 $"CRS '{crs}' is not supported", 400, "CRS");
 
+        // WCS 1.0 writes the BBOX x then y in the CRS it names: degrees for EPSG:4326 and CRS:84, metres for
+        // EPSG:3857, which the render reads as such (read as degrees, a box in metres was nowhere)
+        var boxCrs = WcsCrs.Parse(crs) ?? WcsCrs.Crs84;
         var (bbox, _) = OgcRequestParser.ParseBbox(
             OgcRequestParser.GetRequired(query, "BBOX"), crs, "1.0.0");
-        // For non-WGS84 CRS we would need to reproject the BBOX here. EPSG:3857 / 4326 are
-        // both accepted; reprojection to WGS84 happens inside RenderRasterRegion only when
-        // CRS=EPSG:4326. For 3857 we currently treat the BBOX as already lon/lat to avoid
-        // the dependency on a server-side projector - this is acceptable because QGIS' WCS
-        // 1.0 client defaults to EPSG:4326 and the GetCapabilities advertises both.
 
         // The limit of the size is WcsCoverageService's (FR-SHR-02): above it the answer is an exception, never a clamp
         var width = OgcRequestParser.GetInt(query, "WIDTH", 0, 0, int.MaxValue);
@@ -303,7 +300,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
             OgcRequestParser.Get(query, "RESPONSE_CRS") ?? OgcRequestParser.Get(query, "RESPONSE_CRS_URI"));
 
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands,
-            string.IsNullOrEmpty(outputCrs) ? null : outputCrs, ct);
+            string.IsNullOrEmpty(outputCrs) ? null : outputCrs, boxCrs, ct);
         return new WcsCoverageResult(bytes, mime);
     }
 

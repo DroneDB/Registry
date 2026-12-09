@@ -74,7 +74,7 @@ public class WcsCoverageSizeTests
         var query = version switch
         {
             "2.0.1" => Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff")),
-            "1.1.1" => Query(("Identifier", Layer), ("FORMAT", "image/tiff"), ("BoundingBox", "10,40,11,41,urn:ogc:def:crs:EPSG::4326")),
+            "1.1.1" => Query(("Identifier", Layer), ("FORMAT", "image/tiff"), ("BoundingBox", "40,10,41,11,urn:ogc:def:crs:EPSG::4326")),
             _ => Query(("COVERAGE", Layer), ("FORMAT", "GeoTIFF"), ("CRS", "EPSG:4326"), ("BBOX", "10,40,11,41"))
         };
 
@@ -94,7 +94,7 @@ public class WcsCoverageSizeTests
     {
         var world = new OgcContractWorld();
         var query = version == "1.1.1"
-            ? Query(("Identifier", Layer), ("FORMAT", "image/tiff"), ("BoundingBox", "10,40,11,41,urn:ogc:def:crs:EPSG::4326"))
+            ? Query(("Identifier", Layer), ("FORMAT", "image/tiff"), ("BoundingBox", "40,10,41,11,urn:ogc:def:crs:EPSG::4326"))
             : Query(("COVERAGE", Layer), ("FORMAT", "GeoTIFF"), ("CRS", "EPSG:4326"), ("BBOX", "10,40,11,41"));
 
         await world.Wcs().GetCoverageAsync("org", "ds", version, query);
@@ -118,7 +118,8 @@ public class WcsCoverageSizeTests
     public async Task Wcs11_ASubsetOf256x256Pixels_Returns256x256()
     {
         var world = new OgcContractWorld();
-        var bbox = FormattableString.Invariant($"10,{Lat(256)},{Lon(256)},41,urn:ogc:def:crs:EPSG::4326");
+        // urn:ogc:def:crs:EPSG::4326 writes latitude first
+        var bbox = FormattableString.Invariant($"{Lat(256)},10,41,{Lon(256)},urn:ogc:def:crs:EPSG::4326");
 
         await world.Wcs().GetCoverageAsync("org", "ds", "1.1.1",
             Query(("Identifier", Layer), ("FORMAT", "image/tiff"), ("BoundingBox", bbox)));
@@ -158,17 +159,17 @@ public class WcsCoverageSizeTests
 
         string Value(string name) => described.Descendants().Single(e => e.Name.LocalName == name).Value;
         double[] Pair(string text) => [.. text.Split(' ').Select(v => double.Parse(v, CultureInfo.InvariantCulture))];
-        // CRS84 has longitude first, the order GetCoverage reads: EPSG:4326 would make a client send latitude first
+        // The grid is in CRS84, longitude first, and the first box is in it (GDAL takes the size from that one)
         Value("GridBaseCRS").ShouldBe("urn:ogc:def:crs:OGC:1.3:CRS84");
-        described.Descendants().Single(e => e.Name.LocalName == "BoundingBox").Attribute("crs")!.Value
-            .ShouldBe("urn:ogc:def:crs:OGC:1.3:CRS84");
+        var first = described.Descendants().First(e => e.Name.LocalName == "BoundingBox");
+        first.Attribute("crs")!.Value.ShouldBe("urn:ogc:def:crs:OGC:1.3:CRS84");
         // The origin is the centre of the first pixel, and the box spans the centres of the outer ones: a client takes
         // the size of the grid as the span over the offset, plus one
         var origin = Pair(Value("GridOrigin"));
         origin[0].ShouldBe(10 + Dx / 2, 1e-12);
         origin[1].ShouldBe(41 - Dy / 2, 1e-12);
-        var low = Pair(Value("LowerCorner"));
-        var high = Pair(Value("UpperCorner"));
+        var low = Pair(first.Elements().Single(e => e.Name.LocalName == "LowerCorner").Value);
+        var high = Pair(first.Elements().Single(e => e.Name.LocalName == "UpperCorner").Value);
         ((high[0] - low[0]) / Dx + 1).ShouldBe(OgcContractWorld.NativeWidth, 1e-6);
         ((high[1] - low[1]) / Dy + 1).ShouldBe(OgcContractWorld.NativeHeight, 1e-6);
     }
@@ -261,11 +262,12 @@ public class WcsCoverageSizeTests
     {
         var world = new OgcContractWorld();
 
-        // The box of a grid is that of its grid points: half a pixel (0.0001) inside the region on every side
+        // The box of a grid is that of its grid points: half a pixel (0.0001) inside the region on every side. The box
+        // and the offsets are in the order of EPSG:4326, latitude first
         await world.Wcs().GetCoverageAsync("org", "ds", "1.1.1",
             Query(("Identifier", Layer), ("FORMAT", "image/tiff"),
-                ("BoundingBox", "10.0001,40.0001,10.9999,40.9999,urn:ogc:def:crs:EPSG::4326"),
-                ("GridOffsets", "0.0002,-0.0002")));
+                ("BoundingBox", "40.0001,10.0001,40.9999,10.9999,urn:ogc:def:crs:EPSG::4326"),
+                ("GridOffsets", "-0.0002,0.0002")));
 
         RenderedSize(world).ShouldBe((5000, 5000));
     }
