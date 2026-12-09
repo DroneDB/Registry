@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,11 +46,14 @@ public class WcsCoverageService : OgcManagerBase
     }
 
     /// <summary>
-    /// The largest GetCoverage output, in pixels on its longest side, for every WCS version
+    /// The side of the pixel budget of a GetCoverage, for every WCS version
     /// (<see cref="DownloadOptions.WcsCoverageSizeInForce"/>): the setting, the default when it is not positive,
-    /// and never more than libddb renders.
+    /// and never more than the side libddb renders. The budget is its square (<see cref="MaxCoveragePixels"/>).
     /// </summary>
     public int MaxCoverageSizePixels => _downloads.WcsCoverageSizeInForce();
+
+    /// <summary>The most pixels, width x height, of one GetCoverage output (<see cref="DownloadOptions.WcsCoveragePixelBudget"/>).</summary>
+    public long MaxCoveragePixels => _downloads.WcsCoveragePixelBudget();
 
     /// <summary>
     /// The native grid of a coverage whose WGS 84 extent is <paramref name="coverageBbox"/>: the size of the raster
@@ -65,18 +69,32 @@ public class WcsCoverageService : OgcManagerBase
     }
 
     /// <summary>
-    /// Refuses an output above <see cref="MaxCoverageSizePixels"/>: an OGC exception that states the limit, never a
-    /// smaller image than the one asked for.
+    /// Refuses an output of more than <see cref="MaxCoveragePixels"/> pixels, or wider or taller than the side libddb
+    /// renders (<see cref="DownloadOptions.WcsCoverageSizePixelsLimit"/>): an OGC exception that states the limit, never
+    /// a smaller image than the one asked for. A strip of the full width of a wide raster (GDAL reads 512 rows at a
+    /// time) is within the budget; what the render holds in memory is libddb's own guard (<see cref="WcsRenderRefusal"/>).
     /// </summary>
-    /// <exception cref="OgcException">The longest side of the output is above the limit.</exception>
+    /// <exception cref="OgcException">The output is above the pixel budget or a side above what libddb renders.</exception>
     public void EnsureWithinLimit(int width, int height)
     {
-        var limit = MaxCoverageSizePixels;
-        if (Math.Max(width, height) > limit)
-            throw new OgcException("InvalidParameterValue",
-                $"The coverage would be {width}x{height} pixels, above the WCS limit of {limit} pixels on the longest " +
-                "side. Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT)", 400, "size");
+        const string askLess = "Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).";
+        const int side = DownloadOptions.WcsCoverageSizePixelsLimit;
+        if (width > side || height > side)
+            throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
+                $"The coverage would be {width} x {height} pixels, above the WCS limit of {side} pixels a side. {askLess}"),
+                400, "size");
+
+        var budget = MaxCoveragePixels;
+        var pixels = (long)width * height;
+        if (pixels > budget)
+            throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
+                $"The coverage would be {width} x {height} pixels ({Megapixels(pixels)} megapixels), above the WCS limit " +
+                $"of {Megapixels(budget)} megapixels per request. {askLess}"), 400, "size");
     }
+
+    // One decimal, without a trailing zero: 67.1, 81, 1
+    private static string Megapixels(long pixels) =>
+        (pixels / 1_000_000.0).ToString("0.#", CultureInfo.InvariantCulture);
 
     /// <summary>List all raster coverages exposed by the dataset (already filtered to
     /// <see cref="Registry.Ports.DroneDB.EntryType.GeoRaster"/> with a valid WGS84 bbox).</summary>
@@ -219,7 +237,7 @@ public class WcsCoverageService : OgcManagerBase
     /// WCS 1.0 RESPONSE_CRS). Null/empty = the CRS of the bbox.</param>
     /// <param name="bboxCrs">The CRS of <paramref name="bbox"/>; null for WGS 84.</param>
     /// <param name="ct">Cancels waiting for a native render slot (not a running render).</param>
-    /// <exception cref="OgcException">The bbox is invalid, the output is above <see cref="MaxCoverageSizePixels"/>, or
+    /// <exception cref="OgcException">The bbox is invalid, the output is above <see cref="MaxCoveragePixels"/>, or
     /// libddb refuses the render (<see cref="WcsRenderRefusal"/>).</exception>
     public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bbox,
         int width, int height, string mime,
@@ -229,7 +247,7 @@ public class WcsCoverageService : OgcManagerBase
             throw new OgcException("InvalidParameterValue", "Invalid bbox", 400);
         var crs = bboxCrs ?? WcsCrs.Crs84;
         // An axis the client gave no size for gets the native one: the span of the region over the pixel size
-        // of the coverage (FR-SHR-02). Whatever the size, it is checked against the limit, never clamped
+        // of the coverage. Whatever the size, it is checked against the limit, never clamped
         if (width <= 0 || height <= 0)
         {
             var info = await ProbeRasterAsync(ddb, layer, ct);

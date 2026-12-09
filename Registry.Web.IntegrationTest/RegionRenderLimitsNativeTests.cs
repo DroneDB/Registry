@@ -12,8 +12,9 @@ namespace Registry.Web.Test;
 
 /// <summary>
 /// On the real libddb: a region render (WCS GetCoverage) takes up to <see cref="DownloadOptions.WcsCoverageSizePixelsLimit"/>
-/// pixels a side, and refuses more than 2 GiB of raster data in its warp before it reads anything, as an invalid argument
-/// with the size and the limit: the API answers that 400 with the text, never a 500.
+/// pixels a side (the side the Registry lets a WCS client ask for), and refuses more than 2 GiB of raster data in its
+/// warp before it reads anything, as an invalid argument with the size and the limit: the API answers that 400 with the
+/// text, never a 500.
 /// Run: dotnet test Registry.Web.IntegrationTest --filter "FullyQualifiedName~RegionRenderLimitsNativeTests"
 /// </summary>
 [TestFixture]
@@ -37,9 +38,9 @@ public class RegionRenderLimitsNativeTests
     [Test]
     public void ARenderOfMoreThan2GiB_IsAnInvalidArgumentWithTheLimit_ThatTheApiAnswers400()
     {
-        // 40 bands of one byte asked for over 8192 x 8192 pixels: 2.5 GiB of warp
+        // 40 bands of one byte asked for over 8192 x 8192 pixels (the default WCS budget): 2.5 GiB of warp
         var bands = Enumerable.Repeat(1, 40).ToArray();
-        var side = DownloadOptions.WcsCoverageSizePixelsLimit;
+        var side = DownloadOptions.DefaultMaxWcsCoverageSizePixels;
 
         var ex = Should.Throw<DdbInvalidArgumentsException>(() =>
             _wrapper.RenderRasterRegion(_raster, Region, "EPSG:4326", side, side, "image/tiff", bands));

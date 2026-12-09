@@ -76,9 +76,11 @@ public class FeaturesDto
     public bool RasterExportWindow { get; set; } = true;
 
     /// <summary>
-    /// The largest coverage, in pixels on its longest side, that a WCS GetCoverage returns (FR-SHR-02, D-029). The
-    /// Hub sizes the sample GetCoverage URL of the Share dialog within it; a Hub that reads a server without this
-    /// field uses 4096.
+    /// The pixel budget of one WCS GetCoverage, as the side of a square: a coverage of width x height pixels is
+    /// returned when width x height is at most this value squared, and no side is above
+    /// <see cref="DownloadOptions.WcsCoverageSizePixelsLimit"/> (the most libddb renders). A square of this side always
+    /// fits. The Hub sizes the sample GetCoverage URL of the Share dialog within it; a Hub that reads a server without
+    /// this field uses 4096.
     /// </summary>
     public int MaxWcsCoverageSizePixels { get; set; }
 

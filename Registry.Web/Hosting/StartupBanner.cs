@@ -83,7 +83,8 @@ public static class StartupBanner
     }
 
     /// <summary>
-    /// The warning of a WCS coverage limit above what libddb renders: it is used as that most (null when it is not above).
+    /// The warning of a WCS coverage limit whose side is above what libddb renders: it is used as that most (null when
+    /// it is not above).
     /// </summary>
     public static string? WcsCoverageSizeWarning(DownloadOptions downloads)
     {
@@ -91,8 +92,8 @@ public static class StartupBanner
 
         return downloads.MaxWcsCoverageSizePixels > DownloadOptions.WcsCoverageSizePixelsLimit
             ? $"AppSettings:MaxWcsCoverageSizePixels is {downloads.MaxWcsCoverageSizePixels}, more than the " +
-              $"{DownloadOptions.WcsCoverageSizePixelsLimit} pixels a side libddb renders: WCS coverages are limited to " +
-              $"{downloads.WcsCoverageSizeInForce()} pixels"
+              $"{DownloadOptions.WcsCoverageSizePixelsLimit} pixels a side libddb renders: the WCS budget is " +
+              $"{downloads.WcsCoverageSizeInForce()} x {downloads.WcsCoverageSizeInForce()} pixels per request"
             : null;
     }
 }

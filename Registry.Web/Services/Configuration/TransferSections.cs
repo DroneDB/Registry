@@ -100,7 +100,7 @@ public sealed class TransferSections : IConfigurationSectionBuilder
                     unit: "bytes"),
 
                 NumberField("MaxWcsCoverageSizePixels", "Max WCS Coverage Size",
-                    $"Largest WCS GetCoverage output, in pixels on the longest side, at most {DownloadOptions.WcsCoverageSizePixelsLimit} (a larger value is used as {DownloadOptions.WcsCoverageSizePixelsLimit}). A larger request is an OGC exception that states the limit.",
+                    $"Pixel budget of one WCS GetCoverage, as the side of a square: a coverage of width x height pixels is served when width x height is at most this value squared (8192 is 67.1 megapixels), and no side is above {DownloadOptions.WcsCoverageSizePixelsLimit}. At most {DownloadOptions.WcsCoverageSizePixelsLimit} (a larger value is used as {DownloadOptions.WcsCoverageSizePixelsLimit}). A larger request is an OGC exception that states the limit.",
                     downloads.MaxWcsCoverageSizePixels, downloadsDefault.MaxWcsCoverageSizePixels,
                     minValue: 1, maxValue: DownloadOptions.WcsCoverageSizePixelsLimit, unit: "pixels")
             ]);
