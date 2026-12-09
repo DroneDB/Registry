@@ -144,16 +144,39 @@ public sealed class TaskHistory
     /// <summary>
     /// The log of a task: its tail and, for a task that a user cancelled, a last line that says who did (FR-PRC-20).
     /// The line is added when the log is read, after the job's own last write of its tail, which cannot remove it.
+    /// <para>
+    /// The log of a cancelled task ends at its cancel, so it stays in time order with that line last. The run learns of
+    /// the cancel a moment after it is recorded (a photogrammetry run polls its node until then, then copies the node's
+    /// last output), and the lines it writes meanwhile are stamped after the cancel: they are left out, from the first
+    /// line stamped after it, and the cancel line says how many. The cursor counts the lines shown, so those lines never
+    /// move it.
+    /// </para>
     /// </summary>
     private static (long Cursor, IReadOnlyList<string> Lines) LogOf(JobIndex job, string? cancelledBy)
     {
         var snapshot = LogTailSnapshot.Parse(job.LogTailJson);
-        var lines = snapshot.AsStrings();
         if (cancelledBy is null || job.CurrentState != DeletedState.StateName)
-            return (snapshot.Cursor, lines);
+            return (snapshot.Cursor, snapshot.AsStrings());
 
         var at = job.DeletedAtUtc ?? job.LastStateChangeUtc;
-        return (snapshot.Cursor + 1, [.. lines, $"[{at:HH:mm:ss}] Cancelled by {cancelledBy}"]);
+        var dropped = 0;
+        if (at is { } cancelledAt)
+        {
+            var cancelledAtMs = new DateTimeOffset(DateTime.SpecifyKind(cancelledAt, DateTimeKind.Utc))
+                .ToUnixTimeMilliseconds();
+            var kept = snapshot.Lines.TakeWhile(l => l.T <= cancelledAtMs).Count();
+            dropped = snapshot.Lines.Count - kept;
+            snapshot.Lines.RemoveRange(kept, dropped);
+        }
+
+        var later = dropped switch
+        {
+            0 => "",
+            1 => " (the line the run wrote after the cancel is not shown)",
+            _ => $" (the {dropped} lines the run wrote after the cancel are not shown)"
+        };
+        return (snapshot.Cursor - dropped + 1,
+            [.. snapshot.AsStrings(), $"[{at:HH:mm:ss}] Cancelled by {cancelledBy}{later}"]);
     }
 
     // The files the task waits for, when it is a succeeded build whose entry waits for them; the authorizer granted the

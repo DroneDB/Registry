@@ -240,6 +240,93 @@ public class TaskRowsTests
         status.Actions.ShouldBe(["viewLog", "delete"]);
     }
 
+    // ---- The log of a cancelled task ends at the cancel ----
+
+    private static readonly DateTime CancelledAt = new(2026, 12, 9, 11, 21, 56, 300, DateTimeKind.Utc);
+
+    // The tail a run wrote: a line at each of the given seconds after 11:21:00, as the progress sink stamps them
+    private static string Tail(params int[] seconds)
+    {
+        var buffer = new Registry.Web.Services.HeavyTasks.Adapters.LogRingBuffer();
+        foreach (var s in seconds)
+            buffer.Append($"line at {s}", unixMs: new DateTimeOffset(2026, 12, 9, 11, 21, 0, TimeSpan.Zero)
+                .AddSeconds(s).ToUnixTimeMilliseconds());
+        return buffer.ToJson();
+    }
+
+    [Test]
+    public async Task TheLogOfACancelledTask_LeavesOutWhatTheRunWroteAfterTheCancel_AndEndsWithTheCancelLine()
+    {
+        // A photogrammetry run polled its node until it learnt of the cancel, then copied the node's last output: four
+        // lines stamped after the cancel, the last one at 11:22:00
+        Add("cancelled", "Deleted", set: r =>
+        {
+            r.CancelledBy = "u-admin";
+            r.DeletedAtUtc = CancelledAt;
+            r.LogTailJson = Tail(50, 56, 57, 58, 59, 60);
+        });
+        var history = History(new User { Id = "u-admin" }, true, true, Names().Object);
+
+        var status = await history.GetStatusAsync(Org, Ds, "cancelled");
+
+        status.LogTail.ShouldBe(
+        [
+            "[11:21:50] line at 50",
+            "[11:21:56] line at 56",
+            "[11:21:56] Cancelled by admin (the 4 lines the run wrote after the cancel are not shown)"
+        ]);
+        status.LogTail.Select(l => l[..10]).ShouldBeInOrder(SortDirection.Ascending, StringComparer.Ordinal);
+
+        // The cursor counts the lines shown: what the run writes after the cancel never moves it
+        var log = await history.GetLogAsync(Org, Ds, "cancelled", 0);
+        log.Lines.ShouldBe(status.LogTail);
+        log.Cursor.ShouldBe(3);
+        _db.JobIndices.Where(j => j.JobId == "cancelled")
+            .ExecuteUpdate(s => s.SetProperty(j => j.LogTailJson, Tail(50, 56, 57, 58, 59, 60, 61)));
+        var later = await history.GetLogAsync(Org, Ds, "cancelled", log.Cursor);
+        later.Cursor.ShouldBe(3);
+        later.Lines.ShouldBeEmpty();
+        (await history.GetStatusAsync(Org, Ds, "cancelled")).LogTail[^1]
+            .ShouldBe("[11:21:56] Cancelled by admin (the 5 lines the run wrote after the cancel are not shown)");
+    }
+
+    [Test]
+    public async Task TheLogOfACancelledTask_WithNothingWrittenAfterTheCancel_KeepsEveryLine_AndOneLineAfterTheCancelIsSaidSo()
+    {
+        Add("quiet", "Deleted", set: r =>
+        {
+            r.CancelledBy = "u-admin";
+            r.DeletedAtUtc = CancelledAt;
+            r.LogTailJson = Tail(50, 56);
+        });
+        Add("one", "Deleted", set: r =>
+        {
+            r.CancelledBy = "u-admin";
+            r.DeletedAtUtc = CancelledAt;
+            r.LogTailJson = Tail(50, 57);
+        });
+        var history = History(new User { Id = "u-admin" }, true, true, Names().Object);
+
+        (await history.GetStatusAsync(Org, Ds, "quiet")).LogTail.ShouldBe(
+            ["[11:21:50] line at 50", "[11:21:56] line at 56", "[11:21:56] Cancelled by admin"]);
+        (await history.GetStatusAsync(Org, Ds, "one")).LogTail[^1]
+            .ShouldBe("[11:21:56] Cancelled by admin (the line the run wrote after the cancel is not shown)");
+    }
+
+    [Test]
+    public async Task TheLogOfATaskNoUserCancelled_IsWhollyShown()
+    {
+        // Deleted by the job sync, a recovery or a clean-up: there is no cancel line to end the log
+        Add("synced", "Deleted", set: r =>
+        {
+            r.DeletedAtUtc = CancelledAt;
+            r.LogTailJson = Tail(50, 57);
+        });
+
+        (await History(new User { Id = "u-admin" }, true, true, Names().Object).GetStatusAsync(Org, Ds, "synced"))
+            .LogTail.ShouldBe(["[11:21:50] line at 50", "[11:21:57] line at 57"]);
+    }
+
     [Test]
     public async Task ATaskOfSomebodyElse_IsRefusedWithASentence()
     {
