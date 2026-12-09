@@ -326,21 +326,25 @@ public class WcsCoverageSizeTests
     }
 
     // libddb refuses a render whose warp would be more than 2 GiB of raster data (many bands, Float32): the WCS client
-    // gets that refusal as an OGC exception, 400, with its text, and nothing is logged as an error or a warning
+    // gets that refusal as an OGC exception, 400, in the words of this service with the numbers of libddb (not the name
+    // of its function), and nothing is logged as an error or a warning
     [Test]
-    public async Task TheRefusalOfLibddbOfMoreThan2GiB_IsAnOgcException400WithItsText_NotAnError()
+    public async Task TheRefusalOfLibddbOfMoreThan2GiB_IsAnOgcException400InTheWordsOfTheService_NotAnError()
     {
-        const string refusal = "renderRasterRegion: the region would need 2.25 GiB of raster data (8192 x 8192 pixels, " +
-                               "9 bands of 4 bytes), more than the 2.00 GiB limit: ask a smaller size or fewer bands";
+        const string refusal = "renderRasterRegion: the region would need 2.75 GiB of raster data (8192 x 8192 pixels, " +
+                               "11 bands of 4 bytes), more than the 2.00 GiB limit: ask a smaller size or fewer bands";
         var world = new OgcContractWorld();
         world.Wrapper.Setup(w => w.RenderRasterRegion(It.IsAny<string>(), It.IsAny<double[]>(), It.IsAny<string>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int[]?>(), It.IsAny<string?>(),
                 It.IsAny<uint?>()))
             .Throws(new Registry.Ports.DroneDB.DdbInvalidArgumentsException(refusal));
 
-        var ex = await Should.ThrowAsync<Registry.Ports.DroneDB.DdbInvalidArgumentsException>(() =>
+        var ex = await Should.ThrowAsync<OgcException>(() =>
             world.Wcs().GetCoverageAsync("org", "ds", "2.0.1",
                 Query(("COVERAGEID", Layer), ("FORMAT", "image/tiff"), ("SCALESIZE", "Long(8192),Lat(8192)"))));
+        ex.Message.ShouldBe("The coverage would need 2.75 GiB of raster data (8192 x 8192 pixels, 11 bands of 4 bytes), " +
+                            "above the 2 GiB limit of one request. Ask for a subset or a smaller size (SCALESIZE, " +
+                            "SCALEFACTOR, WIDTH, HEIGHT).");
 
         var log = new Registry.Web.Test.Support.RecordingLogger<OgcExceptionFilter>();
         var http = new DefaultHttpContext();
@@ -358,8 +362,28 @@ public class WcsCoverageSizeTests
         var result = context.Result.ShouldBeOfType<Microsoft.AspNetCore.Mvc.ContentResult>();
         result.StatusCode.ShouldBe(400);
         result.Content.ShouldNotBeNull().ShouldContain("InvalidParameterValue");
-        result.Content.ShouldContain("more than the 2.00 GiB limit");
+        result.Content.ShouldContain("above the 2 GiB limit of one request");
+        result.Content.ShouldNotContain("renderRasterRegion");
         log.Entries.ShouldNotContain(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
+    [TestCase("renderRasterRegion: the region would need 2.25 GiB of raster data (8192 x 8192 pixels, 9 bands of 4 bytes), " +
+              "more than the 2.00 GiB limit: ask a smaller size or fewer bands",
+        "The coverage would need 2.25 GiB of raster data (8192 x 8192 pixels, 9 bands of 4 bytes), above the 2 GiB limit " +
+        "of one request. Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).", "size")]
+    [TestCase("renderRasterRegion: the region would need 2.50 GiB of raster data (1 x 1 pixels, 1 band of 1 byte), " +
+              "more than the 2.10 GiB limit: ask a smaller size or fewer bands",
+        "The coverage would need 2.5 GiB of raster data (1 x 1 pixels, 1 band of 1 byte), above the 2.1 GiB limit " +
+        "of one request. Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).", "size")]
+    [TestCase("renderRasterRegion: band 5 out of range [1,4]", "Band 5 out of range [1,4]", null)]
+    public void ARefusalOfLibddb_ReachesTheClientWithoutTheNameOfItsFunction(string refusal, string message, string? locator)
+    {
+        var ex = WcsRenderRefusal.ToOgcException(new Registry.Ports.DroneDB.DdbInvalidArgumentsException(refusal));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.HttpStatusCode.ShouldBe(400);
+        ex.Message.ShouldBe(message);
+        ex.Locator.ShouldBe(locator);
     }
 
     [Test]

@@ -219,7 +219,8 @@ public class WcsCoverageService : OgcManagerBase
     /// WCS 1.0 RESPONSE_CRS). Null/empty = the CRS of the bbox.</param>
     /// <param name="bboxCrs">The CRS of <paramref name="bbox"/>; null for WGS 84.</param>
     /// <param name="ct">Cancels waiting for a native render slot (not a running render).</param>
-    /// <exception cref="OgcException">The bbox is invalid, or the output is above <see cref="MaxCoverageSizePixels"/>.</exception>
+    /// <exception cref="OgcException">The bbox is invalid, the output is above <see cref="MaxCoverageSizePixels"/>, or
+    /// libddb refuses the render (<see cref="WcsRenderRefusal"/>).</exception>
     public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bbox,
         int width, int height, string mime,
         int[]? bands = null, string? outputCrs = null, WcsCrs? bboxCrs = null, CancellationToken ct = default)
@@ -241,9 +242,17 @@ public class WcsCoverageService : OgcManagerBase
         EnsureWithinLimit(width, height);
         var src = ResolveRasterArtifact(ddb, layer);
         var mimeNorm = string.IsNullOrWhiteSpace(mime) ? "image/tiff" : mime;
-        // Coverages can be large: they share the Heavy lane with thumbnails
-        return await _gate.RunAsync(NativeLane.Heavy, () => DdbWrapper.RenderRasterRegion(src, bbox, crs.Code,
-            width, height, mimeNorm, bands, outputCrs), ct);
+        // Coverages can be large: they share the Heavy lane with thumbnails. A render libddb refuses (above the raster
+        // budget of one request) reaches the client in the words of this service, not those of libddb
+        try
+        {
+            return await _gate.RunAsync(NativeLane.Heavy, () => DdbWrapper.RenderRasterRegion(src, bbox, crs.Code,
+                width, height, mimeNorm, bands, outputCrs), ct);
+        }
+        catch (DdbInvalidArgumentsException ex)
+        {
+            throw WcsRenderRefusal.ToOgcException(ex);
+        }
     }
 
     /// <summary>Cache key of a WCS document of the dataset (see <c>IOgcLayerCatalog.CacheKeyAsync</c>).</summary>

@@ -48,6 +48,13 @@ public class RegionRenderLimitsNativeTests
         var answer = ApiExceptionClassifier.Classify(ex, authenticated: true);
         answer.StatusCode.ShouldBe(400);
         answer.Message.ShouldContain("more than the 2.00 GiB limit");
+
+        // A WCS client reads it in the words of the Registry, with the numbers of libddb
+        var wcs = Registry.Web.Utilities.Ogc.WcsRenderRefusal.ToOgcException(ex);
+        wcs.HttpStatusCode.ShouldBe(400);
+        wcs.Message.ShouldBe($"The coverage would need 2.5 GiB of raster data ({side} x {side} pixels, 40 bands of 1 byte), " +
+                             "above the 2 GiB limit of one request. Ask for a subset or a smaller size (SCALESIZE, " +
+                             "SCALEFACTOR, WIDTH, HEIGHT).");
     }
 
     [Test]
