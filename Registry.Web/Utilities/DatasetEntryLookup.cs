@@ -267,7 +267,8 @@ public static class DatasetEntryLookup
 
     private static string Join(string folder, string name) => folder.Length == 0 ? name : folder + "/" + name;
 
-    private static string ParentOf(string path)
+    /// <summary>The folder of the dataset path <paramref name="path"/> ("" for the root of the dataset).</summary>
+    internal static string ParentOf(string path)
     {
         var slash = path.LastIndexOf('/');
         return slash < 0 ? string.Empty : path[..slash];

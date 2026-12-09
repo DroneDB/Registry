@@ -22,9 +22,10 @@ namespace Registry.Web.Services.Objects;
 /// leave, the builds queued for them and the waits for files of their builds
 /// (<see cref="IBuildNotificationRecorder.EntriesLeftAsync"/>). A build is queued for the path of its entry, so an
 /// entry that moves takes no build along: the move withdraws the builds of the path it leaves and queues one at the
-/// path it comes to. The entries have changed already when it is told: a notification that fails is logged, never
-/// the failure of the command that changed them (a client told that a completed move failed would retry it against a
-/// source that is gone).
+/// path it comes to. Either way the other files of the folders it leaves and reaches are checked: the build of a main
+/// file that libddb dropped because a companion file of its folder went or came is queued again. The entries have
+/// changed already when it is told: a notification that fails is logged, never the failure of the command that changed
+/// them (a client told that a completed move failed would retry it against a source that is gone).
 /// </summary>
 public sealed class EntryChangeNotifier
 {
@@ -53,42 +54,76 @@ public sealed class EntryChangeNotifier
     /// Entries at <paramref name="paths"/> arrived in the dataset (moved, copied or transferred into it): the caches of
     /// <see cref="EntriesChangedAsync"/>, a build of each of their files that is buildable and not built
     /// (<see cref="BuildScheduler.QueueUnbuiltAsync"/>: a build that was queued for the path a file had before is no
-    /// build of the path it has now), then the retry of the pending builds that waited for a file of that name
-    /// (<see cref="BuildScheduler.RetryPendingAsync"/>, which libddb made due; it never throws).
+    /// build of the path it has now), the check of the other files of their folders
+    /// (<see cref="BuildScheduler.QueueUnbuiltBesideAsync"/>), then the retry of the pending builds that waited for a
+    /// file of that name (<see cref="BuildScheduler.RetryPendingAsync"/>, which libddb made due; it never throws).
     /// </summary>
-    /// <returns>The builds queued for the files that arrived (none when they could not be queued: logged).</returns>
-    public async Task<IReadOnlyList<QueuedBuild>> EntriesArrivedAsync(DatasetAccess access, string orgSlug,
-        string dsSlug, IReadOnlyCollection<string> paths)
-    {
-        await EntriesChangedAsync(orgSlug, dsSlug, paths);
-
-        var target = BuildTarget.Of(access, orgSlug, dsSlug);
-        var queued = await BestEffort.GetAsync(
-            () => _builds.QueueUnbuiltAsync(target, [.. paths.SelectMany(p => FilesAt(access.Ddb, p))]),
-            ex =>
-            {
-                _logger.LogWarning(ex, "Cannot queue the builds of {Count} entries that arrived in {OrgSlug}/{DsSlug}",
-                    paths.Count, orgSlug, dsSlug);
-                return [];
-            });
-
-        await _builds.RetryPendingAsync(target);
-        return queued;
-    }
+    /// <returns>The builds queued (none when they could not be queued: logged).</returns>
+    public Task<IReadOnlyList<QueuedBuild>> EntriesArrivedAsync(DatasetAccess access, string orgSlug,
+        string dsSlug, IReadOnlyCollection<string> paths) =>
+        EntriesMovedAsync(access, orgSlug, dsSlug, [], paths);
 
     /// <summary>
     /// Entries at <paramref name="paths"/> left the dataset of <paramref name="access"/> (deleted, or moved to another
     /// path or dataset): the builds queued for them that no worker has started are withdrawn
     /// (<see cref="EntryJobs.WithdrawBuildsAsync"/>), then
-    /// <see cref="EntriesLeftAsync(string, string, IReadOnlyCollection{string})"/>.
+    /// <see cref="EntriesLeftAsync(string, string, IReadOnlyCollection{string})"/>, then the check of the files that stay
+    /// in their folders (<see cref="BuildScheduler.QueueUnbuiltBesideAsync"/>).
     /// </summary>
-    public async Task EntriesLeftAsync(DatasetAccess access, string orgSlug, string dsSlug,
-        IReadOnlyCollection<string> paths)
+    public Task EntriesLeftAsync(DatasetAccess access, string orgSlug, string dsSlug,
+        IReadOnlyCollection<string> paths) =>
+        EntriesMovedAsync(access, orgSlug, dsSlug, paths, []);
+
+    /// <summary>
+    /// Entries left <paramref name="left"/> and arrived at <paramref name="arrived"/> in the dataset of
+    /// <paramref name="access"/> (a move, or one side of it): what <see cref="EntriesLeftAsync(DatasetAccess, string,
+    /// string, IReadOnlyCollection{string})"/> does for the paths left and <see cref="EntriesArrivedAsync"/> for the
+    /// paths reached, with one check of the files of the folders of both: libddb reads a main file again when a
+    /// companion file of its folder goes or comes and drops the build made with it, and neither the remove nor the move
+    /// says which entries it changed, so each folder the operation touched is listed once (never the dataset) and each
+    /// file there that is buildable and not built gets one build. The entries have changed already: a failure is
+    /// logged, never thrown.
+    /// </summary>
+    /// <returns>The builds queued (none when they could not be queued: logged).</returns>
+    public async Task<IReadOnlyList<QueuedBuild>> EntriesMovedAsync(DatasetAccess access, string orgSlug,
+        string dsSlug, IReadOnlyCollection<string> left, IReadOnlyCollection<string> arrived)
     {
-        await BestEffort.RunAsync(() => _jobs.WithdrawBuildsAsync(access, orgSlug, dsSlug, paths),
-            ex => _logger.LogWarning(ex, "Cannot withdraw the builds of {Count} entries that left {OrgSlug}/{DsSlug}",
-                paths.Count, orgSlug, dsSlug));
-        await EntriesLeftAsync(orgSlug, dsSlug, paths);
+        if (left.Count > 0)
+        {
+            await BestEffort.RunAsync(() => _jobs.WithdrawBuildsAsync(access, orgSlug, dsSlug, left),
+                ex => _logger.LogWarning(ex, "Cannot withdraw the builds of {Count} entries that left {OrgSlug}/{DsSlug}",
+                    left.Count, orgSlug, dsSlug));
+            await EntriesLeftAsync(orgSlug, dsSlug, left);
+        }
+
+        var target = BuildTarget.Of(access, orgSlug, dsSlug);
+        var queued = new List<QueuedBuild>();
+        if (arrived.Count > 0)
+        {
+            await EntriesChangedAsync(orgSlug, dsSlug, arrived);
+            queued.AddRange(await BestEffort.GetAsync(
+                () => _builds.QueueUnbuiltAsync(target, [.. arrived.SelectMany(p => FilesAt(access.Ddb, p))]),
+                ex =>
+                {
+                    _logger.LogWarning(ex, "Cannot queue the builds of {Count} entries that arrived in {OrgSlug}/{DsSlug}",
+                        arrived.Count, orgSlug, dsSlug);
+                    return [];
+                }));
+        }
+
+        // After the builds of the files that arrived, which a file of their folder then has
+        queued.AddRange(await BestEffort.GetAsync(
+            () => _builds.QueueUnbuiltBesideAsync(target, [.. left, .. arrived]),
+            ex =>
+            {
+                _logger.LogWarning(ex, "Cannot check the builds of the folders of {Count} entries in {OrgSlug}/{DsSlug}",
+                    left.Count + arrived.Count, orgSlug, dsSlug);
+                return [];
+            }));
+
+        if (arrived.Count > 0)
+            await _builds.RetryPendingAsync(target);
+        return queued;
     }
 
     /// <summary>

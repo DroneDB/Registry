@@ -64,8 +64,131 @@ public class BuildSchedulerTests
 
     private BuildTarget Target => new(_ddb.Object, new DatasetKey("org", Guid.NewGuid()), "org", "ds");
 
-    private BuildScheduler Scheduler(string? requester = "u") =>
-        TestJobs.Scheduler(_jobs.Object, _pending.Object, userId: requester, retries: _retries.Object);
+    private BuildScheduler Scheduler(string? requester = "u", IJobIndexQuery? jobIndex = null) =>
+        TestJobs.Scheduler(_jobs.Object, _pending.Object, userId: requester, retries: _retries.Object,
+            jobIndex: jobIndex);
+
+    // A job index whose unfinished build tasks are those of `activePaths`, and whose latest build of each path of
+    // `failedPaths` failed
+    private static IJobIndexQuery JobIndex(string[] activePaths, params string[] failedPaths)
+    {
+        var index = new Mock<IJobIndexQuery>();
+        index.Setup(x => x.GetActivePathsAsync("org", "ds", "build", It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync((string _, string _, string _, IReadOnlyCollection<string> asked,
+                System.Threading.CancellationToken _) => asked.Where(activePaths.Contains).ToHashSet());
+        index.WithLatestJobsFrom("org", "ds", [.. failedPaths.Select(p => new Registry.Web.Data.Models.JobIndex
+        {
+            JobId = "f-" + p, OrgSlug = "org", DsSlug = "ds", Path = p, ToolId = "build", CurrentState = "Failed",
+            CreatedAtUtc = DateTime.UtcNow
+        })]);
+        return index.Object;
+    }
+
+    // A shapefile `name`.shp whose build libddb dropped, with its companions (built by the build of the .shp), and the
+    // built raster done.tif
+    private void Shapefile(string folder, string name)
+    {
+        var shp = folder + name + ".shp";
+        var main = TestBuilds.Build(Folder, shp, EntryType.Vector, "h-" + shp, BuildState.None);
+        var builds = new Dictionary<string, EntryBuildArtifacts>(StringComparer.Ordinal)
+        {
+            [shp] = main,
+            [folder + "done.tif"] = TestBuilds.Build(Folder, folder + "done.tif", EntryType.GeoRaster, "h-done",
+                BuildState.Complete)
+        };
+        foreach (var companion in new[] { ".dbf", ".shx", ".prj" })
+            builds[folder + name + companion] = new EntryBuildArtifacts
+                { Path = folder + name + companion, Exists = true, Hash = "h" + companion, Build = main.Build };
+        _ddb.Setup(d => d.GetBuildArtifacts(It.IsAny<IReadOnlyList<string>>()))
+            .Returns((IReadOnlyList<string> paths) =>
+                paths.Select(p => builds.TryGetValue(p, out var b) ? b : TestBuilds.NotBuildable(p)).ToArray());
+        _ddb.Setup(d => d.FindSummaries(It.IsAny<EntryQuery>()))
+            .Returns((EntryQuery q) => q.Recursive || q.Path != folder.TrimEnd('/')
+                ? []
+                : builds.Keys.Select(p => new EntrySummary
+                {
+                    Path = p, Hash = "h",
+                    Type = p.EndsWith(".shp", StringComparison.Ordinal) ? EntryType.Vector
+                        : p.EndsWith(".tif", StringComparison.Ordinal) ? EntryType.GeoRaster : EntryType.Generic
+                }).ToArray());
+    }
+
+    /// <summary>A shapefile and its companions that are not built get one build, of the .shp, with its hash.</summary>
+    [Test]
+    public async Task QueueUnbuilt_AMainFileAndItsCompanions_GetOneBuildOfTheMainFile()
+    {
+        Shapefile("", "site");
+
+        var queued = await Scheduler().QueueUnbuiltAsync(Target, ["site.prj", "site.dbf", "site.shp", "done.tif"]);
+
+        queued.Select(b => (b.Path, b.Hash)).ShouldBe([("site.shp", "h-site.shp")]);
+    }
+
+    /// <summary>A companion alone gets the build of its main file, queued for the main file (its status reads it).</summary>
+    [Test]
+    public async Task QueueUnbuilt_ACompanionAlone_QueuesTheBuildOfItsMainFile()
+    {
+        Shapefile("", "site");
+
+        (await Scheduler().QueueUnbuiltAsync(Target, ["site.prj"])).Select(b => b.Path).ShouldBe(["site.shp"]);
+    }
+
+    [TestCase("site.shp")]
+    [TestCase("site.dbf")]
+    public async Task QueueUnbuilt_AMainFileThatATaskBuilds_GetsNoSecondBuild(string taskPath)
+    {
+        Shapefile("", "site");
+
+        (await Scheduler(jobIndex: JobIndex([taskPath])).QueueUnbuiltAsync(Target, ["site.shp", "site.dbf"]))
+            .ShouldBeEmpty();
+        _order.ShouldBeEmpty();
+    }
+
+    /// <summary>A file that arrives is built whatever its path's builds did before.</summary>
+    [Test]
+    public async Task QueueUnbuilt_AfterAFailedBuild_QueuesIt()
+    {
+        Shapefile("", "site");
+
+        (await Scheduler(jobIndex: JobIndex([], "site.shp")).QueueUnbuiltAsync(Target, ["site.shp"]))
+            .Select(b => b.Path).ShouldBe(["site.shp"]);
+    }
+
+    /// <summary>
+    /// The folder of a removed companion is listed (its own files only) and its main file that libddb left without a
+    /// build gets one; a file built is not built again, and two paths of one folder list it once.
+    /// </summary>
+    [Test]
+    public async Task QueueUnbuiltBeside_ListsEachFolderOnce_AndQueuesItsMainFilesThatAreNotBuilt()
+    {
+        Shapefile("in/", "site");
+
+        var queued = await Scheduler().QueueUnbuiltBesideAsync(Target, ["in/site.dbf", "in/old.dbf"]);
+
+        queued.Select(b => b.Path).ShouldBe(["in/site.shp"]);
+        _ddb.Verify(d => d.FindSummaries(It.Is<EntryQuery>(q => q.Path == "in" && !q.Recursive)), Times.Once);
+        _ddb.Verify(d => d.FindSummaries(It.IsAny<EntryQuery>()), Times.Once);
+    }
+
+    /// <summary>A build that failed is not repeated because another file of its folder went.</summary>
+    [Test]
+    public async Task QueueUnbuiltBeside_LeavesAMainFileWhoseLastBuildFailed()
+    {
+        Shapefile("in/", "site");
+
+        (await Scheduler(jobIndex: JobIndex([], "in/site.shp")).QueueUnbuiltBesideAsync(Target, ["in/x.dbf"]))
+            .ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task QueueUnbuiltBeside_OfTheRoot_ListsTheRoot()
+    {
+        Shapefile("", "site");
+
+        (await Scheduler().QueueUnbuiltBesideAsync(Target, ["site.dbf"])).Select(b => b.Path).ShouldBe(["site.shp"]);
+        _ddb.Verify(d => d.FindSummaries(It.Is<EntryQuery>(q => q.Path == "" && !q.Recursive)), Times.Once);
+    }
 
     [Test]
     public async Task QueueBuildable_QueuesTheBuildableOnes_AfterOneFlag()

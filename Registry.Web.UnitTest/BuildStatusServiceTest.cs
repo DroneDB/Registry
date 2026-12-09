@@ -26,8 +26,8 @@ using Registry.Web.Test.Support;
 namespace Registry.Web.Test;
 
 /// <summary>
-/// Status rules of <see cref="BuildStatusService"/> ("building" &gt; "pending" &gt; ready &gt;
-/// "failed" &gt; "queued") and their data access: one build manifest call
+/// Status rules of <see cref="BuildStatusService"/> ("building" and "queued" while a build task is unfinished, then
+/// "pending" &gt; ready &gt; "failed" &gt; "notBuilt") and their data access: one build manifest call
 /// (<see cref="IDdbBuild.GetBuildArtifacts"/>) and job index queries scoped to the listed
 /// paths, run against the real <see cref="JobIndexQuery"/> on an in-memory context.
 /// </summary>
@@ -171,20 +171,25 @@ public class BuildStatusServiceTest : TestBase
         entry.BuildStatus.ShouldBe("building");
     }
 
-    [Test]
-    public async Task AnnotateAsync_EnqueuedPlainBuild_IsBuilding()
+    // A build task that no worker runs yet waits for its turn: "queued" is a task that exists
+    [TestCase("Enqueued")]
+    [TestCase("Waiting")]
+    [TestCase("Scheduled")]
+    [TestCase("Created")]
+    [TestCase("Indexing")]
+    public async Task AnnotateAsync_PlainBuildThatWaitsForItsTurn_IsQueued(string state)
     {
         var entry = Entry("model.obj", EntryType.Model);
         Native("model.obj");
-        AddJob("model.obj", "Enqueued", methodDisplay: BuildJobText);
+        AddJob("model.obj", state, methodDisplay: BuildJobText);
 
         await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [entry]);
 
-        entry.BuildStatus.ShouldBe("building");
+        entry.BuildStatus.ShouldBe("queued");
     }
 
     [Test]
-    public async Task AnnotateAsync_WaitingRebuildBesideAUsersBuild_IsBuilding()
+    public async Task AnnotateAsync_WaitingRebuildBesideAUsersBuild_IsQueued()
     {
         var entry = Entry("model.obj", EntryType.Model);
         Native("model.obj");
@@ -193,7 +198,20 @@ public class BuildStatusServiceTest : TestBase
 
         await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [entry]);
 
-        entry.BuildStatus.ShouldBe("building", "the user's build is the one in progress");
+        entry.BuildStatus.ShouldBe("queued", "the user's build waits for its turn");
+    }
+
+    [Test]
+    public async Task AnnotateAsync_ABuildThatRunsBesideOneThatWaits_IsBuilding()
+    {
+        var entry = Entry("model.obj", EntryType.Model);
+        Native("model.obj");
+        AddJob("model.obj", "Enqueued", methodDisplay: BuildJobText);
+        AddJob("model.obj", "Processing", methodDisplay: BuildJobText);
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [entry]);
+
+        entry.BuildStatus.ShouldBe("building");
     }
 
     [Test]
@@ -293,7 +311,7 @@ public class BuildStatusServiceTest : TestBase
     }
 
     [Test]
-    public async Task AnnotateAsync_OlderFailureThenNewerSuccess_MarksQueued()
+    public async Task AnnotateAsync_OlderFailureThenNewerSuccess_MarksNotBuilt()
     {
         var entry = Entry("ortho.tif");
         Native("ortho.tif", complete: false);
@@ -302,18 +320,22 @@ public class BuildStatusServiceTest : TestBase
 
         await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [entry]);
 
-        entry.BuildStatus.ShouldBe("queued");
+        entry.BuildStatus.ShouldBe("notBuilt");
     }
 
+    /// <summary>
+    /// A buildable entry that is not built and has no build task is never "queued": nothing would build it (libddb
+    /// dropped the build of a shapefile whose .dbf was deleted, and the shapefile said "queued" for good).
+    /// </summary>
     [Test]
-    public async Task AnnotateAsync_NothingYet_MarksQueued()
+    public async Task AnnotateAsync_NotBuiltWithoutATask_IsNotBuiltAndNotQueued()
     {
         var entry = Entry("ortho.tif");
         Native("ortho.tif", complete: false);
 
         await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [entry]);
 
-        entry.BuildStatus.ShouldBe("queued");
+        entry.BuildStatus.ShouldBe("notBuilt");
     }
 
     [Test]
@@ -375,30 +397,34 @@ public class BuildStatusServiceTest : TestBase
     [Test]
     public async Task AnnotateAsync_MixedListing_EachRuleApplies()
     {
-        var building = Entry("a.tif");
+        var queued = Entry("a.tif");
         var pending = Entry("b.obj", EntryType.Model);
         var ready = Entry("c.laz", EntryType.PointCloud);
         var failed = Entry("d.tif");
-        var queued = Entry("e.tif");
+        var notBuilt = Entry("e.tif");
         var image = Entry("f.jpg", EntryType.GeoImage);
+        var building = Entry("g.tif");
         Native("a.tif");
         NativePending("b.obj", "b.mtl");
         Native("c.laz", complete: true);
         Native("d.tif");
         Native("e.tif");
+        Native("g.tif");
         AddJob("a.tif", "Enqueued");
         AddJob("d.tif", "Failed");
+        AddJob("g.tif", "Processing");
 
         await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object,
-            [building, pending, ready, failed, queued, image]);
+            [queued, pending, ready, failed, notBuilt, image, building]);
 
-        building.BuildStatus.ShouldBe("building");
+        queued.BuildStatus.ShouldBe("queued");
         pending.BuildStatus.ShouldBe("pending");
         ready.BuildStatus.ShouldBeNull();
         failed.BuildStatus.ShouldBe("failed");
-        queued.BuildStatus.ShouldBe("queued");
+        notBuilt.BuildStatus.ShouldBe("notBuilt");
         image.BuildStatus.ShouldBeNull();
-        _statusCalls.Single().ShouldBe(["a.tif", "b.obj", "c.laz", "d.tif", "e.tif"]);
+        building.BuildStatus.ShouldBe("building");
+        _statusCalls.Single().ShouldBe(["a.tif", "b.obj", "c.laz", "d.tif", "e.tif", "g.tif"]);
     }
 
     [Test]

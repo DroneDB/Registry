@@ -108,15 +108,17 @@ public static class TestJobs
     /// The build scheduler over <paramref name="jobs"/> (loose mocks unless given), libddb's manifest through the
     /// fake's entry types; builds queued without an origin run as <paramref name="userId"/>. A
     /// <paramref name="pending"/> flag that also starts the pending-build retry (the <see cref="BuildPendingService"/>,
-    /// as DI wires it) is the retry unless <paramref name="retries"/> is given.
+    /// as DI wires it) is the retry unless <paramref name="retries"/> is given. The build tasks it looks for are those
+    /// of <paramref name="jobIndex"/>, none unless given.
     /// </summary>
     public static BuildScheduler Scheduler(IBackgroundJobsProcessor? jobs = null, IPendingBuildFlag? pending = null,
-        IBuildArtifactResolver? artifacts = null, string? userId = null, IPendingBuildRetry? retries = null) =>
+        IBuildArtifactResolver? artifacts = null, string? userId = null, IPendingBuildRetry? retries = null,
+        IJobIndexQuery? jobIndex = null) =>
         new(artifacts ?? TestPorts.Artifacts(),
             jobs ?? Mock.Of<IBackgroundJobsProcessor>(), pending ?? Mock.Of<IPendingBuildFlag>(),
             retries ?? pending as IPendingBuildRetry ?? Mock.Of<IPendingBuildRetry>(),
             Mock.Of<IBuildRequester>(r => r.UserIdAsync() == System.Threading.Tasks.Task.FromResult(userId)),
-            NullLogger<BuildScheduler>.Instance);
+            jobIndex ?? JobIndexQueryMocks.NoJobs(), NullLogger<BuildScheduler>.Instance);
 
     /// <summary>
     /// What a task does with the files it wrote (index, queue builds, invalidate the caches), over a loose

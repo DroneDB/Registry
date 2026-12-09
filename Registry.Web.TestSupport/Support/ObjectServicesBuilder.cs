@@ -126,7 +126,8 @@ public sealed class ObjectServicesBuilder
         services.AddSingleton(backgroundJobs);
         services.AddSingleton(_ddbWrapper ?? Mock.Of<IDdbWrapper>());
         services.AddSingleton(_thumbnailGenerator ?? Mock.Of<IThumbnailGenerator>());
-        services.AddSingleton(_jobIndexQuery ?? Mock.Of<IJobIndexQuery>());
+        var jobIndex = _jobIndexQuery ?? JobIndexQueryMocks.NoJobs();
+        services.AddSingleton(jobIndex);
         services.AddSingleton(buildPendingService);
         services.AddSingleton(TestPaths.Policy);
         services.AddSingleton(TestScratch.Provider);
@@ -138,7 +139,7 @@ public sealed class ObjectServicesBuilder
         services.AddSingleton(_buildNotifications ?? Mock.Of<IBuildNotificationRecorder>());
         var artifacts = _buildArtifactResolver ?? TestPorts.Artifacts();
         var scheduler = new BuildScheduler(artifacts, backgroundJobs, buildPendingService, buildPendingService,
-            new CurrentUserBuildRequester(authManager), NullLogger<BuildScheduler>.Instance);
+            new CurrentUserBuildRequester(authManager), jobIndex, NullLogger<BuildScheduler>.Instance);
         services.AddSingleton<BuildScheduler>(scheduler);
         services.AddSingleton<IUrlBuilder>(new UrlBuilder(TestSettings.Options<HttpHostOptions>(settings),
             new Microsoft.AspNetCore.Http.HttpContextAccessor()));

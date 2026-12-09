@@ -6,7 +6,7 @@ using Registry.Web.Models.DTO;
 namespace Registry.Web.Services.Ports;
 
 /// <summary>
-/// Computes and annotates the build status (queued/building/pending/failed) of
+/// Computes and annotates the build status (building/queued/pending/failed/notBuilt) of
 /// buildable entries, surfacing why a build has not completed yet. Built
 /// (ready) and non-buildable entries are left untouched (no status assigned):
 /// "built" is the default state and is not transmitted to clients.
@@ -36,8 +36,21 @@ public interface IBuildStatusService
 /// <summary>The values of <see cref="EntryDto.BuildStatus"/>.</summary>
 public static class EntryBuildStatuses
 {
+    /// <summary>A build task of the entry waits for its turn (not started by a worker yet).</summary>
     public const string Queued = "queued";
+
+    /// <summary>A worker runs a build task of the entry.</summary>
     public const string Building = "building";
+
+    /// <summary>libddb deferred the build: it waits for files, or for a retry after a temporary error.</summary>
     public const string Pending = "pending";
+
+    /// <summary>No build task of the entry is unfinished and the last one failed.</summary>
     public const string Failed = "failed";
+
+    /// <summary>
+    /// The entry is buildable and not built, and no build task of it is unfinished: nothing builds it until somebody
+    /// does (a build, a rescan, or the nightly check).
+    /// </summary>
+    public const string NotBuilt = "notBuilt";
 }

@@ -130,25 +130,17 @@ public sealed class EntryCommandService : IEntryCommandService
 
         var updatedEntry = ddb.GetEntry(dest) ?? throw new DdbException($"Cannot find destination '{dest}' after move");
 
-        // The entry left its old path: the builds queued for it there are withdrawn, and the files that are not built
-        // yet get a build at their new path; a companion renamed to the name its main file expects unblocks the build
-        // that waited for it
-        await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, [source]);
-        var arrived = await _changes.EntriesArrivedAsync(access, orgSlug, dsSlug, [dest]);
-        string? queuedBuild = arrived.Any(b => b.Path == dest) ? dest : null;
+        // The entry left its old path: the builds queued for it there are withdrawn, the files that are not built yet
+        // get a build at their new path, a companion renamed to the name its main file expects unblocks the build that
+        // waited for it, and the files of the folders it left and reached are checked again (a companion file that went
+        // or came makes libddb drop the build of its main file)
+        var queued = await _changes.EntriesMovedAsync(access, orgSlug, dsSlug, [source], [dest]);
 
         // A file with another extension may be another type: built again when it is buildable
-        if (queuedBuild == null &&
-            !string.Equals(Path.GetExtension(source), Path.GetExtension(dest), StringComparison.OrdinalIgnoreCase))
-        {
-            queuedBuild = await _jobs.RebuildIfBuildableAsync(access, orgSlug, dsSlug, updatedEntry);
-            if (queuedBuild != null)
-                _logger.LogInformation("Extension changed and file is buildable, triggered a build of '{Path}'", dest);
-        }
-
-        // A moved .prj changes the drawings it was next to and those it is next to now; a moved folder takes both along
-        if (!isFolder)
-            await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, [source, dest], queuedBuild);
+        if (!queued.Any(b => b.Path == dest) &&
+            !string.Equals(Path.GetExtension(source), Path.GetExtension(dest), StringComparison.OrdinalIgnoreCase) &&
+            await _jobs.RebuildIfBuildableAsync(access, orgSlug, dsSlug, updatedEntry, queued) != null)
+            _logger.LogInformation("Extension changed and file is buildable, triggered a build of '{Path}'", dest);
 
         return updatedEntry.ToDto();
     }
@@ -234,7 +226,6 @@ public sealed class EntryCommandService : IEntryCommandService
 
         if (removed.Length > 0)
             await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, removed);
-        await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, removed);
 
         // A path this request removed itself (listed twice, or inside a folder it removed) is not one that was gone
         bool RemovedHere(string path) =>
@@ -289,8 +280,6 @@ public sealed class EntryCommandService : IEntryCommandService
 
         if (deleted.Count > 0)
             await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, deleted);
-
-        await _jobs.RebuildAfterSidecarChangeAsync(access, orgSlug, dsSlug, deleted);
 
         _logger.LogInformation("DeleteBatch complete: {DeletedCount} deleted, {FailedCount} failed",
             deleted.Count, failed.Count);

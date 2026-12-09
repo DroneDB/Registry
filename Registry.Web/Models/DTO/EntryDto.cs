@@ -42,12 +42,11 @@ public class EntryDto
     public JsonElement? PolygonGeometry { get; set; }
 
     /// <summary>
-    /// Build status of this entry: "queued" (not built yet, auto-build not
-    /// started), "building" (a build job is active), "pending" (build
-    /// deferred, see <see cref="BuildMissingDependencies"/>), or "failed"
-    /// (last build attempt failed). Null when the entry is not buildable or
-    /// its build is already complete ("ready" is the default state and is
-    /// not transmitted).
+    /// Build status of this entry: "queued" (a build task of it waits for its turn), "building" (a worker runs a
+    /// build task of it), "pending" (build deferred, see <see cref="BuildMissingDependencies"/>), "failed" (no task
+    /// left and the last build failed), or "notBuilt" (buildable and not built, and no build task of it: nothing builds
+    /// it until somebody asks). Null when the entry is not buildable or its build is already complete ("ready" is the
+    /// default state and is not transmitted).
     /// </summary>
     [JsonPropertyName("buildStatus")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

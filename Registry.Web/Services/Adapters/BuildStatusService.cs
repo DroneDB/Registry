@@ -14,7 +14,7 @@ namespace Registry.Web.Services.Adapters;
 
 /// <summary>
 /// Default <see cref="IBuildStatusService"/> implementation. Combines the
-/// Hangfire job index (for "building"/"failed") with libddb's build manifest
+/// Hangfire job index (for "building", "queued" and "failed") with libddb's build manifest
 /// (buildability, the pending marker with the missing dependency names and whether it awaits them,
 /// and completeness for the default "ready" state) into a single per-entry status,
 /// and lists the artifacts that exist (<see cref="EntryDto.Artifacts"/>).
@@ -67,23 +67,33 @@ public class BuildStatusService : IBuildStatusService
             return;
 
         // A background rebuild that only waits for its turn is not a build in progress: the entry is usable and is
-        // judged as if no job were active (and it is not "queued" either: nothing waits for it)
+        // judged as if no job were active (and it is not "queued" either: nothing waits for it). A build task that a
+        // worker runs is "building", one that waits for its turn is "queued"
         var activeJobs = await _jobIndexQuery.GetActiveJobsAsync(orgSlug, dsSlug, BuildToolId,
             buildable.Select(e => e.Path).ToArray());
-        var buildingPaths = activeJobs.Where(j => !IsWaitingBackgroundRebuild(j)).Select(j => j.Path).ToHashSet();
-        var waitingPaths = activeJobs.Select(j => j.Path).Except(buildingPaths).ToHashSet();
+        var counted = activeJobs.Where(j => !IsWaitingBackgroundRebuild(j)).ToList();
+        var runningPaths = counted.Where(j => j.State == ProcessingState.StateName).Select(j => j.Path).ToHashSet();
+        var taskPaths = counted.Select(j => j.Path).ToHashSet();
+        var waitingPaths = activeJobs.Select(j => j.Path).Except(taskPaths).ToHashSet();
 
-        var notBuilding = buildable.Where(e => !buildingPaths.Contains(e.Path)).ToList();
-        foreach (var entry in buildable.Except(notBuilding))
-            entry.BuildStatus = EntryBuildStatuses.Building;
+        var withoutTask = new List<EntryDto>();
+        foreach (var entry in buildable)
+        {
+            if (runningPaths.Contains(entry.Path))
+                entry.BuildStatus = EntryBuildStatuses.Building;
+            else if (taskPaths.Contains(entry.Path))
+                entry.BuildStatus = EntryBuildStatuses.Queued;
+            else
+                withoutTask.Add(entry);
+        }
 
-        if (notBuilding.Count == 0)
+        if (withoutTask.Count == 0)
             return;
 
-        // "failed" or "queued": decided by the latest build job, read only for these entries
+        // "failed" or "notBuilt": decided by the latest build job, read only for these entries
         var unfinished = new List<EntryDto>();
 
-        foreach (var entry in notBuilding)
+        foreach (var entry in withoutTask)
         {
             var build = buildByPath[entry.Path].Build!;
             if (HasPendingMarker(build))
@@ -103,10 +113,12 @@ public class BuildStatusService : IBuildStatusService
         var latestJobByPath = await _jobIndexQuery.GetLatestJobsByPathAsync(orgSlug, dsSlug, BuildToolId,
             unfinished.Select(e => e.Path).ToArray());
 
+        // No task builds it and none will by itself: the last build failed, or nothing queued one
         foreach (var entry in unfinished)
-            entry.BuildStatus = latestJobByPath.TryGetValue(entry.Path, out var latest) && latest.State == "Failed"
+            entry.BuildStatus = latestJobByPath.TryGetValue(entry.Path, out var latest) &&
+                                latest.State == FailedState.StateName
                 ? EntryBuildStatuses.Failed
-                : EntryBuildStatuses.Queued;
+                : EntryBuildStatuses.NotBuilt;
     }
 
     public async Task<string?> GetStatusAsync(string orgSlug, string dsSlug, IDDB ddb, string path, EntryType type)

@@ -33,7 +33,7 @@ namespace Registry.Web.Test;
 ///   - keepSource semantics in Transfer
 ///   - build folder copy semantics (always copy, never move)
 ///   - the pending-build retry an entry that arrives starts (copy, transfer, move)
-///   - the rebuild of the drawings a removed or moved .prj belongs to
+///   - the builds of the main files of the folders a remove or a move touches, which libddb dropped
 /// </summary>
 [TestFixture]
 public class ObjectsManagerCopyTransferTest : TestBase
@@ -816,34 +816,60 @@ public class ObjectsManagerCopyTransferTest : TestBase
     }
 
     // ---------------------------------------------------------------------
-    // The drawings of a .prj that is removed or moved
+    // The main files of the folders a remove or a move touches
     // ---------------------------------------------------------------------
 
-    /// <summary>Indexes the entries (a path that ends with '/' is a folder), the drawings among them buildable, and
-    /// records the paths whose build is queued.</summary>
-    private List<QueuedDdbJob> SetupDrawings(params string[] entries)
-    {
-        var paths = entries.Select(p => p.TrimEnd('/')).ToArray();
-        // The destination is free (EntryExists is false); the entry is read back after the move
-        foreach (var entry in entries)
-        {
-            var path = entry.TrimEnd('/');
-            var type = entry.EndsWith('/') ? EntryType.Directory : EntryType.Generic;
-            _ddbMock.Setup(x => x.GetEntry(path)).Returns(new Entry { Path = path, Type = type, Hash = "hh" });
-        }
+    private static bool IsMainFile(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".shp" or ".dxf" or ".dwg";
 
-        // The listing of one folder: its files whose name has the stem of the pattern
-        _ddbMock.Setup(x => x.FindSummaries(It.IsAny<EntryQuery>())).Returns((EntryQuery query) => paths
-            .Where(p => (Path.GetDirectoryName(p) ?? "") == (query.Path ?? "") && Path.GetExtension(p).Length > 0 &&
-                        Path.GetFileNameWithoutExtension(p) + ".*" == query.NamePattern)
-            .Select(p => new EntrySummary { Path = p, Type = EntryType.Vector, Hash = "hash-of-" + p })
+    /// <summary>
+    /// Indexes the entries (a path that ends with '/' is a folder), which a move or a remove then changes as the index
+    /// does. The main files are buildable: those of <paramref name="dropped"/> not built (libddb dropped their build
+    /// when a companion file of their folder went or came, or a move made them), the others built. Records the builds
+    /// queued; the job index lists them as unfinished.
+    /// </summary>
+    private List<QueuedDdbJob> SetupFolders(string[] entries, params string[] dropped)
+    {
+        // Path and whether it is a folder
+        var index = entries.Select(e => (Path: e.TrimEnd('/'), IsFolder: e.EndsWith('/'))).ToList();
+        bool Within(string path, string top) => path == top || path.StartsWith(top + "/", StringComparison.Ordinal);
+
+        _ddbMock.Setup(x => x.EntryExists(It.IsAny<string>())).Returns((string path) => index.Any(e => e.Path == path));
+        _ddbMock.Setup(x => x.GetEntry(It.IsAny<string>())).Returns((string path) =>
+            index.Where(e => e.Path == path).Select(e => new Entry
+                { Path = path, Type = e.IsFolder ? EntryType.Directory : EntryType.Generic, Hash = "hh" }).FirstOrDefault());
+        _ddbMock.Setup(x => x.Move(It.IsAny<string>(), It.IsAny<string>())).Callback((string from, string to) =>
+            index = [.. index.Select(e => Within(e.Path, from) ? (to + e.Path[from.Length..], e.IsFolder) : e)]);
+        _ddbMock.Setup(x => x.Remove(It.IsAny<string>())).Callback((string path) =>
+            index.RemoveAll(e => Within(e.Path, path)));
+
+        // A folder's own entries (those whose name matches the pattern, in any letter case), or all the entries under it
+        _ddbMock.Setup(x => x.FindSummaries(It.IsAny<EntryQuery>())).Returns((EntryQuery query) => index
+            .Where(e => query.Recursive
+                ? e.Path.StartsWith((query.Path ?? "") + "/", StringComparison.Ordinal)
+                : (Path.GetDirectoryName(e.Path) ?? "") == (query.Path ?? "") &&
+                  (query.NamePattern == null || System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(e.Path),
+                      "^" + System.Text.RegularExpressions.Regex.Escape(query.NamePattern)
+                          .Replace(@"\*", ".*").Replace(@"\?", ".") + "$",
+                      System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+            .Select(e => new EntrySummary
+            {
+                Path = e.Path, Hash = "hash-of-" + e.Path,
+                Type = e.IsFolder ? EntryType.Directory : IsMainFile(e.Path) ? EntryType.Vector : EntryType.Generic
+            })
             .ToArray());
 
-        _ddbMock.SetupBuilds([.. paths.Where(p => Path.GetExtension(p).ToLowerInvariant() is ".shp" or ".dxf" or ".dwg")
-            .Select(p => TestBuilds.Build(DatasetFolder, p, EntryType.Vector, "hash-of-" + p, BuildState.Complete))]);
+        _ddbMock.SetupBuilds([.. entries.Concat(dropped).Distinct().Where(IsMainFile)
+            .Select(p => TestBuilds.Build(DatasetFolder, p, EntryType.Vector, "hash-of-" + p,
+                dropped.Contains(p) ? BuildState.None : BuildState.Complete))]);
 
         var queued = new List<QueuedDdbJob>();
         _backgroundJobMock = QueuedDdbJobs.Capture(queued);
+        _jobIndexQueryMock.Setup(x => x.GetActivePathsAsync(OrgSlug, DsSlug, "build",
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, string _, IReadOnlyCollection<string> asked, CancellationToken _) =>
+                queued.Select(j => j.Path!).Where(asked.Contains).ToHashSet());
+        _jobIndexQueryMock.WithLatestJobsFrom(OrgSlug, DsSlug);
         return queued;
     }
 
@@ -851,14 +877,15 @@ public class ObjectsManagerCopyTransferTest : TestBase
         CreateServices().Commands.MoveAsync(OrgSlug, DsSlug, source, dest);
 
     /// <summary>
-    /// The drawing that lost the .prj and the one that got it are built now (red before: libddb had dropped their
-    /// artifacts and they had no layer until the nightly sweep). Other files of the folders are not.
+    /// The drawing that lost its .prj and the shapefile that got it are built now: libddb dropped their builds, and
+    /// before, nothing queued the build of the shapefile, and only a .prj queued that of a drawing. The files of the
+    /// two folders that are built, and those of other folders, are not built again.
     /// </summary>
     [Test]
-    public async Task Move_OfAPrj_RebuildsTheDrawingsOfItsOldAndOfItsNewFolder()
+    public async Task Move_OfACompanionFile_BuildsTheMainFilesOfItsOldAndItsNewFolderThatAreNotBuilt()
     {
-        var queued = SetupDrawings("old/site.prj", "old/site.dxf", "old/site.dbf", "old/other.dxf",
-            "new/site.prj", "new/site.SHP", "new/other.shp", "site.dwg");
+        var queued = SetupFolders(["old/site.prj", "old/site.dxf", "old/site.dbf", "old/other.dxf",
+            "new/site.SHP", "new/other.shp", "site.dwg"], "old/site.dxf", "new/site.SHP");
 
         await MoveAsync("old/site.prj", "new/site.prj");
 
@@ -868,13 +895,58 @@ public class ObjectsManagerCopyTransferTest : TestBase
         ]);
     }
 
-    [TestCase("old/site.dxf", "new/site.dxf", TestName = "Move_OfADrawing_RebuildsNoDrawing")]
-    [TestCase("old/site.dbf", "new/site.dbf", TestName = "Move_OfAnotherFile_RebuildsNoDrawing")]
-    public async Task Move_OfAFileThatIsNoPrj_RebuildsNoDrawing(string source, string dest)
+    /// <summary>
+    /// A .dbf moved from one shapefile to another: both shapefiles lose their build in libddb, and each gets one
+    /// (before: none, as for every companion file but a .prj). A shapefile of a folder the move did not touch is not
+    /// built.
+    /// </summary>
+    [Test]
+    public async Task Move_OfADbf_BuildsTheShapefilesOfItsOldAndItsNewFolder()
     {
-        var queued = SetupDrawings("old/site.dxf", "old/site.dbf", "new/site.dxf", "new/site.dbf");
+        var queued = SetupFolders(["old/site.dbf", "old/site.shp", "new/site.shp", "new/other.shp", "other/x.shp"],
+            "old/site.shp", "new/site.shp", "other/x.shp");
 
-        await MoveAsync(source, dest);
+        await MoveAsync("old/site.dbf", "new/site.dbf");
+
+        queued.Select(j => (j.Path, j.Force)).ShouldBe([("old/site.shp", false), ("new/site.shp", false)]);
+    }
+
+    [Test]
+    public async Task Move_WhoseFoldersHaveEveryMainFileBuilt_BuildsNothing()
+    {
+        var queued = SetupFolders(["old/site.dxf", "old/site.dbf", "new/site.dxf"]);
+
+        await MoveAsync("old/site.dbf", "new/site.dbf");
+
+        queued.ShouldBeEmpty();
+    }
+
+    /// <summary>A main file whose last build failed is not built again because another file of its folder moved.</summary>
+    [Test]
+    public async Task Move_BesideAMainFileWhoseLastBuildFailed_DoesNotBuildItAgain()
+    {
+        var queued = SetupFolders(["old/site.dbf", "old/site.shp", "old/broken.shp"], "old/site.shp", "old/broken.shp");
+        _jobIndexQueryMock.WithLatestJobsFrom(OrgSlug, DsSlug, new JobIndex
+        {
+            JobId = "1", OrgSlug = OrgSlug, DsSlug = DsSlug, Path = "old/broken.shp", ToolId = "build",
+            CurrentState = "Failed", CreatedAtUtc = DateTime.UtcNow
+        });
+
+        await MoveAsync("old/site.dbf", "old/renamed.dbf");
+
+        queued.Select(j => j.Path).ShouldBe(["old/site.shp"]);
+    }
+
+    /// <summary>A main file that a task already builds gets no second build.</summary>
+    [Test]
+    public async Task Delete_BesideAMainFileThatATaskBuilds_QueuesNoSecondBuild()
+    {
+        var queued = SetupFolders(["old/site.dbf", "old/site.shp"], "old/site.shp");
+        _jobIndexQueryMock.Setup(x => x.GetActivePathsAsync(OrgSlug, DsSlug, "build",
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["old/site.shp"]);
+
+        await CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["old/site.dbf"]);
 
         queued.ShouldBeEmpty();
     }
@@ -884,58 +956,66 @@ public class ObjectsManagerCopyTransferTest : TestBase
     [TestCase("site.prj", "other.prj")]
     public async Task Move_OfAFolder_RebuildsNoDrawing(string source, string dest)
     {
-        var queued = SetupDrawings(source + "/", dest + "/", "site.dxf", "other.dxf",
-            source + "/a.prj", source + "/a.dxf", dest + "/a.prj", dest + "/a.dxf");
+        var queued = SetupFolders([source + "/", "site.dxf", "other.dxf", source + "/a.prj", source + "/a.dxf"]);
 
         await MoveAsync(source, dest);
 
         queued.ShouldBeEmpty();
     }
 
-    /// <summary>The drawing is at both paths of a .prj renamed in letter case: one build.</summary>
+    /// <summary>The drawing is in the folder of both paths of a .prj renamed in letter case: one build.</summary>
     [Test]
     public async Task Move_OfAPrjThatChangesOnlyTheCaseOfItsExtension_RebuildsItsDrawingOnce()
     {
-        var queued = SetupDrawings("site.prj", "site.PRJ", "site.dxf");
+        var queued = SetupFolders(["site.prj", "site.dxf"], "site.dxf");
 
         await MoveAsync("site.prj", "site.PRJ");
 
         queued.Select(j => j.Path).ShouldBe(["site.dxf"]);
     }
 
-    /// <summary>A .prj renamed to a drawing is built as one: it is not also built as the drawing of the old .prj.</summary>
+    /// <summary>A .prj renamed to a shapefile is built as one, once, and the drawing that lost it is built too.</summary>
     [Test]
-    public async Task Move_OfAPrjThatBecomesADrawing_BuildsItOnce()
+    public async Task Move_OfAPrjThatBecomesAShapefile_BuildsItOnce()
     {
-        var queued = SetupDrawings("site.prj", "site.shp", "site.dxf");
+        var queued = SetupFolders(["site.prj", "site.dxf"], "site.shp", "site.dxf");
 
         await MoveAsync("site.prj", "site.shp");
 
         queued.Select(j => j.Path).ShouldBe(["site.shp", "site.dxf"]);
     }
 
-    /// <summary>A file renamed to a .prj is built as the sidecar of its drawing: the drawing is not queued again.</summary>
+    /// <summary>
+    /// A file renamed to a .prj is a companion file of its drawing, whose build libddb drops: the drawing gets one
+    /// build, for the drawing, and the .prj none of its own.
+    /// </summary>
     [Test]
     public async Task Move_OfAFileThatBecomesAPrj_BuildsItsDrawingOnce()
     {
-        var queued = SetupDrawings("site.txt", "site.prj", "site.dxf");
-        var drawing = TestBuilds.Build(DatasetFolder, "site.dxf", EntryType.Vector, "hash-of-site.dxf", BuildState.Complete);
+        var queued = SetupFolders(["site.txt", "site.dxf"], "site.dxf");
+        var drawing = TestBuilds.Build(DatasetFolder, "site.dxf", EntryType.Vector, "hash-of-site.dxf", BuildState.None);
         _ddbMock.SetupBuilds(drawing,
             new EntryBuildArtifacts { Path = "site.prj", Exists = true, Hash = "hh", Build = drawing.Build });
 
         await MoveAsync("site.txt", "site.prj");
 
-        queued.Select(j => j.Path).ShouldBe(["site.prj"]);
+        queued.Select(j => j.Path).ShouldBe(["site.dxf"]);
     }
 
-    [Test]
-    public async Task Delete_OfAPrj_RebuildsItsDrawing()
+    /// <summary>
+    /// The deleted .dbf of a built shapefile: libddb drops the build of the .shp, and one build of it is queued (before,
+    /// none: the shapefile showed "queued" with no task). A shapefile of another folder is not built.
+    /// </summary>
+    [TestCase("old/site.dbf")]
+    [TestCase("old/site.shx")]
+    [TestCase("old/site.prj")]
+    public async Task Delete_OfACompanionFile_BuildsItsMainFileOnce(string companion)
     {
-        var queued = SetupDrawings("old/site.prj", "old/site.dxf", "site.dxf");
-        _ddbMock.Setup(x => x.EntryExists("old/site.prj")).Returns(true);
+        var queued = SetupFolders(["old/site.dbf", "old/site.shx", "old/site.prj", "old/site.shp", "site.shp"],
+            "old/site.shp", "site.shp");
 
-        await CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["old/site.prj"]);
+        await CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, [companion]);
 
-        queued.Select(j => j.Path).ShouldBe(["old/site.dxf"]);
+        queued.Select(j => (j.Path, j.Force)).ShouldBe([("old/site.shp", false)]);
     }
 }

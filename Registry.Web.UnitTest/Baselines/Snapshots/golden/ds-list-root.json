@@ -106,7 +106,7 @@
         "properties": {},
         "type": "Feature"
       },
-      "buildStatus": "queued"
+      "buildStatus": "notBuilt"
     },
     {
       "path": "layer.geojson",
@@ -193,7 +193,7 @@
         "properties": {},
         "type": "Feature"
       },
-      "buildStatus": "queued"
+      "buildStatus": "notBuilt"
     },
     {
       "path": "ortho.tif",

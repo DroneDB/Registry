@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Hangfire.States;
 using Microsoft.Extensions.Logging;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models;
@@ -10,6 +11,7 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Builds;
 
@@ -28,16 +30,18 @@ public sealed class BuildScheduler
     private readonly IPendingBuildFlag _pending;
     private readonly IPendingBuildRetry _retries;
     private readonly IBuildRequester _requester;
+    private readonly IJobIndexQuery _jobIndex;
     private readonly ILogger<BuildScheduler> _logger;
 
     public BuildScheduler(IBuildArtifactResolver artifacts, IBackgroundJobsProcessor jobs, IPendingBuildFlag pending,
-        IPendingBuildRetry retries, IBuildRequester requester, ILogger<BuildScheduler> logger)
+        IPendingBuildRetry retries, IBuildRequester requester, IJobIndexQuery jobIndex, ILogger<BuildScheduler> logger)
     {
         _artifacts = artifacts;
         _jobs = jobs;
         _pending = pending;
         _retries = retries;
         _requester = requester;
+        _jobIndex = jobIndex;
         _logger = logger;
     }
 
@@ -73,38 +77,108 @@ public sealed class BuildScheduler
         QueueWhereAsync(target, paths, b => b.CanBeBuilt(), origin, ct);
 
     /// <summary>
-    /// Queues a build of each of <paramref name="paths"/> libddb reports buildable and not built (one manifest call), in
-    /// order: no artifacts, no pending marker that waits for files, no live build. What a file that came to its path by
-    /// a move, a copy or a transfer needs: a build queued for the path it had is no build of the path it has now.
+    /// Queues a build of each of <paramref name="paths"/> libddb reports buildable and not built (one manifest call)
+    /// that no build task is for, in order: no artifacts, no pending marker that waits for files, no live build, and no
+    /// unfinished build task of its own. What a file that came to its path by a move, a copy or a transfer needs: a
+    /// build queued for the path it had is no build of the path it has now. A companion file is built by the build of
+    /// its main file (libddb's <see cref="EntryBuild.Source"/>): the companions and their main file get one build,
+    /// queued for the main file.
     /// </summary>
     /// <returns>The builds queued.</returns>
     public Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltAsync(BuildTarget target, IReadOnlyList<string> paths,
         CancellationToken ct = default) =>
-        QueueWhereAsync(target, paths, b => b.CanBeBuilt() && b.Build!.State == BuildState.None, null, ct);
+        QueueUnbuiltCoreAsync(target, paths, afterFailure: true, ct);
 
-    private async Task<IReadOnlyList<QueuedBuild>> QueueWhereAsync(BuildTarget target, IReadOnlyList<string> paths,
-        Func<EntryBuildArtifacts, bool> due, BuildOrigin? origin, CancellationToken ct)
+    /// <summary>
+    /// Checks again the files of the folders <paramref name="touched"/> are in, after a remove or a move of them: libddb
+    /// reads a main file again when a companion file of its folder goes or comes (the .dbf, .shx or .prj of a
+    /// shapefile) and drops the build made with it, and the remove and the move do not say which entries they changed.
+    /// Each file of those folders that libddb reports buildable and not built gets one build, as
+    /// <see cref="QueueUnbuiltAsync"/> queues it, unless the last build task of it failed: that build is not repeated
+    /// because another file of its folder changed. One listing of each folder (its own files, not the folders under it),
+    /// and one manifest call for the files of the types libddb builds.
+    /// </summary>
+    /// <returns>The builds queued.</returns>
+    public Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltBesideAsync(BuildTarget target,
+        IReadOnlyCollection<string> touched, CancellationToken ct = default)
+    {
+        var files = touched.Select(DatasetEntryLookup.ParentOf).Distinct(StringComparer.Ordinal)
+            .SelectMany(folder => target.Ddb.FindSummaries(new EntryQuery(folder, Recursive: false)))
+            .Where(e => e.Type != EntryType.Directory && _artifacts.IsBuildableType(e.Type))
+            .Select(e => e.Path)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return QueueUnbuiltCoreAsync(target, files, afterFailure: false, ct);
+    }
+
+    // The builds of `paths` that are due, one per main file; `afterFailure` false leaves out a main file whose last
+    // build task failed
+    private async Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltCoreAsync(BuildTarget target,
+        IReadOnlyList<string> paths, bool afterFailure, CancellationToken ct)
     {
         if (paths.Count == 0)
             return [];
 
+        var unbuilt = _artifacts.GetBuilds(target.Ddb, paths)
+            .Where(b => b.CanBeBuilt() && b.Build!.State == BuildState.None)
+            .GroupBy(MainFileOf, StringComparer.Ordinal)
+            .ToArray();
+        if (unbuilt.Length == 0)
+            return [];
+
+        // A task that has not finished builds the main file, whichever of its files it was queued for
+        var active = await _jobIndex.GetActivePathsAsync(target.OrgSlug, target.DsSlug, HeavyToolIds.Build,
+            [.. unbuilt.SelectMany(g => g.Select(b => b.Path).Append(g.Key)).Distinct(StringComparer.Ordinal)], ct);
+        var due = unbuilt.Where(g => !active.Contains(g.Key) && !g.Any(b => active.Contains(b.Path))).ToArray();
+
+        if (!afterFailure && due.Length > 0)
+        {
+            var latest = await _jobIndex.GetLatestJobsByPathAsync(target.OrgSlug, target.DsSlug, HeavyToolIds.Build,
+                [.. due.Select(g => g.Key)], ct);
+            due = [.. due.Where(g => !(latest.TryGetValue(g.Key, out var job) && job.State == FailedState.StateName))];
+        }
+
+        return await EnqueueAllAsync(target,
+            [.. due.Select(g => g.FirstOrDefault(b => b.Path == g.Key) is { } main
+                ? (main.Path, main.Hash)
+                : (g.Key, g.First().Build!.Hash))],
+            null, ct);
+    }
+
+    // The file whose build an entry's build is: its main file for a companion file, else the entry itself
+    private static string MainFileOf(EntryBuildArtifacts build) => build.Build?.Source ?? build.Path;
+
+    private Task<IReadOnlyList<QueuedBuild>> QueueWhereAsync(BuildTarget target, IReadOnlyList<string> paths,
+        Func<EntryBuildArtifacts, bool> due, BuildOrigin? origin, CancellationToken ct)
+    {
+        if (paths.Count == 0)
+            return Task.FromResult<IReadOnlyList<QueuedBuild>>([]);
+
         // One build object per path, in input order (the build manifest)
         var buildable = _artifacts.GetBuilds(target.Ddb, paths)
             .Where(due)
+            .Select(b => (b.Path, b.Hash))
             .ToArray();
-        if (buildable.Length == 0)
+        return EnqueueAllAsync(target, buildable, origin, ct);
+    }
+
+    // A build of each of `builds` (path and hash), in order, after the dataset is flagged
+    private async Task<IReadOnlyList<QueuedBuild>> EnqueueAllAsync(BuildTarget target,
+        (string Path, string? Hash)[] builds, BuildOrigin? origin, CancellationToken ct)
+    {
+        if (builds.Length == 0)
             return [];
 
         var userId = await UserIdAsync(origin);
         await FlagPendingAsync(target);
 
-        var queued = new List<QueuedBuild>(buildable.Length);
-        foreach (var build in buildable)
+        var queued = new List<QueuedBuild>(builds.Length);
+        foreach (var (path, hash) in builds)
         {
             ct.ThrowIfCancellationRequested();
-            var jobId = Enqueue(target.Dataset, build.Path, false, background: false,
-                Payload(target, userId, origin, build.Path, build.Hash));
-            queued.Add(new QueuedBuild(build.Path, build.Hash, jobId));
+            var jobId = Enqueue(target.Dataset, path, false, background: false,
+                Payload(target, userId, origin, path, hash));
+            queued.Add(new QueuedBuild(path, hash, jobId));
         }
 
         _logger.LogInformation("Queued {Count} build(s) in {Org}/{Ds}", queued.Count, target.OrgSlug, target.DsSlug);

@@ -51,7 +51,7 @@ public class MovedUnbuiltFilesNativeTests
     private string _root = null!;
     private TestDb<RegistryContext> _db = null!;
     private RegistryContext _jobsContext = null!;
-    private RecordingJobs _jobs = null!;
+    private RecordingBuildJobs _jobs = null!;
     private DdbManager _ddbManager = null!;
     private BuildArtifactResolver _artifacts = null!;
     private DDB _ddb = null!;
@@ -89,7 +89,7 @@ public class MovedUnbuiltFilesNativeTests
 
         // The job store and its index on the test's database: an enqueued build is a row the move can find
         _jobsContext = _db.NewContext();
-        _jobs = new RecordingJobs(_jobsContext);
+        _jobs = new RecordingBuildJobs(_jobsContext);
         _artifacts = TestPorts.Artifacts(_wrapper);
         _ddbManager = new DdbManager(TestSettings.Options<StorageOptions>(Settings()), NullLogger<DdbManager>.Instance,
             _wrapper);
@@ -246,82 +246,5 @@ public class MovedUnbuiltFilesNativeTests
 
         _jobs.StateOf(first.Id).ShouldBe(JobStatus.Deleted);
         _jobs.Waiting().ShouldBeEmpty();
-    }
-
-    /// <summary>A queued job of the job store as the build job reads it: its id and what it was queued with.</summary>
-    private sealed record QueuedJob(string Id, IndexPayload Meta);
-
-    /// <summary>
-    /// The job store of the test: each indexed job is kept with its state and gets its row in the job index, as the
-    /// state filter writes it; a delete from a state changes both, as Hangfire's state change does.
-    /// </summary>
-    private sealed class RecordingJobs(RegistryContext index) : IBackgroundJobsProcessor
-    {
-        private readonly List<QueuedJob> _queued = [];
-        private readonly Dictionary<string, JobStatus> _states = new(StringComparer.Ordinal);
-
-        public IReadOnlyList<QueuedJob> Waiting() =>
-            [.. _queued.Where(j => _states[j.Id] == JobStatus.Enqueued && j.Meta is { ToolId: "build", Path: not null })];
-
-        public JobStatus StateOf(string id) => _states.GetValueOrDefault(id, JobStatus.Unknown);
-
-        public void Start(string id) => Set(id, JobStatus.Processing);
-
-        public void Ended(string id) => Set(id, JobStatus.Succeeded);
-
-        public string EnqueueIndexed<T>(Expression<Action<T>> methodCall, IndexPayload meta) => Record(meta);
-
-        public string EnqueueIndexed<T>(Expression<Func<T, Task>> methodCall, IndexPayload meta) => Record(meta);
-
-        public string ScheduleIndexed<T>(Expression<Action<T>> methodCall, IndexPayload meta, TimeSpan delay) =>
-            Record(meta, JobStatus.Scheduled);
-
-        public bool Delete(string jobId, string fromState)
-        {
-            if (StateOf(jobId).ToString() != fromState)
-                return false;
-            Set(jobId, JobStatus.Deleted);
-            return true;
-        }
-
-        public bool Delete(string jobId) => Delete(jobId, StateOf(jobId).ToString());
-
-        public JobStatus GetJobStatus(string jobId) => StateOf(jobId);
-
-        public string Enqueue<T>(Expression<Func<T, Task>> methodCall) => throw new NotSupportedException();
-
-        public string Schedule<T>(Expression<Action<T>> methodCall, TimeSpan delay) =>
-            throw new NotSupportedException();
-
-        public string Schedule<T>(Expression<Func<T, Task>> methodCall, TimeSpan delay) =>
-            throw new NotSupportedException();
-
-        public bool Requeue(string jobId) => false;
-
-        public StoredJob? GetStoredJob(string jobId) => null;
-
-        public string? GetJobParameter(string jobId, string name) => null;
-
-        private string Record(IndexPayload meta, JobStatus state = JobStatus.Enqueued)
-        {
-            var id = (_states.Count + 1).ToString(CultureInfo.InvariantCulture);
-            _queued.Add(new QueuedJob(id, meta));
-            _states[id] = state;
-            index.JobIndices.Add(new JobIndex
-            {
-                JobId = id, OrgSlug = meta.OrgSlug, DsSlug = meta.DsSlug, Path = meta.Path, Hash = meta.Hash,
-                CurrentState = state.ToString(), CreatedAtUtc = DateTime.UtcNow, ToolId = meta.ToolId
-            });
-            index.SaveChanges();
-            return id;
-        }
-
-        private void Set(string id, JobStatus state)
-        {
-            _states[id] = state;
-            var row = index.JobIndices.Single(r => r.JobId == id);
-            row.CurrentState = state.ToString();
-            index.SaveChanges();
-        }
     }
 }
