@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using NUnit.Framework;
 using Registry.Ports.DroneDB;
+using Registry.Test.Common;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.Jobs;
 using Shouldly;
@@ -67,17 +68,13 @@ public class JobLogTextTests
         try
         {
             var link = Path.Combine(root, "data");
-            Directory.CreateSymbolicLink(link, real);
+            SymbolicLinks.CreateFolder(link, real);
             var given = Path.Combine(link, "org", "ds");
 
             JobLogText.UserMessage($"Cannot open {Path.Combine(real, "org", "ds", "a.tif")}: not a raster", given)
                 .ShouldBe($"Cannot open {JobLogText.DatasetPlaceholder}{Path.DirectorySeparatorChar}a.tif: not a raster");
             JobLogText.UserMessage($"Cannot open {Path.Combine(given, "a.tif")}: not a raster", given)
                 .ShouldBe($"Cannot open {JobLogText.DatasetPlaceholder}{Path.DirectorySeparatorChar}a.tif: not a raster");
-        }
-        catch (IOException) when (OperatingSystem.IsWindows())
-        {
-            Assert.Ignore("Creating a symbolic link needs a privilege this account does not have");
         }
         finally
         {

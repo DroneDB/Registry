@@ -409,7 +409,7 @@ public class EmptyFolderLeftOnDiskNativeTests
     public Task AFolderLeftOnTheDiskThatHoldsALink_StillHoldsTheName(Func<EmptyFolderLeftOnDiskNativeTests, Task> request)
     {
         LeaveOnTheDisk(_source, "dest");
-        File.CreateSymbolicLink(Local(_source, "dest/link"), Local(_source, "a.txt"));
+        SymbolicLinks.CreateFile(Local(_source, "dest/link"), Local(_source, "a.txt"));
 
         return RefusedAsync(_source, () => request(this));
     }
@@ -466,9 +466,9 @@ public class EmptyFolderLeftOnDiskNativeTests
         var outside = _root + "-outside";
         Directory.CreateDirectory(Path.Combine(outside, "e"));
         var link = Local(_source, "ln");
-        Directory.CreateSymbolicLink(link, outside);
         try
         {
+            SymbolicLinks.CreateFolder(link, outside);
             var refusal = await Should.ThrowAsync<NameClashException>(() =>
                 _services.Commands.CreateFolderAsync(Org, "src", "ln/e"));
 

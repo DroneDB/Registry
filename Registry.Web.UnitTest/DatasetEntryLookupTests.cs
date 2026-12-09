@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
 using Registry.Ports.DroneDB;
+using Registry.Test.Common;
 using Registry.Web.Exceptions;
 using Registry.Web.Test.Support;
 using Registry.Web.Utilities;
@@ -330,7 +331,7 @@ public class DatasetEntryLookupTests
         {
             var local = Local(link);
             Directory.CreateDirectory(Path.GetDirectoryName(local)!);
-            Directory.CreateSymbolicLink(local, target);
+            SymbolicLinks.CreateFolder(local, target);
 
             RefusedForANewFolder(name, name);
 
