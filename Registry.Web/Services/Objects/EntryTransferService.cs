@@ -52,6 +52,11 @@ public sealed class EntryTransferService : IEntryTransferService
             "Transfer '{SourceOrgSlug}/{SourceDsSlug}, {SourcePath}' -> '{DestOrgSlug}/{DestDsSlug}', {DestPath}; overwrite={Overwrite}; keepSource={KeepSource}",
             sourceOrgSlug, sourceDsSlug, sourcePath, destOrgSlug, destDsSlug, destPath, overwrite, keepSource);
 
+        // libddb's path rule (no traversal, no absolute path, not reserved) first: a destination the rule refuses is
+        // refused with its reason, whatever else the request asks
+        if (!string.IsNullOrWhiteSpace(destPath))
+            destPath = _paths.Normalize(destPath, "destination path");
+
         if (sourceOrgSlug == destOrgSlug && sourceDsSlug == destDsSlug)
             throw new BadRequestException("Source and destination cannot be the same");
 
@@ -79,12 +84,9 @@ public sealed class EntryTransferService : IEntryTransferService
         // Without a destination: the source name in the root of the destination dataset
         if (string.IsNullOrWhiteSpace(destPath))
         {
-            destPath = Path.GetFileName(sourcePath);
+            destPath = _paths.Normalize(Path.GetFileName(sourcePath), "destination path");
             _logger.LogInformation("Destination path not specified, using source name: '{DestPath}'", destPath);
         }
-
-        // libddb's path rule: no traversal, no absolute path, not reserved
-        destPath = _paths.Normalize(destPath, "destination path");
 
         await _writePolicy.EnsureAllowedAsync(destAccess.Dataset.Organization?.OwnerId, destPath, isFolder, await GetEntrySizeAsync(sourceDdb, sourceEntry));
 

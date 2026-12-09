@@ -147,6 +147,29 @@ public class ObjectsManagerCopyTransferTest : TestBase
             .WithBuildNotifications(_notificationsMock.Object)
             .Build();
 
+    // A transfer within one dataset to a destination the path rule refuses is refused with the reason of the path, not
+    // as a transfer to the same dataset: the path is the first thing a request is told is wrong
+    [TestCase(".ddb/x.jpg")]
+    [TestCase("../x.jpg")]
+    [TestCase("/abs/x.jpg")]
+    public async Task Transfer_WithinTheDataset_ToADestinationThePathRuleRefuses_IsRefusedWithThePathsReason(string dest)
+    {
+        var ex = await Should.ThrowAsync<InvalidDatasetPathException>(() =>
+            CreateManager().TransferAsync(OrgSlug, DsSlug, "src.jpg", OrgSlug, DsSlug, destPath: dest));
+
+        ex.Path.ShouldBe(dest);
+        ex.Message.ShouldNotContain("cannot be the same");
+    }
+
+    [Test]
+    public async Task Transfer_WithinTheDataset_ToAValidDestination_IsRefusedAsTheSameDataset()
+    {
+        var ex = await Should.ThrowAsync<BadRequestException>(() =>
+            CreateManager().TransferAsync(OrgSlug, DsSlug, "src.jpg", OrgSlug, DsSlug, destPath: "other/x.jpg"));
+
+        ex.Message.ShouldBe("Source and destination cannot be the same");
+    }
+
     // ---------------------------------------------------------------------
     // Copy
     // ---------------------------------------------------------------------
