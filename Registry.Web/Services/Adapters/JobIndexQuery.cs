@@ -9,6 +9,7 @@ using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Adapters;
 
@@ -50,6 +51,29 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
         }
 
         return result;
+    }
+
+    public async Task<IReadOnlyList<ActiveJob>> GetActiveJobsInFoldersAsync(string orgSlug, string dsSlug,
+        string toolId, IReadOnlyCollection<string> folders, CancellationToken ct = default)
+    {
+        if (folders.Count == 0)
+            return [];
+
+        // The active rows of the dataset and tool (IX_JobIndex_DatasetToolState), whatever the number of folders; the
+        // folder of each path is decided here, by its exact name
+        var active = await db.JobIndices
+            .AsNoTracking()
+            .Where(x => x.OrgSlug == orgSlug && x.DsSlug == dsSlug && x.ToolId == toolId && x.Path != null &&
+                        ActiveStates.Contains(x.CurrentState))
+            .Select(x => new { Path = x.Path!, x.CurrentState, x.MethodDisplay })
+            .ToArrayAsync(ct);
+
+        var wanted = folders.ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. active.Where(x => wanted.Contains(DatasetEntryLookup.ParentOf(x.Path)))
+                .Select(x => new ActiveJob(x.Path, x.CurrentState, x.MethodDisplay))
+        ];
     }
 
     public async Task<JobIndex[]> GetActiveUnderAsync(string orgSlug, string dsSlug, string toolId,

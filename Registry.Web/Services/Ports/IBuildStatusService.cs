@@ -33,7 +33,12 @@ public interface IBuildStatusService
     Task<string?> GetStatusAsync(string orgSlug, string dsSlug, IDDB ddb, string path, EntryType type);
 }
 
-/// <summary>The values of <see cref="EntryDto.BuildStatus"/>.</summary>
+/// <summary>
+/// The values of <see cref="EntryDto.BuildStatus"/>. A build task of an entry is a build task queued for its path or for
+/// another file whose build is the entry's build: the build of a companion file (the .dbf, .shx or .prj of a shapefile)
+/// is the build of its main file, and the main file is "queued", then "building", while it runs. A companion file has no
+/// status of its own: its build, its artifacts and its Build action are those of its main file.
+/// </summary>
 public static class EntryBuildStatuses
 {
     /// <summary>A build task of the entry waits for its turn (not started by a worker yet).</summary>

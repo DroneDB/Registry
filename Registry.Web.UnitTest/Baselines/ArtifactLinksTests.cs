@@ -132,7 +132,7 @@ public sealed class ArtifactLinksTests
             new() { Path = "img.jpg", Type = EntryType.Image }
         };
         var service = new BuildStatusService(Mock.Of<IJobIndexQuery>(q =>
-                q.GetActiveJobsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                q.GetActiveJobsInFoldersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.IsAny<IReadOnlyCollection<string>>(), default) == Task.FromResult<IReadOnlyList<ActiveJob>>(System.Array.Empty<ActiveJob>()) &&
                 q.GetLatestJobsByPathAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.IsAny<IReadOnlyCollection<string>>(), default) == Task.FromResult<IReadOnlyDictionary<string, LatestJob>>(new Dictionary<string, LatestJob>())),

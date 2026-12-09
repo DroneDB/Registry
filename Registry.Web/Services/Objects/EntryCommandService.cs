@@ -288,18 +288,25 @@ public sealed class EntryCommandService : IEntryCommandService
     }
 
     /// <summary>
-    /// Removes <paramref name="path"/> from the index first, then its files, and for a folder the folder itself with what
-    /// is left in it (its sub-folders, a file the index did not list): the index and the disk agree after the delete, so
-    /// the name is free again (the name rule finds a folder that is only on the disk). A missing or undeletable file or
-    /// folder is not critical, it is logged and a later cleanup removes it.
+    /// Removes <paramref name="path"/>: its files leave the dataset folder first (set aside in a trash sibling, a folder
+    /// with all that is in it, also what the index does not list), then the index forgets the entry, then the trash is
+    /// deleted. The order is libddb's need: inside the removal it reads again the files that take something from the
+    /// removed one (the .shp of a removed .prj, .shx or .dbf) and drops what was built with it, and GDAL opens the
+    /// companions of a shapefile by their names, so a .prj still on the disk gave the .shp its extent and its place
+    /// again, and a .shx its layers. When the index refuses the removal, the files come back: the index and the disk
+    /// agree after the delete, and the name is free again (the name rule finds a folder that is only on the disk). A
+    /// folder made with New folder is in the index only, with nothing on the disk. What cannot be set aside (a file
+    /// another process holds open on Windows) is deleted after the index entry, as best effort, and a trash or a file
+    /// that cannot be deleted is logged: a later cleanup removes it.
     /// </summary>
     /// <returns>False when the index no longer had the path: another request removed it after the caller found it (its
-    /// removal refuses a path that matches no entry, and removes all it is asked for or nothing). Nothing is deleted
-    /// then: the files are the other request's to delete.</returns>
+    /// removal refuses a path that matches no entry, and removes all it is asked for or nothing). The entry is gone either
+    /// way: what this request set aside is deleted, the rest is the other request's to delete.</returns>
     private bool RemoveEntry(IDDB ddb, string path)
     {
         var isFolder = ddb.GetEntry(path)?.Type == EntryType.Directory;
-        var files = ddb.FindSummaries(EntryQuery.Under(path)).Where(item => item.Type != EntryType.Directory).ToArray();
+        var local = ddb.GetLocalPath(path);
+        var trash = SetAside(path, local, isFolder);
 
         _logger.LogInformation("Removing from DDB: {ObjPath}", path);
         try
@@ -309,27 +316,46 @@ public sealed class EntryCommandService : IEntryCommandService
         catch (InvalidOperationException) when (!ddb.EntryExists(path))
         {
             _logger.LogInformation("{ObjPath} was removed by another request", path);
+            if (trash != null)
+                DeleteLocal(path, trash, isFolder);
             return false;
         }
-
-        _logger.LogInformation("Deleting {FilesCount} files for path {ObjPath}", files.Length, path);
-        foreach (var file in files)
+        catch when (trash != null)
         {
-            var local = ddb.GetLocalPath(file.Path);
-            BestEffort.Run(() =>
-            {
-                if (!_fs.RemoveEntry(local, isFolder: false))
-                    _logger.LogWarning("Cannot delete local file {ObjPath}: {Reason}", local,
-                        $"Cannot find local file '{local}' for object '{file.Path}'");
-            }, ex => _logger.LogWarning("Cannot delete local file {ObjPath}: {Reason}", local, ex.Message));
+            // Never thrown over the refusal of the index: what cannot come back is logged
+            BestEffort.Run(() => _fs.MoveEntry(trash, local, isFolder),
+                ex => _logger.LogError(ex, "Cannot put '{ObjPath}' back from '{Trash}' after the index refused its removal",
+                    path, trash));
+            throw;
         }
 
-        // A folder made with New folder is in the index only: nothing to delete on the disk
-        if (!isFolder)
-            return true;
-        var folder = ddb.GetLocalPath(path);
-        BestEffort.Run(() => _fs.RemoveEntry(folder, isFolder: true),
-            ex => _logger.LogWarning("Cannot delete local folder {ObjPath}: {Reason}", folder, ex.Message));
+        DeleteLocal(path, trash ?? local, isFolder);
         return true;
     }
+
+    // The files of the entry moved to a trash sibling (a rename in their folder), or null when there is nothing on the
+    // disk or it cannot be moved: then they are deleted where they are, once the index forgot them
+    private string? SetAside(string path, string local, bool isFolder)
+    {
+        if (isFolder ? !_fs.FolderExists(local) : !_fs.Exists(local))
+            return null;
+
+        var trash = EntryFiles.TrashSibling(local, Guid.NewGuid().ToString("N"));
+        return BestEffort.Get(() => _fs.MoveEntry(local, trash, isFolder) ? trash : null, ex =>
+        {
+            _logger.LogWarning("Cannot set '{ObjPath}' aside before its removal, it is deleted after it: {Reason}", path,
+                ex.Message);
+            return null;
+        });
+    }
+
+    // Deletes the files of the removed entry `path` from `local` (its trash, or where they were)
+    private void DeleteLocal(string path, string local, bool isFolder) =>
+        BestEffort.Run(() =>
+        {
+            if (!_fs.RemoveEntry(local, isFolder) && !isFolder)
+                _logger.LogWarning("Cannot delete local file {ObjPath}: {Reason}", local,
+                    $"Cannot find local file '{local}' for object '{path}'");
+        }, ex => _logger.LogWarning("Cannot delete local {Kind} {ObjPath}: {Reason}", isFolder ? "folder" : "file",
+            local, ex.Message));
 }

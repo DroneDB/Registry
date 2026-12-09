@@ -30,6 +30,16 @@ public interface IJobIndexQuery
         IReadOnlyCollection<string> paths, CancellationToken ct = default);
 
     /// <summary>
+    /// The not-yet-finished jobs of <paramref name="toolId"/> of the files directly in the given folders ("" is the root
+    /// of the dataset; not the folders under them), as <see cref="GetActiveJobsAsync"/> gives them: the jobs of a listed
+    /// file and of the files beside it, whatever their names. One read of the active rows of the dataset and tool (an
+    /// index range: the jobs that run or wait, never the history). Paths compare as libddb names them, letter case
+    /// included.
+    /// </summary>
+    Task<IReadOnlyList<ActiveJob>> GetActiveJobsInFoldersAsync(string orgSlug, string dsSlug, string toolId,
+        IReadOnlyCollection<string> folders, CancellationToken ct = default);
+
+    /// <summary>
     /// The not-yet-finished jobs of <paramref name="toolId"/> of the given paths and of every path under them (the
     /// files of a folder), each once. Paths compare as libddb names them, letter case included.
     /// </summary>

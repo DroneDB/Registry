@@ -816,6 +816,86 @@ public class ObjectsManagerCopyTransferTest : TestBase
     }
 
     // ---------------------------------------------------------------------
+    // The order of a delete: the disk, then the index
+    // ---------------------------------------------------------------------
+
+    private static readonly string PrjLocal = Path.Combine(DatasetFolder, "site.prj");
+
+    // The file site.prj, indexed and on the disk; the steps of the delete as they happen, in `steps`
+    private List<string> IndexedPrjOnDisk()
+    {
+        var steps = new List<string>();
+        var onDisk = new HashSet<string>(StringComparer.Ordinal) { PrjLocal };
+        _ddbMock.Setup(x => x.EntryExists("site.prj")).Returns(true);
+        _ddbMock.Setup(x => x.GetEntry("site.prj"))
+            .Returns(new Entry { Path = "site.prj", Type = EntryType.Generic, Size = 10, Hash = "hh" });
+        _ddbMock.Setup(x => x.FindSummaries(It.IsAny<EntryQuery>())).Returns([]);
+        _ddbMock.Setup(x => x.Remove("site.prj"))
+            .Callback(() => steps.Add(onDisk.Contains(PrjLocal) ? "index forgets, file there" : "index forgets"));
+        _fsMock.Setup(x => x.Exists(It.IsAny<string>())).Returns((string p) => onDisk.Contains(p));
+        _fsMock.Setup(x => x.Move(It.IsAny<string>(), It.IsAny<string>())).Callback((string from, string to) =>
+        {
+            onDisk.Remove(from).ShouldBeTrue(from);
+            onDisk.Add(to);
+            steps.Add(from == PrjLocal ? "set aside" : to == PrjLocal ? "put back" : "move " + from);
+        });
+        _fsMock.Setup(x => x.Delete(It.IsAny<string>())).Callback((string p) =>
+        {
+            onDisk.Remove(p).ShouldBeTrue(p);
+            steps.Add(p.StartsWith(PrjLocal + ".trash-", StringComparison.Ordinal) ? "trash deleted" : "deleted " + p);
+        });
+        return steps;
+    }
+
+    /// <summary>
+    /// libddb reads the .shp of a removed .prj again inside the removal, and GDAL finds a .prj that is still on the disk by
+    /// its name: the file leaves the folder before the index forgets it (red before: the index forgot it with the file
+    /// there, and the .shp kept the extent and the place read with the .prj).
+    /// </summary>
+    [Test]
+    public async Task Delete_TheFileLeavesItsFolderBeforeTheIndexForgetsIt()
+    {
+        var steps = IndexedPrjOnDisk();
+
+        await CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["site.prj"]);
+
+        steps.ShouldBe(["set aside", "index forgets", "trash deleted"]);
+    }
+
+    /// <summary>The index refuses the removal (busy): the file comes back where it was, and the error is the answer.</summary>
+    [Test]
+    public async Task Delete_RefusedByTheIndex_PutsTheFileBack()
+    {
+        var steps = IndexedPrjOnDisk();
+        _ddbMock.Setup(x => x.Remove("site.prj")).Throws(new InvalidOperationException("database is locked"));
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["site.prj"]));
+
+        steps.ShouldBe(["set aside", "put back"]);
+        _fsMock.Verify(x => x.Delete(It.IsAny<string>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Another request removed the entry after this one found it: the entry is gone either way, so what this request set
+    /// aside is deleted, and the answer is the path that is not there.
+    /// </summary>
+    [Test]
+    public async Task Delete_OfAnEntryAnotherRequestRemoved_DeletesWhatItSetAside()
+    {
+        var steps = IndexedPrjOnDisk();
+        var removed = false;
+        _ddbMock.Setup(x => x.EntryExists("site.prj")).Returns(() => !removed);
+        _ddbMock.Setup(x => x.Remove("site.prj")).Callback(() => removed = true)
+            .Throws(new InvalidOperationException("No matching entries"));
+
+        await Should.ThrowAsync<BadRequestException>(() =>
+            CreateServices().Commands.DeleteAsync(OrgSlug, DsSlug, ["site.prj"]));
+
+        steps.ShouldBe(["set aside", "trash deleted"]);
+    }
+
+    // ---------------------------------------------------------------------
     // The main files of the folders a remove or a move touches
     // ---------------------------------------------------------------------
 

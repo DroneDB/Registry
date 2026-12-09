@@ -94,6 +94,14 @@ internal static class EntryFiles
         }
     }
 
+    /// <summary>
+    /// The sibling an entry at <paramref name="path"/> is set aside in until the index agrees to forget it or to replace
+    /// it: a rename in its own folder (one volume), under a name no reader of the entry looks for (GDAL opens the
+    /// companions of a shapefile by their names), and that comes back by the rename the other way.
+    /// <paramref name="token"/> keeps two requests apart.
+    /// </summary>
+    public static string TrashSibling(string path, string token) => path + ".trash-" + token;
+
     /// <summary>Deletes the entry at <paramref name="path"/>, when it exists.</summary>
     /// <returns>Whether there was something to delete.</returns>
     public static bool RemoveEntry(this IFileSystem fs, string path, bool isFolder)

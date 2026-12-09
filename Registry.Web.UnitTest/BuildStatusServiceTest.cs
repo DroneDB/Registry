@@ -364,6 +364,112 @@ public class BuildStatusServiceTest : TestBase
         entry.BuildMissingDependencies.ShouldBe(["layer.dbf"]);
     }
 
+    // A companion file of `main` (a .dbf of a .shp): libddb's manifest names the build of its main file as its build
+    private void NativeCompanion(string path, string main) =>
+        _native[path] = new EntryBuildArtifacts
+            { Path = path, Exists = true, Hash = "h-" + path, Type = EntryType.Generic, Build = _native[main].Build };
+
+    // The shapefile v/site.shp, whose build libddb dropped, with its .dbf
+    private EntryDto UnbuiltShapefileWithItsDbf()
+    {
+        _native["v/site.shp"] = TestBuilds.Build(Folder, "v/site.shp", EntryType.Vector, "h-shp", BuildState.None);
+        NativeCompanion("v/site.dbf", "v/site.shp");
+        return Entry("v/site.shp", EntryType.Vector);
+    }
+
+    /// <summary>
+    /// The upload of a .dbf queues the build of the .dbf, and that task builds the .shp: the .shp is "queued", then
+    /// "building", never "notBuilt" (red before: "notBuilt" while the task ran, and the Hub offered a second build).
+    /// </summary>
+    [TestCase("Enqueued", "queued")]
+    [TestCase("Scheduled", "queued")]
+    [TestCase("Processing", "building")]
+    public async Task AnnotateAsync_ABuildTaskOfACompanionFile_IsATaskOfItsMainFile(string state, string expected)
+    {
+        var shp = UnbuiltShapefileWithItsDbf();
+        AddJob("v/site.dbf", state, methodDisplay: BuildJobText);
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [shp]);
+
+        shp.BuildStatus.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// A companion file listed beside its main file has no status of its own: its build, its artifacts and its Build
+    /// action are its main file's, which shows the task. The manifest is asked about the .dbf once, for its task.
+    /// </summary>
+    [Test]
+    public async Task AnnotateAsync_ACompanionFileListedBesideItsMainFile_HasNoStatusOfItsOwn()
+    {
+        var shp = UnbuiltShapefileWithItsDbf();
+        var dbf = Entry("v/site.dbf", EntryType.Generic);
+        AddJob("v/site.dbf", "Processing");
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [shp, dbf]);
+
+        shp.BuildStatus.ShouldBe("building");
+        dbf.BuildStatus.ShouldBeNull();
+        _statusCalls.Select(c => string.Join(",", c)).ShouldBe(["v/site.shp", "v/site.dbf"]);
+    }
+
+    /// <summary>A file of the same content shares the build: the task of one builds the other.</summary>
+    [Test]
+    public async Task AnnotateAsync_ATaskOfAFileOfTheSameContent_IsATaskOfTheEntry()
+    {
+        _native["a.laz"] = TestBuilds.Build(Folder, "a.laz", EntryType.PointCloud, "same", BuildState.None);
+        _native["b.laz"] = TestBuilds.Build(Folder, "b.laz", EntryType.PointCloud, "same", BuildState.Building);
+        var a = Entry("a.laz", EntryType.PointCloud);
+        AddJob("b.laz", "Processing");
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [a]);
+
+        a.BuildStatus.ShouldBe("building");
+    }
+
+    /// <summary>The task of another file beside the entry, with a build of its own, is not the entry's.</summary>
+    [Test]
+    public async Task AnnotateAsync_ATaskOfAnotherFileBeside_IsNotATaskOfTheEntry()
+    {
+        var shp = UnbuiltShapefileWithItsDbf();
+        Native("v/ortho.tif");
+        AddJob("v/ortho.tif", "Processing");
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [shp]);
+
+        shp.BuildStatus.ShouldBe("notBuilt");
+    }
+
+    /// <summary>
+    /// The tasks of other folders are not read: a companion file is beside its main file, and the manifest is asked
+    /// about nothing more than the listing.
+    /// </summary>
+    [Test]
+    public async Task AnnotateAsync_TheTasksOfOtherFolders_CostNoManifestCall()
+    {
+        var shp = UnbuiltShapefileWithItsDbf();
+        AddJob("w/site.dbf", "Processing");
+        AddJob("v/sub/site.dbf", "Enqueued");
+        AddJob("site.dbf", "Enqueued");
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [shp]);
+
+        shp.BuildStatus.ShouldBe("notBuilt");
+        _statusCalls.Select(c => string.Join(",", c)).ShouldBe(["v/site.shp"]);
+    }
+
+    /// <summary>The last build of the companion's task failed and none is left: the main file is not built, nothing runs.</summary>
+    [Test]
+    public async Task AnnotateAsync_AFinishedTaskOfACompanionFile_LeavesTheMainFileWithoutATask()
+    {
+        var shp = UnbuiltShapefileWithItsDbf();
+        AddJob("v/site.dbf", "Succeeded");
+
+        await CreateService().AnnotateAsync(OrgSlug, DsSlug, _ddbMock.Object, [shp]);
+
+        shp.BuildStatus.ShouldBe("notBuilt");
+        _statusCalls.Select(c => string.Join(",", c)).ShouldBe(["v/site.shp"]);
+    }
+
     [Test]
     public async Task AnnotateAsync_NativeStatusFails_LeavesStatusesNull()
     {

@@ -45,8 +45,10 @@ public class EntryDto
     /// Build status of this entry: "queued" (a build task of it waits for its turn), "building" (a worker runs a
     /// build task of it), "pending" (build deferred, see <see cref="BuildMissingDependencies"/>), "failed" (no task
     /// left and the last build failed), or "notBuilt" (buildable and not built, and no build task of it: nothing builds
-    /// it until somebody asks). Null when the entry is not buildable or its build is already complete ("ready" is the
-    /// default state and is not transmitted).
+    /// it until somebody asks). A build task of the entry is one queued for its path or for a companion file whose build
+    /// is its build (the upload of a .dbf queues the build that builds its .shp). Null when the entry is not buildable,
+    /// is a companion file (its build is its main file's), or its build is already complete ("ready" is the default
+    /// state and is not transmitted).
     /// </summary>
     [JsonPropertyName("buildStatus")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

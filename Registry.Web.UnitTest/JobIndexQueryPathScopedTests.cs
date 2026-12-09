@@ -78,6 +78,33 @@ public class JobIndexQueryPathScopedTests
         ]);
     }
 
+    /// <summary>
+    /// The jobs of the files directly in the folders (a listed .shp and the .dbf beside it, whose upload queued its
+    /// build), whatever their names: not those of the folders below, of another dataset or tool, or that ended.
+    /// </summary>
+    [Test]
+    public async Task GetActiveJobsInFolders_ListsTheActiveJobsOfTheFilesDirectlyInTheFolders()
+    {
+        Add("root", "site.dbf", "Enqueued");
+        Add("in", "v/site.dbf", "Processing");
+        Add("in2", "v/site.shp", "Scheduled");
+        Add("deep", "v/sub/c.tif", "Enqueued");
+        Add("ended", "v/b.tif", "Succeeded");
+        Add("sibling", "v2/a.tif", "Enqueued");
+        Add("case", "V/a.tif", "Enqueued");
+        Add("tool", "v/d.tif", "Enqueued", tool: "raster-export");
+        Add("ds", "v/e.tif", "Enqueued", ds: "other");
+        await _context.SaveChangesAsync();
+
+        var jobs = await _query.GetActiveJobsInFoldersAsync("org", "ds", "build", ["v"]);
+        jobs.Select(j => (j.Path, j.State)).OrderBy(j => j.Path, StringComparer.Ordinal)
+            .ShouldBe([("v/site.dbf", "Processing"), ("v/site.shp", "Scheduled")]);
+
+        (await _query.GetActiveJobsInFoldersAsync("org", "ds", "build", [""])).Select(j => j.Path)
+            .ShouldBe(["site.dbf"], "the root holds the files without a folder");
+        (await _query.GetActiveJobsInFoldersAsync("org", "ds", "build", [])).ShouldBeEmpty();
+    }
+
     [Test]
     public async Task GetActiveUnder_ListsTheActiveJobsOfThePathsAndOfTheFilesUnderThem()
     {

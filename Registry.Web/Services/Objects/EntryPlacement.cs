@@ -57,7 +57,7 @@ internal sealed class EntryPlacement(IFileSystem fs, ILogger logger)
         {
             // The destination goes to the trash BEFORE its index entry is removed: when the move fails the index
             // still matches the disk and the rollback has nothing extra to undo
-            _trashPath = _localPath + ".trash-" + token;
+            _trashPath = EntryFiles.TrashSibling(_localPath, token);
             logger.LogInformation("Moving the existing '{Dest}' -> trash '{Trash}'", destPath, _trashPath);
             if (_replacedWasFolder ? fs.FolderExists(_localPath) : fs.Exists(_localPath))
                 fs.MoveEntry(_localPath, _trashPath, _replacedWasFolder);
