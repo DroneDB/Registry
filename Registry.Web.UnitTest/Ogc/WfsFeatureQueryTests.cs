@@ -28,7 +28,10 @@ namespace Registry.Web.Test.Ogc;
 /// <summary>
 /// WFS GetFeatureById and RESOURCEID read the requested features by id (one primary-key
 /// query, no scan of every layer at 10 000 features), plain GetFeature reports the real
-/// numberMatched, and OGC API Features /items/{id} reads one feature.
+/// numberMatched, and OGC API Features /items/{id} reads one feature. A WFS client reads every feature: GetCapabilities
+/// says that results are paged and how many features a page without COUNT has, each page names the next one, and
+/// RESULTTYPE=hits counts without reading features. Before, a client that followed GetCapabilities (QGIS, GDAL) read
+/// the first 1,000 features of a layer and stopped there.
 /// </summary>
 [TestFixture]
 public class WfsFeatureQueryTests
@@ -94,11 +97,11 @@ public class WfsFeatureQueryTests
 
     private static RecordCache Cache() => TestCaches.Records();
 
-    private WfsManager CreateWfs()
+    private WfsManager CreateWfs(HttpContext? http = null)
     {
         var access = new DatasetAccessResolver(_utils.Object, _auth.Object, _ddbManager.Object, TestPaths.Policy);
         var records = Cache();
-        var context = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        var context = new HttpContextAccessor { HttpContext = http ?? new DefaultHttpContext() };
         var dependencies = new OgcManagerDependencies(access, _artifacts.Object, _wrapper.Object, _catalog.Object,
             records, context);
         return new WfsManager(
@@ -350,6 +353,226 @@ public class WfsFeatureQueryTests
 
         foreach (var format in Advertised("GetFeature"))
             (await wfs.GetFeatureAsync(Org, Ds, Layer.Name, null, null, 10, 0, format)).ShouldNotBeNullOrEmpty(format);
+    }
+
+    // ---- Result paging ----
+
+    private const string TypeName = "A010101.shp";
+
+    // A key-value request to the WFS of the dataset, through its controller, on https://registry.test
+    private async Task<string> Kvp(string query)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = "GET";
+        http.Request.Scheme = "https";
+        http.Request.Host = new HostString("registry.test");
+        http.Request.Path = $"/orgs/{Org}/ds/{Ds}/wfs";
+        http.Request.QueryString = new QueryString(query);
+        var controller = new Registry.Web.Controllers.Ogc.WfsController(CreateWfs(http))
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http }
+        };
+        var result = await controller.Kvp(Org, Ds, CancellationToken.None);
+        return result.ShouldBeOfType<Microsoft.AspNetCore.Mvc.ContentResult>().Content!;
+    }
+
+    private static string GetFeature(string more = "") =>
+        $"?SERVICE=WFS&REQUEST=GetFeature&VERSION=2.0.0&TYPENAMES={TypeName}{more}";
+
+    private static System.Collections.Generic.Dictionary<string, string> QueryOf(string url)
+    {
+        var uri = new Uri(url);
+        uri.GetLeftPart(UriPartial.Path).ShouldBe($"https://registry.test/orgs/{Org}/ds/{Ds}/wfs");
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query)
+            .ToDictionary(p => p.Key, p => p.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Test]
+    public async Task Capabilities_SayThatResultsArePaged_AndTheCountOfAPageWithoutCount()
+    {
+        _catalog.Setup(c => c.CacheKeyAsync(Org, Ds, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("capabilities-key");
+        _catalog.Setup(c => c.GetLayersAsync(Org, Ds, It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Layer]);
+        XNamespace ows = "http://www.opengis.net/ows/1.1";
+
+        var capabilities = XDocument.Parse(await CreateWfs().GetCapabilitiesAsync(Org, Ds));
+
+        var metadata = capabilities.Descendants(ows + "OperationsMetadata").Single();
+        // Where GDAL reads them: the service constraint, and CountDefault in the GetFeature operation
+        metadata.Elements(ows + "Constraint").Single(c => (string?)c.Attribute("name") == "ImplementsResultPaging")
+            .Element(ows + "DefaultValue")!.Value.ShouldBe("TRUE");
+        metadata.Elements(ows + "Operation").Single(o => (string?)o.Attribute("name") == "GetFeature")
+            .Elements(ows + "Constraint").Single(c => (string?)c.Attribute("name") == "CountDefault")
+            .Element(ows + "DefaultValue")!.Value.ShouldBe("1000");
+    }
+
+    [Test]
+    public async Task APageWithoutCount_IsTheDefaultCount_AndNamesTheNextPage()
+    {
+        var root = XDocument.Parse(await Kvp(GetFeature("&BBOX=45.40,9.15,45.41,9.16"))).Root!;
+
+        root.Attribute("numberMatched")!.Value.ShouldBe("25036");
+        root.Attribute("previous").ShouldBeNull();
+        var next = QueryOf(root.Attribute("next")!.Value);
+        next["STARTINDEX"].ShouldBe("1000");
+        next["COUNT"].ShouldBe("1000");
+        next["BBOX"].ShouldBe("45.40,9.15,45.41,9.16");
+        next["TYPENAMES"].ShouldBe(TypeName);
+        _wrapper.Verify(w => w.QueryVector(Gpkg, It.Is<VectorQuery>(q => q.MaxFeatures == 1000 && q.StartIndex == 0)),
+            Times.Once);
+    }
+
+    [Test]
+    public async Task APage_NamesTheNextAndThePreviousPage_WithItsOwnCountAndIndexReplaced()
+    {
+        var root = XDocument.Parse(await Kvp(GetFeature("&count=500&startIndex=1000"))).Root!;
+
+        var next = QueryOf(root.Attribute("next")!.Value);
+        var previous = QueryOf(root.Attribute("previous")!.Value);
+        (next["STARTINDEX"], next["COUNT"]).ShouldBe(("1500", "500"));
+        (previous["STARTINDEX"], previous["COUNT"]).ShouldBe(("500", "500"));
+        next.Keys.Count(k => string.Equals(k, "count", StringComparison.OrdinalIgnoreCase)).ShouldBe(1);
+        next.Keys.Count(k => string.Equals(k, "startIndex", StringComparison.OrdinalIgnoreCase)).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task TheLastPage_NamesNoNextPage()
+    {
+        var root = XDocument.Parse(await Kvp(GetFeature("&COUNT=500&STARTINDEX=25000"))).Root!;
+
+        root.Attribute("next").ShouldBeNull();
+        QueryOf(root.Attribute("previous")!.Value)["STARTINDEX"].ShouldBe("24500");
+    }
+
+    private static readonly double[] TheBoxLongitudeFirst = [9.15, 45.40, 9.16, 45.41];
+
+    // The pages a client follows from a request without COUNT add up to numberMatched, each feature on one page
+    [Test]
+    public async Task FollowingTheNextPages_ReadsEveryMatchOnce()
+    {
+        _wrapper.Setup(w => w.CountVector(Gpkg, It.IsAny<VectorQuery>())).Returns(2500);
+        var url = $"https://registry.test/orgs/{Org}/ds/{Ds}/wfs" + GetFeature("&BBOX=45.40,9.15,45.41,9.16");
+        var pages = new System.Collections.Generic.List<(int Start, int Count)>();
+
+        while (url != null)
+        {
+            var root = XDocument.Parse(await Kvp(new Uri(url).Query)).Root!;
+            var query = _wrapper.Invocations.Last(i => i.Method.Name == nameof(IDdbWrapper.QueryVector))
+                .Arguments[1].ShouldBeOfType<VectorQuery>();
+            query.Bbox.ShouldBe(TheBoxLongitudeFirst);
+            pages.Add((query.StartIndex, query.MaxFeatures));
+            url = root.Attribute("next")?.Value;
+            pages.Count.ShouldBeLessThan(10);
+        }
+
+        pages.ShouldBe(new[] { (0, 1000), (1000, 1000), (2000, 1000) });
+    }
+
+    [TestCase("&MAXFEATURES=50", 50)]
+    [TestCase("&maxFeatures=50&count=20", 20)]
+    [TestCase("&COUNT=20000", 10000)]
+    public async Task TheCount_IsCountElseMaxFeatures_AtMostTheLargestPage(string parameters, int count)
+    {
+        await Kvp(GetFeature(parameters));
+
+        _wrapper.Verify(w => w.QueryVector(Gpkg, It.Is<VectorQuery>(q => q.MaxFeatures == count)), Times.Once);
+    }
+
+    [TestCase("&COUNT=0", "COUNT")]
+    [TestCase("&MAXFEATURES=-5", "MAXFEATURES")]
+    [TestCase("&RESULTTYPE=everything", "resultType")]
+    public async Task AWrongCountOrResultType_IsInvalidParameterValue(string parameters, string locator)
+    {
+        var ex = await Should.ThrowAsync<OgcException>(() => Kvp(GetFeature(parameters)));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.Locator.ShouldBe(locator);
+        _wrapper.Verify(w => w.QueryVector(It.IsAny<string>(), It.IsAny<VectorQuery>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Hits_IsTheNumberOfMatches_WithoutAFeature()
+    {
+        var root = XDocument.Parse(await Kvp(GetFeature("&RESULTTYPE=hits&BBOX=45.40,9.15,45.41,9.16"))).Root!;
+
+        root.Name.ShouldBe(XName.Get("FeatureCollection", OgcNamespaces.Wfs));
+        root.Attribute("numberMatched")!.Value.ShouldBe("25036");
+        root.Attribute("numberReturned")!.Value.ShouldBe("0");
+        root.Elements().ShouldBeEmpty();
+        _wrapper.Verify(w => w.CountVector(Gpkg, It.Is<VectorQuery>(q => q.Bbox != null)), Times.Once);
+        _wrapper.Verify(w => w.QueryVector(It.IsAny<string>(), It.IsAny<VectorQuery>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Hits_InGeoJson_IsAnEmptyCollectionWithTheNumbers()
+    {
+        var json = JObject.Parse(await Kvp(GetFeature("&RESULTTYPE=hits&OUTPUTFORMAT=application/json")));
+
+        json["type"]!.Value<string>().ShouldBe("FeatureCollection");
+        json["numberMatched"]!.Value<long>().ShouldBe(25036);
+        json["numberReturned"]!.Value<long>().ShouldBe(0);
+        json["features"]!.ShouldBeOfType<JArray>().ShouldBeEmpty();
+        _wrapper.Verify(w => w.QueryVector(It.IsAny<string>(), It.IsAny<VectorQuery>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Hits_OfAFilterDroneDbEvaluates_IsItsCount()
+    {
+        var fc = await CreateWfs().GetFeatureAsync(Org, Ds, Layer.Name, null, null, 10, 0, Gml,
+            filterXml: Filter(EqualTo("STRATO", "01")), hits: true);
+
+        XDocument.Parse(fc).Root!.Attribute("numberReturned")!.Value.ShouldBe("0");
+        _wrapper.Verify(w => w.CountVector(Gpkg, It.Is<VectorQuery>(q => q.Where == "\"STRATO\" = '01'")), Times.Once);
+        _wrapper.Verify(w => w.QueryVector(It.IsAny<string>(), It.IsAny<VectorQuery>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Hits_OfAFilterEvaluatedHere_CountsItsMatches()
+    {
+        var fc = await CreateWfs().GetFeatureAsync(Org, Ds, Layer.Name, null, null, 10, 0, Gml,
+            filterXml: Filter(EqualTo("ddbSeq", "1")), hits: true);
+
+        var root = XDocument.Parse(fc).Root!;
+        root.Attribute("numberMatched")!.Value.ShouldBe("1");
+        root.Attribute("numberReturned")!.Value.ShouldBe("0");
+        root.Elements(XName.Get("member", OgcNamespaces.Wfs)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task GetPropertyValue_HasTheNumberMatchedOfTheFeatures_AndHits()
+    {
+        var page = XDocument.Parse(await Kvp(
+            $"?SERVICE=WFS&REQUEST=GetPropertyValue&VERSION=2.0.0&TYPENAMES={TypeName}&VALUEREFERENCE=STRATO&COUNT=2")).Root!;
+        var hits = XDocument.Parse(await Kvp(
+            $"?SERVICE=WFS&REQUEST=GetPropertyValue&VERSION=2.0.0&TYPENAMES={TypeName}&VALUEREFERENCE=STRATO&RESULTTYPE=hits")).Root!;
+
+        page.Attribute("numberMatched")!.Value.ShouldBe("25036");
+        QueryOf(page.Attribute("next")!.Value)["STARTINDEX"].ShouldBe("2");
+        hits.Attribute("numberMatched")!.Value.ShouldBe("25036");
+        hits.Attribute("numberReturned")!.Value.ShouldBe("0");
+    }
+
+    [Test]
+    public async Task AnXmlRequest_TakesItsResultTypeAndMaxFeatures()
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "<wfs:GetFeature xmlns:wfs=\"http://www.opengis.net/wfs/2.0\" service=\"WFS\" version=\"2.0.0\" " +
+            $"resultType=\"hits\"><wfs:Query typeNames=\"{TypeName}\"/></wfs:GetFeature>"));
+        var controller = new Registry.Web.Controllers.Ogc.WfsController(CreateWfs(http))
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http }
+        };
+
+        var result = await controller.PostXml(Org, Ds, CancellationToken.None);
+
+        var root = XDocument.Parse(result.ShouldBeOfType<Microsoft.AspNetCore.Mvc.ContentResult>().Content!).Root!;
+        root.Attribute("numberReturned")!.Value.ShouldBe("0");
+        root.Attribute("numberMatched")!.Value.ShouldBe("25036");
+        root.Attribute("next").ShouldBeNull("an XML request has no URL to repeat");
+        _wrapper.Verify(w => w.QueryVector(It.IsAny<string>(), It.IsAny<VectorQuery>()), Times.Never);
     }
 
     private static void AssertOutputFormatRefused(OgcException ex)

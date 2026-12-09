@@ -98,11 +98,9 @@ public class WfsController : ControllerBaseEx
         {
             var outputFormat = root.GetAttribute("outputFormat");
             if (string.IsNullOrWhiteSpace(outputFormat)) outputFormat = WfsConformance.DefaultOutputFormat;
-            var countAttr = root.GetAttribute("count");
-            if (string.IsNullOrWhiteSpace(countAttr)) countAttr = root.GetAttribute("maxFeatures");
-            var startIndexAttr = root.GetAttribute("startIndex");
-            int count = int.TryParse(countAttr, out var c) ? c : 1000;
-            int startIndex = int.TryParse(startIndexAttr, out var si) ? si : 0;
+            var count = WfsPaging.Count(root.GetAttribute("count"), root.GetAttribute("maxFeatures"));
+            int startIndex = int.TryParse(root.GetAttribute("startIndex"), out var si) ? si : 0;
+            var hits = WfsPaging.IsHits(root.GetAttribute("resultType"));
 
             // Stored query?
             var sqEls = root.GetElementsByTagName("StoredQuery", nsWfs);
@@ -195,9 +193,9 @@ public class WfsController : ControllerBaseEx
             var body = (op == "GetPropertyValue")
                 ? await _mgr.GetPropertyValueAsync(orgSlug, dsSlug, typeName,
                     root.GetAttribute("valueReference"), count, startIndex, outputFormat,
-                    resourceIdsCsv, filterXml, ct: ct)
+                    resourceIdsCsv, filterXml, hits, ct: ct)
                 : await _mgr.GetFeatureAsync(orgSlug, dsSlug, typeName, null, srsName,
-                    count, startIndex, outputFormat, resourceIdsCsv, filterXml, ct: ct);
+                    count, startIndex, outputFormat, resourceIdsCsv, filterXml, hits, ct: ct);
             return Content(body, outputFormat);
         }
 
@@ -266,9 +264,9 @@ public class WfsController : ControllerBaseEx
                     bboxArr = parsed.Bbox;
                     bboxCrs = parsed.Crs;
                 }
-                var count = OgcRequestParser.GetInt(q, "COUNT", 1000, 1, 10000);
-                count = Math.Max(count, OgcRequestParser.GetInt(q, "MAXFEATURES", count, 1, 10000));
-                var startIndex = OgcRequestParser.GetInt(q, "STARTINDEX", 0, 0);
+                var count = WfsPaging.Count(q);
+                var startIndex = WfsPaging.StartIndex(q);
+                var hits = WfsPaging.IsHits(OgcRequestParser.Get(q, "RESULTTYPE"));
                 var resourceId = OgcRequestParser.Get(q, "RESOURCEID")
                                  ?? OgcRequestParser.Get(q, "FEATUREID");
                 // FES FILTER param: raw FES Filter XML (URL-encoded by client). Pass through
@@ -300,7 +298,7 @@ public class WfsController : ControllerBaseEx
                     }
                 }
                 var body = await _mgr.GetFeatureAsync(orgSlug, dsSlug, typeName, bboxArr, bboxCrs,
-                    count, startIndex, format, resourceId, filterXml, ct: ct);
+                    count, startIndex, format, resourceId, filterXml, hits, ct: ct);
                 return Content(body, format);
             }
             case "GETPROPERTYVALUE":
@@ -313,13 +311,14 @@ public class WfsController : ControllerBaseEx
                                ?? throw new OgcException("MissingParameterValue",
                                    "valueReference required", 400, "valueReference");
                 var format = OgcRequestParser.Get(q, "OUTPUTFORMAT") ?? WfsConformance.DefaultOutputFormat;
-                var count = OgcRequestParser.GetInt(q, "COUNT", 1000, 1, 10000);
-                var startIndex = OgcRequestParser.GetInt(q, "STARTINDEX", 0, 0);
+                var count = WfsPaging.Count(q);
+                var startIndex = WfsPaging.StartIndex(q);
+                var hits = WfsPaging.IsHits(OgcRequestParser.Get(q, "RESULTTYPE"));
                 var resourceId = OgcRequestParser.Get(q, "RESOURCEID")
                                  ?? OgcRequestParser.Get(q, "FEATUREID");
                 var filterXml = OgcRequestParser.Get(q, "FILTER");
                 var body = await _mgr.GetPropertyValueAsync(orgSlug, dsSlug, typeName, valueRef,
-                    count, startIndex, format, resourceId, filterXml, ct: ct);
+                    count, startIndex, format, resourceId, filterXml, hits, ct: ct);
                 return Content(body, format);
             }
             case "LISTSTOREDQUERIES":

@@ -13,7 +13,8 @@ namespace Registry.Web.Utilities.Ogc;
 /// <c>ogr:featureMember</c>s) into the WFS 2.0 shape the OGC ETS expects, in one streaming pass
 /// (XmlReader to XmlWriter) instead of DOM copies of the whole payload:
 /// <list type="bullet">
-/// <item><c>wfs:FeatureCollection</c> with <c>numberReturned</c>/<c>numberMatched</c>, <c>wfs:boundedBy</c>, <c>wfs:member</c>s;</item>
+/// <item><c>wfs:FeatureCollection</c> with <c>numberReturned</c>/<c>numberMatched</c>, the <c>next</c>/<c>previous</c>
+/// pages, <c>wfs:boundedBy</c>, <c>wfs:member</c>s;</item>
 /// <item>each feature becomes <c>ddb:&lt;feature type&gt;</c> with gml:id "&lt;feature type&gt;.&lt;fid&gt;" (<see cref="WfsFeatureIds"/>);</item>
 /// <item>properties move to the ddb namespace (NCName), gml properties are kept, empty leaf properties
 /// are dropped (they break ETS value parsing), property attributes are dropped;</item>
@@ -51,7 +52,9 @@ public static class WfsFeatureCollectionWriter
     /// <param name="layerName">Layer (feature type) name; its NCName names the features.</param>
     /// <param name="numberMatched">Features matching the request before paging, or null to report
     /// the number returned.</param>
-    public static string ToFeatureCollection(string ogrGml, string layerName, long? numberMatched = null)
+    /// <param name="links">The next and previous pages (none when null).</param>
+    public static string ToFeatureCollection(string ogrGml, string layerName, long? numberMatched = null,
+        WfsPageLinks? links = null)
     {
         ArgumentNullException.ThrowIfNull(ogrGml);
         var featureType = OgcNames.ToNcName(layerName);
@@ -63,15 +66,7 @@ public static class WfsFeatureCollectionWriter
         using (var r = XmlReader.Create(new StringReader(ogrGml), ReaderSettings))
         using (var w = XmlWriter.Create(output, WriterSettings))
         {
-            w.WriteStartDocument();
-            w.WriteStartElement("wfs", "FeatureCollection", OgcNamespaces.Wfs);
-            w.WriteAttributeString("xmlns", "gml", null, OgcNamespaces.Gml);
-            w.WriteAttributeString("xmlns", "ddb", null, OgcNamespaces.Ddb);
-            w.WriteAttributeString("xmlns", "xsi", null, OgcNamespaces.Xsi);
-            w.WriteAttributeString("xsi", "schemaLocation", OgcNamespaces.Xsi, SchemaLocation);
-            w.WriteAttributeString("timeStamp", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
-            w.WriteAttributeString("numberReturned", returned.ToString(CultureInfo.InvariantCulture));
-            w.WriteAttributeString("numberMatched", (numberMatched ?? returned).ToString(CultureInfo.InvariantCulture));
+            WriteCollectionStart(w, returned, numberMatched ?? returned, links);
 
             var seq = 0;
             var boundedBy = false;
@@ -99,6 +94,47 @@ public static class WfsFeatureCollectionWriter
         }
 
         return output.ToString();
+    }
+
+    /// <summary>
+    /// The answer of <c>RESULTTYPE=hits</c> (OGC 09-025r2 §11.3.5): the number of features that match and no feature.
+    /// GML: a <c>wfs:FeatureCollection</c> with <c>numberMatched</c> and <c>numberReturned="0"</c>; GeoJSON: an empty
+    /// FeatureCollection with the same two members.
+    /// </summary>
+    public static string ToHits(long numberMatched, bool gml)
+    {
+        if (!gml)
+            return FormattableString.Invariant(
+                $"{{\"type\":\"FeatureCollection\",\"numberMatched\":{numberMatched},\"numberReturned\":0,\"features\":[]}}");
+
+        using var output = new PooledUtf8TextWriter();
+        using (var w = XmlWriter.Create(output, WriterSettings))
+        {
+            WriteCollectionStart(w, 0, numberMatched, null);
+            w.WriteEndElement();
+            w.WriteEndDocument();
+        }
+
+        return output.ToString();
+    }
+
+    // The document and the wfs:FeatureCollection element up to its content: namespaces, time stamp, the numbers and
+    // the page links
+    private static void WriteCollectionStart(XmlWriter w, long returned, long matched, WfsPageLinks? links)
+    {
+        w.WriteStartDocument();
+        w.WriteStartElement("wfs", "FeatureCollection", OgcNamespaces.Wfs);
+        w.WriteAttributeString("xmlns", "gml", null, OgcNamespaces.Gml);
+        w.WriteAttributeString("xmlns", "ddb", null, OgcNamespaces.Ddb);
+        w.WriteAttributeString("xmlns", "xsi", null, OgcNamespaces.Xsi);
+        w.WriteAttributeString("xsi", "schemaLocation", OgcNamespaces.Xsi, SchemaLocation);
+        w.WriteAttributeString("timeStamp", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
+        w.WriteAttributeString("numberReturned", returned.ToString(CultureInfo.InvariantCulture));
+        w.WriteAttributeString("numberMatched", matched.ToString(CultureInfo.InvariantCulture));
+        if (links?.Next != null)
+            w.WriteAttributeString("next", links.Next);
+        if (links?.Previous != null)
+            w.WriteAttributeString("previous", links.Previous);
     }
 
     /// <summary>

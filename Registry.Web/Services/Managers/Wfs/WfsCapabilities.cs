@@ -43,21 +43,40 @@ public class WfsCapabilities : OgcManagerBase
         }
         if (opName == "GetFeature" || opName == "GetPropertyValue")
         {
-            await w.WriteStartElementAsync("ows", "Parameter", null);
-            w.WriteAttributeString("name", "resolve");
-            await w.WriteStartElementAsync("ows", "AllowedValues", null);
-            await w.WriteElementStringAsync("ows", "Value", null, "none");
-            await w.WriteElementStringAsync("ows", "Value", null, "local");
-            await w.WriteEndElementAsync();
-            await w.WriteEndElementAsync();
+            await WriteAllowedValuesAsync(w, "resolve", "none", "local");
+            await WriteAllowedValuesAsync(w, "resultType", "results", "hits");
+            // The page of a request without COUNT (WfsPaging): the client pages on to read the rest
+            await WriteConstraintAsync(w, "CountDefault",
+                WfsPaging.CountDefault.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
+        await w.WriteEndElementAsync();
+    }
+
+    private static async Task WriteAllowedValuesAsync(XmlWriter w, string parameter, params string[] values)
+    {
+        await w.WriteStartElementAsync("ows", "Parameter", null);
+        w.WriteAttributeString("name", parameter);
+        await w.WriteStartElementAsync("ows", "AllowedValues", null);
+        foreach (var value in values)
+            await w.WriteElementStringAsync("ows", "Value", null, value);
+        await w.WriteEndElementAsync();
+        await w.WriteEndElementAsync();
+    }
+
+    private static async Task WriteConstraintAsync(XmlWriter w, string name, string value)
+    {
+        await w.WriteStartElementAsync("ows", "Constraint", null);
+        w.WriteAttributeString("name", name);
+        await w.WriteStartElementAsync("ows", "NoValues", null);
+        await w.WriteEndElementAsync();
+        await w.WriteElementStringAsync("ows", "DefaultValue", null, value);
         await w.WriteEndElementAsync();
     }
 
     public async Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string? folderPath = null,
         CancellationToken ct = default)
     {
-        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, "caps-wfs-v2-2.0.0", folderPath, ct);
+        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, "caps-wfs-v3-2.0.0", folderPath, ct);
         return await Records.GetOrCreateRecordAsync(key, async token =>
         {
             await ResolveAsync(orgSlug, dsSlug, token);
@@ -124,21 +143,15 @@ public class WfsCapabilities : OgcManagerBase
                              ("SOAPEncoding", "FALSE"),
                              ("ImplementsInheritance", "FALSE"),
                              ("ImplementsRemoteResolve", "FALSE"),
-                             ("ImplementsResultPaging", "FALSE"),
+                             // Every GetFeature pages (WfsPaging): count, startIndex, next and previous
+                             ("ImplementsResultPaging", "TRUE"),
                              ("ImplementsStandardJoins", "FALSE"),
                              ("ImplementsSpatialJoins", "FALSE"),
                              ("ImplementsTemporalJoins", "FALSE"),
                              ("ImplementsFeatureVersioning", "FALSE"),
                              ("ManageStoredQueries", "FALSE"),
                          })
-                {
-                    await w.WriteStartElementAsync("ows", "Constraint", null);
-                    w.WriteAttributeString("name", constraintName);
-                    await w.WriteStartElementAsync("ows", "NoValues", null);
-                    await w.WriteEndElementAsync();
-                    await w.WriteElementStringAsync("ows", "DefaultValue", null, value);
-                    await w.WriteEndElementAsync();
-                }
+                    await WriteConstraintAsync(w, constraintName, value);
                 await w.WriteEndElementAsync();
 
                 await w.WriteStartElementAsync("wfs", "FeatureTypeList", NsWfs);

@@ -5,7 +5,7 @@ using Registry.Web.Services.Managers.Wfs;
 namespace Registry.Web.Services.Managers;
 
 /// <summary>
-/// WFS 2.0.0 manager (BBOX filter + pagination, no CQL; <see cref="WfsManager"/>, what the controller calls) over
+/// WFS 2.0.0 manager (BBOX filter + result paging, no CQL; <see cref="WfsManager"/>, what the controller calls) over
 /// the services it is split into: the capabilities and stored queries, the feature types'
 /// schema, and the feature queries with their local filter (the way WMS and WCS split by protocol operation).
 /// </summary>
@@ -30,9 +30,9 @@ public class WfsManager
 
     public Task<string> GetFeatureAsync(string orgSlug, string dsSlug, string typeName,
         double[]? bbox, string? bboxCrs, int count, int startIndex, string outputFormat,
-        string? resourceId = null, string? filterXml = null, CancellationToken ct = default) =>
+        string? resourceId = null, string? filterXml = null, bool hits = false, CancellationToken ct = default) =>
         _features.GetFeatureAsync(orgSlug, dsSlug, typeName, bbox, bboxCrs, count, startIndex, outputFormat,
-            resourceId, filterXml, ct);
+            resourceId, filterXml, hits, ct);
 
     public Task<string> ListStoredQueriesAsync(string orgSlug, string dsSlug, CancellationToken ct = default) =>
         _capabilities.ListStoredQueriesAsync(orgSlug, dsSlug, ct);
@@ -45,7 +45,7 @@ public class WfsManager
 
     public Task<string> GetPropertyValueAsync(string orgSlug, string dsSlug, string typeName,
         string valueReference, int count, int startIndex, string outputFormat,
-        string? resourceId = null, string? filterXml = null, CancellationToken ct = default) =>
+        string? resourceId = null, string? filterXml = null, bool hits = false, CancellationToken ct = default) =>
         _features.GetPropertyValueAsync(orgSlug, dsSlug, typeName, valueReference, count, startIndex, outputFormat,
-            resourceId, filterXml, ct);
+            resourceId, filterXml, hits, ct);
 }

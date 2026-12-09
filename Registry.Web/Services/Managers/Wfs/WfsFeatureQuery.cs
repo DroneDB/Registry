@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -25,13 +26,16 @@ public class WfsFeatureQuery : OgcManagerBase
         _logger = logger;
     }
 
+    /// <summary>
+    /// The features of <paramref name="typeName"/> that the request selects, the page of <paramref name="count"/> from
+    /// <paramref name="startIndex"/> (<see cref="WfsPaging"/>); with <paramref name="hits"/> only their number.
+    /// </summary>
     public async Task<string> GetFeatureAsync(string orgSlug, string dsSlug, string typeName,
         double[]? bbox, string? bboxCrs, int count, int startIndex, string outputFormat,
-        string? resourceId = null, string? filterXml = null, CancellationToken ct = default)
+        string? resourceId = null, string? filterXml = null, bool hits = false, CancellationToken ct = default)
     {
         WfsConformance.ValidateOutputFormat(outputFormat, WfsConformance.FeatureFormats);
-        if (count <= 0) count = 1000;
-        count = Math.Clamp(count, 1, 10000);
+        count = count <= 0 ? WfsPaging.CountDefault : Math.Min(count, WfsPaging.CountMax);
         if (startIndex < 0) startIndex = 0;
 
         // CRS validation: WGS 84 only, in any spelling (EPSG:4326, its URN and URL, CRS84).
@@ -43,6 +47,7 @@ public class WfsFeatureQuery : OgcManagerBase
                     ?? throw new OgcException("InvalidParameterValue", $"Unknown typeNames '{typeName}'", 404, "typeNames");
         if (layer.EntryType != EntryType.Vector)
             throw new OgcException("OperationNotSupported", "WFS supports only Vector layers", 400);
+        var internalFormat = MapWfsOutputFormat(outputFormat);
 
         // resourceId: must be non-empty when provided.
         long[]? fids = null;
@@ -54,11 +59,12 @@ public class WfsFeatureQuery : OgcManagerBase
                 throw new OgcException("InvalidParameterValue", "RESOURCEID is empty", 400, "RESOURCEID");
             fids = FeatureIdsOf(ids, layer);
             if (fids.Length == 0)
-                return WfsFeatureCollectionWriter.ToFeatureCollection(EmptyOgrCollection, layer.Name);
+                return hits
+                    ? WfsFeatureCollectionWriter.ToHits(0, internalFormat == "gml")
+                    : WfsFeatureCollectionWriter.ToFeatureCollection(EmptyOgrCollection, layer.Name);
         }
 
         var gpkg = ResolveVectorArtifact(ddb, layer);
-        var internalFormat = MapWfsOutputFormat(outputFormat);
         // RESOURCEID selects by feature id in DroneDB (GeoPackage primary key), so paging applies
         // to the selected features. A FES Filter selects before paging too (OGC 09-025r2 §7.9.2.4):
         // DroneDB evaluates the filters FesSqlTranslator can express; the others are evaluated
@@ -66,41 +72,57 @@ public class WfsFeatureQuery : OgcManagerBase
         // The bbox is longitude first in WGS 84 (validated above, whatever its spelling: CRS:84 is not a code PROJ reads)
         var query = new VectorQuery(layer.InnerLayerName, bbox, OgcCrs.Wgs84Code, fids, count, startIndex,
             internalFormat);
+
+        // The query DroneDB evaluates: the request's, with the SQL form of its filter; none when the filter is
+        // evaluated here
+        XmlElement? filter = null;
+        VectorQuery? selection = query;
         if (!string.IsNullOrEmpty(filterXml))
         {
-            var filter = WfsLocalFilter.ParseFesFilter(filterXml!);
+            filter = WfsLocalFilter.ParseFesFilter(filterXml!);
             var sql = TranslateFilter(filter, gpkg, layer, bbox);
-            if (sql == null)
-                return EvaluateFilterHere(gpkg, query, filter, layer);
+            selection = sql == null
+                ? null
+                : query with
+                {
+                    Where = sql.Where,
+                    Bbox = sql.Bbox ?? query.Bbox,
+                    BboxSrs = sql.Bbox != null ? OgcCrs.Parse(sql.BboxCrs)?.Code ?? sql.BboxCrs : query.BboxSrs
+                };
+        }
 
-            var filtered = query with
-            {
-                Where = sql.Where,
-                Bbox = sql.Bbox ?? query.Bbox,
-                BboxSrs = sql.Bbox != null ? OgcCrs.Parse(sql.BboxCrs)?.Code ?? sql.BboxCrs : query.BboxSrs
-            };
+        if (selection != null)
+        {
             try
             {
-                return QueryPage(gpkg, filtered, layer);
+                return hits
+                    ? WfsFeatureCollectionWriter.ToHits(DdbWrapper.CountVector(gpkg, selection), internalFormat == "gml")
+                    : QueryPage(gpkg, selection, layer);
             }
-            catch (DdbException ex)
+            catch (DdbException ex) when (filter != null)
             {
                 _logger.LogWarning(ex, "WFS GetFeature: DroneDB could not evaluate {Where}; filtering in the Registry",
-                    filtered.Where);
-                return EvaluateFilterHere(gpkg, query, filter, layer);
+                    selection.Where);
             }
         }
 
-        return QueryPage(gpkg, query, layer);
+        return EvaluateFilterHere(gpkg, query, filter!, layer, hits);
     }
 
-    /// <summary>The page <paramref name="query"/> selects; GML with numberMatched from DroneDB's count.</summary>
+    /// <summary>The page <paramref name="query"/> selects; GML with numberMatched from DroneDB's count and the links
+    /// of the pages around it.</summary>
     private string QueryPage(string gpkg, VectorQuery query, OgcLayerDto layer)
     {
         var raw = DdbWrapper.QueryVector(gpkg, query);
         if (query.OutputFormat != "gml") return raw;
-        return WfsFeatureCollectionWriter.ToFeatureCollection(raw, layer.Name, DdbWrapper.CountVector(gpkg, query));
+        var matched = DdbWrapper.CountVector(gpkg, query);
+        return WfsFeatureCollectionWriter.ToFeatureCollection(raw, layer.Name, matched, PageLinks(query, matched));
     }
+
+    /// <summary>The next and previous pages of <paramref name="query"/>'s page of a request with
+    /// <paramref name="numberMatched"/> features (<see cref="WfsPaging.Links"/>).</summary>
+    private WfsPageLinks PageLinks(VectorQuery query, long numberMatched) =>
+        WfsPaging.Links(HttpContext?.HttpContext?.Request, query.StartIndex, query.MaxFeatures, numberMatched);
 
     /// <summary>
     /// The SQL form of <paramref name="filter"/> for the layer, or null when DroneDB cannot evaluate it
@@ -119,17 +141,21 @@ public class WfsFeatureQuery : OgcManagerBase
 
     /// <summary>
     /// A filter DroneDB cannot evaluate: up to 10 000 features are read as GML and filtered here,
-    /// then <paramref name="query"/>'s page of the matches is returned in its format.
+    /// then <paramref name="query"/>'s page of the matches is returned in its format (their number with
+    /// <paramref name="hits"/>).
     /// </summary>
-    private string EvaluateFilterHere(string gpkg, VectorQuery query, XmlElement filter, OgcLayerDto layer)
+    private string EvaluateFilterHere(string gpkg, VectorQuery query, XmlElement filter, OgcLayerDto layer, bool hits)
     {
         var all = DdbWrapper.QueryVector(gpkg, query with { MaxFeatures = 10000, StartIndex = 0, OutputFormat = "gml" });
         var collection = new XmlDocument();
         collection.LoadXml(WfsFeatureCollectionWriter.ToFeatureCollection(all, layer.Name));
         var matches = WfsLocalFilter.FilterMembers(collection, filter);
 
+        if (hits)
+            return WfsFeatureCollectionWriter.ToHits(matches.Count, query.OutputFormat == "gml");
         if (query.OutputFormat == "gml")
-            return WfsLocalFilter.PageMembers(collection, matches, query.StartIndex, query.MaxFeatures);
+            return WfsLocalFilter.PageMembers(collection, matches, query.StartIndex, query.MaxFeatures,
+                PageLinks(query, matches.Count));
 
         // Other formats are written by DroneDB: read the page of matches by feature id
         var page = matches.Skip(query.StartIndex).Take(query.MaxFeatures)
@@ -161,18 +187,19 @@ public class WfsFeatureQuery : OgcManagerBase
 
     public async Task<string> GetPropertyValueAsync(string orgSlug, string dsSlug, string typeName,
         string valueReference, int count, int startIndex, string outputFormat,
-        string? resourceId = null, string? filterXml = null, CancellationToken ct = default)
+        string? resourceId = null, string? filterXml = null, bool hits = false, CancellationToken ct = default)
     {
         WfsConformance.ValidateOutputFormat(outputFormat, WfsConformance.GmlFormats);
         if (string.IsNullOrWhiteSpace(valueReference))
             throw new OgcException("InvalidParameterValue", "valueReference is required", 400, "valueReference");
         var fc = await GetFeatureAsync(orgSlug, dsSlug, typeName, null, null, count, startIndex,
-            WfsConformance.DefaultOutputFormat, resourceId, filterXml, ct);
+            WfsConformance.DefaultOutputFormat, resourceId, filterXml, hits, ct);
         return TransformToValueCollection(fc, valueReference);
     }
 
     /// <summary>Transforms a wfs:FeatureCollection (string) into a wfs:ValueCollection
-    /// where each wfs:member contains the value of the requested property reference.
+    /// where each wfs:member contains the value of the requested property reference, with the
+    /// numberMatched and the page links of the collection.
     /// Supported references: "@gml:id", local property name, prefixed "ddb:foo".</summary>
     private static string TransformToValueCollection(string fcXml, string valueReference)
     {
@@ -206,8 +233,13 @@ public class WfsFeatureQuery : OgcManagerBase
                 returned++;
             }
         }
-        sb.Append(" numberMatched=\"").Append(returned)
-          .Append("\" numberReturned=\"").Append(returned).Append("\">");
+        var matched = root?.GetAttribute("numberMatched");
+        sb.Append(" numberMatched=\"").Append(string.IsNullOrEmpty(matched) ? returned.ToString(CultureInfo.InvariantCulture) : matched)
+          .Append("\" numberReturned=\"").Append(returned.ToString(CultureInfo.InvariantCulture)).Append('"');
+        foreach (var link in new[] { "next", "previous" })
+            if (root?.GetAttribute(link) is { Length: > 0 } url)
+                sb.Append(' ').Append(link).Append("=\"").Append(System.Security.SecurityElement.Escape(url)).Append('"');
+        sb.Append('>');
         foreach (var v in members)
         {
             sb.Append("<wfs:member>")

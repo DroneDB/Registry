@@ -93,10 +93,12 @@ internal static class WfsLocalFilter
 
     /// <summary>
     /// <paramref name="collection"/> with only the page [startIndex, startIndex + count) of
-    /// <paramref name="matches"/>: numberMatched counts every match, numberReturned the page. The
-    /// features keep the ddbSeq of the unfiltered collection, which filters may have referenced.
+    /// <paramref name="matches"/>: numberMatched counts every match, numberReturned the page, with the
+    /// <paramref name="links"/> of the pages around it. The features keep the ddbSeq of the unfiltered
+    /// collection, which filters may have referenced.
     /// </summary>
-    internal static string PageMembers(XmlDocument collection, List<XmlElement> matches, int startIndex, int count)
+    internal static string PageMembers(XmlDocument collection, List<XmlElement> matches, int startIndex, int count,
+        WfsPageLinks? links = null)
     {
         var root = collection.DocumentElement!;
         var page = matches.Skip(startIndex).Take(count).ToHashSet();
@@ -105,6 +107,10 @@ internal static class WfsLocalFilter
                 root.RemoveChild(member);
         root.SetAttribute("numberReturned", page.Count.ToString(CultureInfo.InvariantCulture));
         root.SetAttribute("numberMatched", matches.Count.ToString(CultureInfo.InvariantCulture));
+        if (links?.Next != null)
+            root.SetAttribute("next", links.Next);
+        if (links?.Previous != null)
+            root.SetAttribute("previous", links.Previous);
 
         using var ms = new MemoryStream();
         using (var xw = XmlWriter.Create(ms, new XmlWriterSettings { Indent = false, OmitXmlDeclaration = false, Encoding = new UTF8Encoding(false) }))
