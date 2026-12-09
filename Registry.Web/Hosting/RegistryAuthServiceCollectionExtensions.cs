@@ -19,6 +19,7 @@ using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
+using Serilog.Core;
 
 namespace Registry.Web.Hosting;
 
@@ -80,6 +81,8 @@ public static class RegistryAuthServiceCollectionExtensions
 
         services.AddAuthorization(options => options.AddRegistryPolicies());
         services.AddScoped<SecurityStampJwtEvents>();
+        // A refused token is the handler's one line with its reason, without its other record that carries the stack
+        services.AddSingleton<ILogEventFilter, BearerTokenRefusalLog>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PresentedTokenAuthorizationHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, RegistryAuthorizationResultHandler>();
