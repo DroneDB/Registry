@@ -18,6 +18,7 @@ public static class PermissionMatrixTable
         {
             ["dataset.read"] = OrganizationPermissions.ReadOnly,
             ["entry.copyToDataset"] = OrganizationPermissions.ReadOnly,
+            ["task.read"] = OrganizationPermissions.ReadOnly,
             ["dataset.create"] = OrganizationPermissions.ReadWrite,
             ["entry.upload"] = OrganizationPermissions.ReadWrite,
             ["entry.createFolder"] = OrganizationPermissions.ReadWrite,

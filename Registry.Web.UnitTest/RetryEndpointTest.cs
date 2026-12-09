@@ -107,7 +107,7 @@ public class RetryEndpointTest : IDisposable
             new TaskRetry(authorizer, processor, writer,
                 new TaskWriteRecordStore(_db, new Mock<IRecordCache>().Object, NullLogger<TaskWriteRecordStore>.Instance),
                 NullLogger<TaskRetry>.Instance),
-            access);
+            authorizer);
     }
 
     [TearDown]

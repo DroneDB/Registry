@@ -1844,6 +1844,25 @@ public class PermissionMatrixTest : TestBase
         }
     }
 
+    // The public read of a public organization is the read of the organization and its public datasets, not an action
+    // of the matrix: the tasks of its datasets, which name the users who started and cancelled them, are for its members
+    [TestCase(Who.Anonymous, false)]
+    [TestCase(Who.NonMember, false)]
+    [TestCase(Who.DeactivatedMember, false)]
+    [TestCase(Who.ReadOnly, true)]
+    [TestCase(Who.AdminMember, true)]
+    [TestCase(Who.Owner, true)]
+    [TestCase(Who.SystemAdmin, true)]
+    public async Task TaskRead_OnAPublicOrganization_IsForItsMembers(Who who, bool expected)
+    {
+        var control = CreateOrgAccessControl();
+
+        (await control.CanAccessOrganization(_publicOrg, PermissionMatrix.TaskRead, UserOf(who)?.Id))
+            .ShouldBe(expected, who.ToString());
+        if (who is Who.Anonymous or Who.NonMember)
+            (await control.CanAccessOrganization(_publicOrg, AccessType.Read, UserOf(who)?.Id)).ShouldBeTrue(who.ToString());
+    }
+
     [Test]
     public async Task TheOwnerOfThePublicOrganization_IsRefusedItsDeletion_AndOnlyThat()
     {

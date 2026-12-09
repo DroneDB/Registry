@@ -374,6 +374,7 @@ public sealed class PermissionMatrixHttpTests : IDisposable
     [
         new(PermissionMatrix.DatasetRead, "GET dataset", w => new HttpRequestMessage(HttpMethod.Get, Ds(w))),
         new(PermissionMatrix.EntryCopyToDataset, "POST transfer keepSource=true", w => Transfer(w, keepSource: true)),
+        new(PermissionMatrix.TaskRead, "GET tasks", w => new HttpRequestMessage(HttpMethod.Get, Ds(w) + "/tasks")),
         new(PermissionMatrix.DatasetCreate, "POST dataset", w => Form(HttpMethod.Post, $"/orgs/{w.Org}/ds",
             ("slug", "pmx-created"), ("name", "Created"), ("visibility", "1"))),
         new(PermissionMatrix.EntryUpload, "POST obj (file)", Upload),
@@ -629,6 +630,101 @@ public sealed class PermissionMatrixHttpTests : IDisposable
         JsonNode.Parse(body)!["detail"]!.GetValue<string>().ShouldBe(detail);
         Indexed(world.DsFolder, "a.txt").ShouldBeTrue();
     }
+
+    #region Reading the tasks of a dataset
+
+    private const string TaskReadRefusal =
+        "The current user is not allowed to read the tasks of the datasets of this organization: only its members can";
+
+    // A task of the case's dataset: of a user (null: of no user) and of a tool
+    private async Task<string> AddTaskAsync(World world, string? userName, string toolId)
+    {
+        var jobId = $"pmx-task-{Guid.NewGuid():N}";
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
+        context.JobIndices.Add(new JobIndex
+        {
+            JobId = jobId, OrgSlug = world.Org, DsSlug = world.Ds, ToolId = toolId, ToolVersion = "1",
+            UserId = userName is null ? null : _ids[userName], CurrentState = "Succeeded",
+            CreatedAtUtc = DateTime.UtcNow, LastStateChangeUtc = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+        return jobId;
+    }
+
+    /// <summary>
+    /// The tasks of a public dataset name the users who started and cancelled them: their list, the stream of their
+    /// changes, a task and its log are for the members of the organization. A visitor is refused with 401 and a
+    /// signed-in user who is not a member with 403, with the text of the row; the dataset itself stays readable.
+    /// </summary>
+    [TestCase("/tasks")]
+    [TestCase("/tasks/events")]
+    [TestCase("/tasks/{system}")]
+    [TestCase("/tasks/{system}/log")]
+    [TestCase("/tasks/{owner}")]
+    public async Task TheTasksOfAPublicDataset_AreRefusedToWhoIsNotAMember(string suffix)
+    {
+        var world = await NewWorldAsync();
+        var path = Ds(world) + suffix
+            .Replace("{system}", await AddTaskAsync(world, null, "build"), StringComparison.Ordinal)
+            .Replace("{owner}", await AddTaskAsync(world, OwnerUser, "raster-export"), StringComparison.Ordinal);
+
+        foreach (var (actor, expected) in new[] { (Actor.Visitor, 401), (Actor.Outsider, 403) })
+        {
+            var (status, body) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, path), actor);
+
+            status.ShouldBe(expected, $"{suffix} as {actor}: {body}");
+            JsonNode.Parse(body)!["detail"]!.GetValue<string>().ShouldBe(TaskReadRefusal);
+        }
+
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world)), Actor.Visitor)).Status.ShouldBe(200);
+        _logs.Records.ShouldContain(r => r.Level == LogLevel.Information &&
+                                         r.Message.StartsWith("Refused \"task.read\"", StringComparison.Ordinal) &&
+                                         r.Message.Contains(OutsiderUser));
+    }
+
+    [TestCase(Actor.ReadOnly)]
+    [TestCase(Actor.Owner)]
+    [TestCase(Actor.ServerAdmin)]
+    public async Task AMember_ReadsTheTasks_AndATaskOfNoUser(Actor actor)
+    {
+        var world = await NewWorldAsync();
+        var system = await AddTaskAsync(world, null, "build");
+
+        var (list, listBody) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks"), actor);
+        var (task, taskBody) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks/" + system), actor);
+        var (log, logBody) = await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + $"/tasks/{system}/log"), actor);
+
+        list.ShouldBe(200, listBody);
+        listBody.ShouldContain(system);
+        task.ShouldBe(200, taskBody);
+        log.ShouldBe(200, logBody);
+    }
+
+    // The caller who started a task of a read tool (an export of a public dataset) follows it without being a member:
+    // a signed-in user its own task, a visitor a task of no user of a read tool, as an anonymous export is
+    [Test]
+    public async Task WhoStartedATask_ReadsIt_WithoutBeingAMember()
+    {
+        var world = await NewWorldAsync();
+        var own = await AddTaskAsync(world, OutsiderUser, "raster-export");
+        var anonymous = await AddTaskAsync(world, null, "raster-export");
+
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks/" + own), Actor.Outsider))
+            .Status.ShouldBe(200);
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + $"/tasks/{own}/log"), Actor.Outsider))
+            .Status.ShouldBe(200);
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks/" + anonymous), Actor.Visitor))
+            .Status.ShouldBe(200);
+
+        // Not the task of somebody else, nor the anonymous one for a signed-in user
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks/" + own), Actor.Visitor))
+            .Status.ShouldBe(401);
+        (await SendAsync(new HttpRequestMessage(HttpMethod.Get, Ds(world) + "/tasks/" + anonymous), Actor.Outsider))
+            .Status.ShouldBe(403);
+    }
+
+    #endregion
 
     #region Transfers
 

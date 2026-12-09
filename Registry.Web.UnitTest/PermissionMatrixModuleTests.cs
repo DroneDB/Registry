@@ -24,6 +24,7 @@ public sealed class PermissionMatrixModuleTests
     [
         ("dataset.read", PermissionScope.Dataset, Capability.Read),
         ("entry.copyToDataset", PermissionScope.Dataset, Capability.Read),
+        ("task.read", PermissionScope.Organization, Capability.Read),
         ("dataset.create", PermissionScope.Organization, Capability.Write),
         ("entry.upload", PermissionScope.Dataset, Capability.Write),
         ("entry.createFolder", PermissionScope.Dataset, Capability.Write),

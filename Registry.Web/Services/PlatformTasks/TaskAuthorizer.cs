@@ -60,14 +60,32 @@ public sealed class TaskAuthorizer
         _access.ResolveAsync(orgSlug, dsSlug, access, ct: ct);
 
     /// <summary>
-    /// The dataset of the tasks, once the caller may do <paramref name="action"/> to it (a row of the permission matrix:
-    /// a read of the tasks is <see cref="PermissionMatrix.DatasetRead"/>).
+    /// The dataset of the tasks, once the caller may do <paramref name="action"/> to it (a row of the permission matrix
+    /// of the dataset scope). A read of the tasks is <see cref="ResolveTasksAsync"/>.
     /// </summary>
     /// <exception cref="NotFoundException">The dataset does not exist.</exception>
     /// <exception cref="ForbiddenException">The caller may not do the action.</exception>
     public Task<DatasetAccess> ResolveDatasetAsync(string orgSlug, string dsSlug, PermissionAction action,
         CancellationToken ct) =>
         _access.ResolveAsync(orgSlug, dsSlug, action, ct: ct);
+
+    /// <summary>
+    /// The dataset whose tasks the caller reads (their list, the stream of their changes), once the caller may read the
+    /// dataset (<see cref="PermissionMatrix.DatasetRead"/>: a missing dataset is a 404, a private one refused as any read)
+    /// and its tasks (<see cref="PermissionMatrix.TaskRead"/>: a member of its organization, its owner or a server
+    /// administrator; a visitor is refused with 401, a signed-in user who is not a member with 403).
+    /// </summary>
+    /// <exception cref="NotFoundException">The dataset does not exist.</exception>
+    /// <exception cref="ForbiddenException">The caller may not read the dataset or its tasks.</exception>
+    public async Task<DatasetAccess> ResolveTasksAsync(string orgSlug, string dsSlug, CancellationToken ct)
+    {
+        var dataset = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
+        await EnsureMayReadTasksAsync(orgSlug, ct);
+        return dataset;
+    }
+
+    private async Task EnsureMayReadTasksAsync(string orgSlug, CancellationToken ct) =>
+        await _access.ResolveOrganizationAsync(orgSlug, PermissionMatrix.TaskRead, ct: ct);
 
     /// <summary>
     /// The delete check of a task that deletes sources (<see cref="TaskSourceDeletion"/>), for the request it was
@@ -83,40 +101,56 @@ public sealed class TaskAuthorizer
     /// </summary>
     /// <exception cref="NotFoundException">The dataset or the task does not exist.</exception>
     /// <exception cref="ForbiddenException">The caller owns neither the task nor the dataset.</exception>
-    public Task<JobIndex> LoadAsync(string orgSlug, string dsSlug, string id, AccessType access, CancellationToken ct) =>
-        LoadAsync(_access.ResolveAsync(orgSlug, dsSlug, access, ct: ct), orgSlug, dsSlug, id, ct);
-
-    /// <summary>
-    /// Resolves a task as <see cref="LoadAsync(string, string, string, AccessType, CancellationToken)"/> does, the dataset
-    /// access being a row of the permission matrix (a read of a task is <see cref="PermissionMatrix.DatasetRead"/>).
-    /// </summary>
-    /// <exception cref="NotFoundException">The dataset or the task does not exist.</exception>
-    /// <exception cref="ForbiddenException">The caller owns neither the task nor the dataset.</exception>
-    public Task<JobIndex> LoadAsync(string orgSlug, string dsSlug, string id, PermissionAction action,
-        CancellationToken ct) =>
-        LoadAsync(_access.ResolveAsync(orgSlug, dsSlug, action, ct: ct), orgSlug, dsSlug, id, ct);
-
-    // The task of the dataset the access check resolves, for its owner, the owner of the dataset or an admin, or anybody
-    // for a system task
-    private async Task<JobIndex> LoadAsync(Task<DatasetAccess> resolving, string orgSlug, string dsSlug, string id,
+    public async Task<JobIndex> LoadAsync(string orgSlug, string dsSlug, string id, AccessType access,
         CancellationToken ct)
     {
-        // A missing/unknown dataset surfaces as an unhandled exception; the global
-        // classifier maps it to the same 404 the per-action build used to produce.
-        var ds = (await resolving).Dataset;
-
-        var job = await _query.GetByJobIdAsync(orgSlug, dsSlug, id, ct)
-                  ?? throw new NotFoundException("Task not found");
-
-        // Ownership: owner, dataset owner/admin, or system task.
-        var user = await _authManager.GetCurrentUser();
-        var isOwner = job.UserId is null
-                      || (user is not null && job.UserId == user.Id)
-                      || await _authManager.IsOwnerOrAdmin(ds);
-        if (!isOwner)
-            throw new ForbiddenException(NotYoursMessage, noRetry: false);
-
+        var ds = (await _access.ResolveAsync(orgSlug, dsSlug, access, ct: ct)).Dataset;
+        var job = await FindAsync(orgSlug, dsSlug, id, ct);
+        await EnsureMayTouchAsync(job, ds, await CurrentUserIdAsync());
         return job;
+    }
+
+    /// <summary>
+    /// Resolves a task to read (its status, its log, its result). The caller who started it reads it: a signed-in user
+    /// the task of its own, an anonymous caller a task of no user of a tool that needs only read access (what an
+    /// anonymous run of an export is). Any other task is read by the members of the organization
+    /// (<see cref="PermissionMatrix.TaskRead"/>: 401 for a visitor, 403 for a signed-in user who is not a member), by the
+    /// rule of <see cref="LoadAsync(string, string, string, AccessType, CancellationToken)"/>.
+    /// </summary>
+    /// <exception cref="NotFoundException">The dataset or the task does not exist.</exception>
+    /// <exception cref="ForbiddenException">The caller may not read the tasks of the dataset, or owns neither the task
+    /// nor the dataset.</exception>
+    public async Task<JobIndex> LoadToReadAsync(string orgSlug, string dsSlug, string id, CancellationToken ct)
+    {
+        var ds = (await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct)).Dataset;
+        var job = await FindAsync(orgSlug, dsSlug, id, ct);
+        var userId = await CurrentUserIdAsync();
+        if (StartedBy(job, userId))
+            return job;
+
+        await EnsureMayReadTasksAsync(orgSlug, ct);
+        await EnsureMayTouchAsync(job, ds, userId);
+        return job;
+    }
+
+    // A missing/unknown dataset surfaces as an unhandled exception; the global classifier maps it to a 404
+    private async Task<JobIndex> FindAsync(string orgSlug, string dsSlug, string id, CancellationToken ct) =>
+        await _query.GetByJobIdAsync(orgSlug, dsSlug, id, ct) ?? throw new NotFoundException("Task not found");
+
+    // Whether the caller started the task: its user, or for an anonymous caller a task of no user of a read tool
+    private bool StartedBy(JobIndex job, string? userId) =>
+        userId is not null
+            ? job.UserId == userId
+            : job.UserId is null && job.ToolId is not null && ReadTools.Contains(job.ToolId);
+
+    // Ownership: the task's owner, the dataset's owner or an admin, or anybody for a system task
+    private async Task EnsureMayTouchAsync(JobIndex job, Dataset ds, string? userId)
+    {
+        var mayTouch = job.UserId is null
+                       || (userId is not null && job.UserId == userId)
+                       || await _authManager.IsOwnerOrAdmin(ds);
+        if (!mayTouch)
+            throw new ForbiddenException(NotYoursMessage, noRetry: false);
     }
 
     /// <summary>

@@ -20,17 +20,17 @@ public sealed class TasksManager : ITasksManager
     private readonly TaskHistory _history;
     private readonly TaskLifecycle _lifecycle;
     private readonly TaskRetry _retry;
-    private readonly IDatasetAccessResolver _access;
+    private readonly TaskAuthorizer _authorizer;
     private readonly ITaskChangeNotifier? _changes;
 
     public TasksManager(TaskSubmission submission, TaskHistory history, TaskLifecycle lifecycle, TaskRetry retry,
-        IDatasetAccessResolver access, ITaskChangeNotifier? changes = null)
+        TaskAuthorizer authorizer, ITaskChangeNotifier? changes = null)
     {
         _submission = submission;
         _history = history;
         _lifecycle = lifecycle;
         _retry = retry;
-        _access = access;
+        _authorizer = authorizer;
         _changes = changes;
     }
 
@@ -46,7 +46,8 @@ public sealed class TasksManager : ITasksManager
 
     public async Task<IDisposable> SubscribeAsync(string orgSlug, string dsSlug, Action onChange)
     {
-        await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead);
+        // The changes of the tasks are a read of the tasks: for the members of the organization
+        await _authorizer.ResolveTasksAsync(orgSlug, dsSlug, CancellationToken.None);
 
         return _changes?.Subscribe(orgSlug, dsSlug, onChange)
                ?? throw new InvalidOperationException("Task change notifications are not configured");

@@ -33,17 +33,20 @@ public class OrganizationAccessControl : AccessControlBase
     public Task<bool> CanAccessOrganization(Organization org, AccessType access, string? userId)
     {
         var capability = CapabilityOf(access);
-        return CanAccessOrganization(org, capability, deletesOrganization: capability == Capability.Delete, userId);
+        return CanAccessOrganization(org, capability, deletesOrganization: capability == Capability.Delete,
+            publicRead: true, userId);
     }
 
     /// <summary>
     /// Whether the user may do <paramref name="action"/> to the organization. The rules that are not levels are here and
-    /// apply to every action, in this order: a deactivated account, the public read, a server administrator, the owner
+    /// apply to every action, in this order: a deactivated account, a server administrator, the owner
     /// (who may do every action except <see cref="PermissionMatrix.OrganizationDelete"/> in the <c>public</c>
     /// organization: it keeps <see cref="PermissionMatrix.OrganizationEdit"/>,
     /// <see cref="PermissionMatrix.OrganizationManageMembers"/> and <see cref="PermissionMatrix.DatasetCreate"/>, and
     /// every action on its datasets, deletes included, which <see cref="DatasetAccessControl"/> judges), and the level of
-    /// a member against the capability of the action.
+    /// a member against the capability of the action. The public read of a public organization grants no action: it is
+    /// the read of the organization (<see cref="AccessType.Read"/>), and an action of the organization scope, such as
+    /// <see cref="PermissionMatrix.TaskRead"/>, is for its members.
     /// </summary>
     /// <param name="userId">Id of an existing user, or null for anonymous access</param>
     public Task<bool> CanAccessOrganization(Organization org, PermissionAction action, string? userId)
@@ -51,12 +54,13 @@ public class OrganizationAccessControl : AccessControlBase
         ArgumentNullException.ThrowIfNull(action);
 
         return CanAccessOrganization(org, action.Capability,
-            deletesOrganization: action == PermissionMatrix.OrganizationDelete, userId);
+            deletesOrganization: action == PermissionMatrix.OrganizationDelete, publicRead: false, userId);
     }
 
-    // deletesOrganization: the request deletes the organization, which the owner of the public organization may not do
+    // deletesOrganization: the request deletes the organization, which the owner of the public organization may not do.
+    // publicRead: a read of a public organization is granted to anyone (the read of the organization, not an action)
     private async Task<bool> CanAccessOrganization(Organization org, Capability capability, bool deletesOrganization,
-        string? userId)
+        bool publicRead, string? userId)
     {
         ArgumentNullException.ThrowIfNull(org);
 
@@ -67,7 +71,7 @@ public class OrganizationAccessControl : AccessControlBase
             return false;
 
         // Public read: anyone, signed in or not, reads a Public organization while its owner is active (D-003)
-        if (capability == Capability.Read && org.IsPublic && await IsOwnerActive(org.OwnerId))
+        if (publicRead && capability == Capability.Read && org.IsPublic && await IsOwnerActive(org.OwnerId))
             return true;
 
         // Anonymous users have no other access

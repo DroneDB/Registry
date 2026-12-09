@@ -48,7 +48,9 @@ public sealed record PermissionAction(string Id, PermissionScope Scope, Capabili
 /// A call site names its action here and takes the capability from the row, never an <see cref="AccessType"/>
 /// of its own. The Hub reads the same rows from the module generated from this class
 /// (<see cref="PermissionMatrixModule"/>). Access rules that are not levels (a deactivated account, a public
-/// organization, a server admin, the owner) stay in the access resolver and apply to every row.
+/// organization, a server admin, the owner) stay in the access resolver and apply to every row, except the public read
+/// of an organization, which is the read of the organization and its public datasets and grants no row of the
+/// organization scope: those are for its members.
 /// </summary>
 public static class PermissionMatrix
 {
@@ -59,6 +61,15 @@ public static class PermissionMatrix
     /// <summary>Copy entries to another dataset (the source is only read).</summary>
     public static readonly PermissionAction EntryCopyToDataset = new("entry.copyToDataset", PermissionScope.Dataset, Capability.Read,
         "copy files from this dataset");
+
+    /// <summary>
+    /// Read the tasks of a dataset of the organization: their list, a task, its log and the stream of their changes. The
+    /// members of the organization only (any level), its owner and the server administrators: a task names the users who
+    /// started and cancelled it, which a reader of a public dataset does not see. A caller still reads the task it started
+    /// itself (the status and the result of its own export).
+    /// </summary>
+    public static readonly PermissionAction TaskRead = new("task.read", PermissionScope.Organization, Capability.Read,
+        "read the tasks of the datasets of this organization: only its members can");
 
     /// <summary>Create a dataset in the organization, or import one.</summary>
     public static readonly PermissionAction DatasetCreate = new("dataset.create", PermissionScope.Organization, Capability.Write,
@@ -115,7 +126,7 @@ public static class PermissionMatrix
     /// <summary>Every row, in the order the Hub module lists them.</summary>
     public static IReadOnlyList<PermissionAction> All { get; } =
     [
-        DatasetRead, EntryCopyToDataset, DatasetCreate, EntryUpload, EntryCreateFolder, EntryEdit, EntryMove, EntryBuild,
+        DatasetRead, EntryCopyToDataset, TaskRead, DatasetCreate, EntryUpload, EntryCreateFolder, EntryEdit, EntryMove, EntryBuild,
         DatasetEdit, EntryDelete, EntryDeleteSource, DatasetDelete, OrganizationEdit, OrganizationManageMembers,
         OrganizationDelete
     ];
