@@ -154,15 +154,18 @@ public class WfsFeatureCollectionWriterTests : TestBase
         var gml = BuildOgrGml(features);
         var inputMb = Encoding.UTF8.GetByteCount(gml) / (1024.0 * 1024.0);
 
+        // The steady state of a server that answers WFS requests: the warm-up fills the shared buffer
+        // pools the reader and writer rent from. No forced collection before the measure: a full
+        // collection under memory pressure empties those pools, and the measured run then counts
+        // refilling them (69 MB instead of 37 MB for this input, whatever the runtime); an allocation
+        // counter needs no collection. The rewrite runs on this thread only, so this thread's counter
+        // is the measure (the process's also counts the background work other tests leave running).
         WfsFeatureCollectionWriter.ToFeatureCollection(gml, "A010101.shp"); // warm-up
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var before = GC.GetAllocatedBytesForCurrentThread();
         var sw = Stopwatch.StartNew();
         var output = WfsFeatureCollectionWriter.ToFeatureCollection(gml, "A010101.shp");
         sw.Stop();
-        var allocatedMb = (GC.GetTotalAllocatedBytes(precise: true) - before) / (1024.0 * 1024.0);
+        var allocatedMb = (GC.GetAllocatedBytesForCurrentThread() - before) / (1024.0 * 1024.0);
 
         TestContext.Out.WriteLine(
             $"input {inputMb:F1} MB GML ({features} features) -> {Encoding.UTF8.GetByteCount(output) / (1024.0 * 1024.0):F1} MB; " +
