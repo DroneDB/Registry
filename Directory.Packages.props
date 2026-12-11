@@ -8,6 +8,9 @@
         Packages that ship together move together, so they share one version property:
           - DotNetPackagesVersion: ASP.NET Core, EF Core and Microsoft.Extensions.* packages
             of the .NET 10 servicing train (EF Core packages must all have the same version).
+            The SDK in global.json moves with it: the published app is self-contained and
+            carries the runtime of that SDK, so its runtime must be this version too
+            (scripts/check-dotnet-runtime.sh checks the built image).
           - HangfireVersion, AspNetCoreHealthChecksVersion and SkiaSharpVersion: the packages
             of one family (SkiaSharp and its native assets must match).
         Packages whose assemblies ship in the shared framework (Microsoft.NETCore.App or
@@ -21,7 +24,7 @@
     <PropertyGroup>
         <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
         <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-        <DotNetPackagesVersion>10.0.14</DotNetPackagesVersion>
+        <DotNetPackagesVersion>10.0.16</DotNetPackagesVersion>
         <HangfireVersion>1.8.25</HangfireVersion>
         <AspNetCoreHealthChecksVersion>9.0.0</AspNetCoreHealthChecksVersion>
         <SkiaSharpVersion>4.154.0</SkiaSharpVersion>
@@ -102,6 +105,13 @@
             connects to SQL Server, but the package ships with it; 4.9.1 is the last fixed version.
         -->
         <PackageVersion Include="System.Data.SqlClient" Version="4.9.1" />
+        <!--
+            Microsoft.IdentityModel.Tokens 8.x (up to 8.25.0, through JwtBearer and
+            System.IdentityModel.Tokens.Jwt) depends on Microsoft.Bcl.Cryptography 10.0.2, which has a
+            denial of service fixed in the .NET 10.0.16 release (GHSA-jhxf-6qff-p2jg, CVE-2026-128145).
+            It belongs to the .NET servicing train, so it follows DotNetPackagesVersion.
+        -->
+        <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(DotNetPackagesVersion)" />
     </ItemGroup>
 
     <!-- Tests -->

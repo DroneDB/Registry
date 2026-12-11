@@ -68,6 +68,11 @@ jobs:
       - name: Image digest
         run: echo ${{ steps.docker_build.outputs.digest }}
 
+      - name: Check the .NET runtime in the image
+        # The app is self-contained: it carries the runtime of the SDK in global.json, which must be
+        # the release of the packages (DotNetPackagesVersion), or the image misses its security fixes.
+        run: scripts/check-dotnet-runtime.sh '${{ fromJSON(steps.docker_meta.outputs.json).tags[0] }}'
+
       - name: Check that the image confines gdal-util
         # libddb reads the files of users in the workers of gdal-util, which confine themselves with
         # Landlock, seccomp and resource limits. Every layer must be active in a container with
