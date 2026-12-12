@@ -2636,8 +2636,8 @@
       {
         "name": "Misc",
         "title": "Miscellaneous",
-        "description": "Worker threads, CORS origins, external URL override, random name length, and data protection keys.",
-        "isActive": true,
+        "description": "Worker threads, CORS origins, external URL override, random name length, storage limiter and monitor token.",
+        "isActive": false,
         "fields": [
           {
             "key": "WorkerThreads",
@@ -2731,20 +2731,6 @@
             "isSet": false,
             "description": "Enables per-user storage quota enforcement.",
             "fieldType": "bool",
-            "enumOptions": null,
-            "sensitive": false,
-            "minValue": null,
-            "maxValue": null,
-            "unit": null
-          },
-          {
-            "key": "DataProtectionKeysPath",
-            "displayName": "Data Protection Keys Path",
-            "currentValue": "<root>/dp-keys",
-            "defaultValue": null,
-            "isSet": false,
-            "description": "Path to shared directory for ASP.NET Core Data Protection keys. Required when processing node runs separately without Redis.",
-            "fieldType": "text",
             "enumOptions": null,
             "sensitive": false,
             "minValue": null,

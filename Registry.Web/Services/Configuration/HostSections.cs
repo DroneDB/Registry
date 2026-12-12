@@ -81,12 +81,10 @@ public sealed class HostSections : IConfigurationSectionBuilder
         var httpDefault = _view.Shipped<HttpHostOptions>();
         var share = _view.Configured<ShareOptions>();
         var shareDefault = _view.Shipped<ShareOptions>();
-        var storage = _view.Configured<StorageOptions>();
-        var storageDefault = _view.Shipped<StorageOptions>();
         var token = _view.Configured<AuthTokenOptions>();
         var tokenDefault = _view.Shipped<AuthTokenOptions>();
         return Section("Misc", "Miscellaneous",
-            "Worker threads, CORS origins, external URL override, random name length, and data protection keys.",
+            "Worker threads, CORS origins, external URL override, random name length, storage limiter and monitor token.",
             [
                 NumberField("WorkerThreads", "Worker Threads",
                     "Number of worker threads. 0 or -1 uses ASP.NET default.",
@@ -116,10 +114,6 @@ public sealed class HostSections : IConfigurationSectionBuilder
                 BoolField("EnableStorageLimiter", "Enable Storage Limiter",
                     "Enables per-user storage quota enforcement.",
                     account.EnableStorageLimiter, accountDefault.EnableStorageLimiter),
-
-                StringField("DataProtectionKeysPath", "Data Protection Keys Path",
-                    "Path to shared directory for ASP.NET Core Data Protection keys. Required when processing node runs separately without Redis.",
-                    storage.DataProtectionKeysPath, storageDefault.DataProtectionKeysPath),
 
                 SensitiveField("MonitorToken", "Monitor Token",
                     "Token for health check endpoints (/health, /quickhealth).",

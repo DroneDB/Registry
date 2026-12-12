@@ -32,9 +32,8 @@ public static class ImportServiceCollectionExtensions
     {
         var importSettings = configuration.GetRegistryOptions<ImportSettings>();
 
-        // Shared Data Protection key ring so the worker can decrypt credentials the web host encrypted.
-        services.AddSharedDataProtection(configuration.GetRegistryOptions<CachingOptions>(),
-            configuration.GetRegistryOptions<StorageOptions>());
+        // Shared Data Protection key ring (in the registry database) so the worker can decrypt credentials the web host encrypted.
+        services.AddSharedDataProtection();
 
         // HTTP client factory (idempotent if already registered by the host).
         services.AddHttpClient();

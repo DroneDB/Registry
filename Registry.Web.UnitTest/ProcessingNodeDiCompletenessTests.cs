@@ -7,14 +7,19 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Moq;
 using NUnit.Framework;
+using Registry.Web.Data;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
+using Registry.Web.Test.Support;
 using Registry.Web.Utilities;
 using Shouldly;
 
@@ -35,13 +40,13 @@ namespace Registry.Web.Test;
 public class ProcessingNodeDiCompletenessTests
 {
     private static ServiceProvider BuildNodeProvider(Action<IServiceCollection>? configure = null,
-        InstanceType? role = null, string? identityConnection = null)
+        InstanceType? role = null, string? identityConnection = null, string? registryConnection = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                // Registration-only; the Sqlite provider never opens this connection here.
-                ["ConnectionStrings:RegistryConnection"] = "Data Source=:memory:",
+                // Registration-only unless a test gives a database; the Sqlite provider never opens the default here.
+                ["ConnectionStrings:RegistryConnection"] = registryConnection ?? "Data Source=:memory:",
                 ["ConnectionStrings:IdentityConnection"] = identityConnection,
                 // The options are validated when a service reads them
                 ["AppSettings:DatasetsPath"] = "./datasets",
@@ -62,6 +67,18 @@ public class ProcessingNodeDiCompletenessTests
         services.AddSingleton<JobStorage>(new Hangfire.InMemory.InMemoryStorage());
         configure?.Invoke(services);
         return services.BuildServiceProvider();
+    }
+
+    [Test]
+    public void EveryJobHost_KeepsTheDataProtectionKeyRing_InTheRegistryDatabase()
+    {
+        // The keys encrypt the node tokens stored for months in the registry database: they live, and are backed up, with
+        // it. A process-local folder (the default) or the cache would lose them, and every stored token with them.
+        using var provider = BuildNodeProvider();
+
+        var repository = provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlRepository;
+
+        repository.ShouldBeOfType<EntityFrameworkCoreXmlRepository<RegistryContext>>();
     }
 
     [Test]
@@ -114,7 +131,9 @@ public class ProcessingNodeDiCompletenessTests
     [Test]
     public void ProcessingNode_RegistersTheServicesOfTheNodesUsersAdd()
     {
-        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode);
+        // The key ring is a table of the registry database, migrated as the web server migrates it
+        using var database = new KeyRingDatabase();
+        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode, registryConnection: database.ConnectionString);
         using var scope = provider.CreateScope();
 
         scope.ServiceProvider.GetRequiredService<NodeUrlPolicy>().ShouldNotBeNull();

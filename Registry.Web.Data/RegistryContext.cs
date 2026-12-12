@@ -1,9 +1,10 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Registry.Web.Data.Models;
 
 namespace Registry.Web.Data;
 
-public class RegistryContext : DbContext
+public class RegistryContext : DbContext, IDataProtectionKeyContext
 {
     public RegistryContext(DbContextOptions<RegistryContext> options)
         : base(options)
@@ -39,4 +40,11 @@ public class RegistryContext : DbContext
 
     /// <summary>The tokens users stored for the shared-token nodes of the configuration.</summary>
     public DbSet<UserNodeCredential> UserNodeCredentials => Set<UserNodeCredential>();
+
+    /// <summary>
+    /// The ASP.NET Core Data Protection key ring every host of a deployment shares (the web server, the processing nodes):
+    /// the keys that encrypt the stored node tokens, the credentials of queued imports and the account tokens of Identity.
+    /// It is kept with the data it protects, so it is backed up and restored with it; never in a cache.
+    /// </summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 }

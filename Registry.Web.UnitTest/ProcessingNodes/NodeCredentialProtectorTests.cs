@@ -1,20 +1,16 @@
 using System;
-using System.IO;
-using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using Registry.Web.Models.Configuration;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Import;
-using Registry.Web.Utilities;
+using Registry.Web.Test.Support;
 using Shouldly;
 
 namespace Registry.Web.Test.ProcessingNodes;
 
 /// <summary>
 /// The tokens of the nodes users add are stored encrypted, in a Data Protection purpose of their own, on the key ring every
-/// host shares: the host that runs a task decrypts what the web host encrypted, and a credential of the imports cannot be
-/// read as a node token.
+/// host shares in the registry database: the host that runs a task decrypts what the web host encrypted, and a credential
+/// of the imports cannot be read as a node token.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~NodeCredentialProtectorTests"
 /// </summary>
 [TestFixture]
@@ -22,17 +18,18 @@ public sealed class NodeCredentialProtectorTests
 {
     private const string Token = "9f1c6b7e-lightning-token-0123456789";
 
-    private static IDataProtectionProvider Process(string? keysPath) =>
-        new ServiceCollection()
-            .AddSharedDataProtection(new CachingOptions(), new StorageOptions { DataProtectionKeysPath = keysPath })
-            .BuildServiceProvider().GetRequiredService<IDataProtectionProvider>();
+    private KeyRingDatabase _database = null!;
 
-    private static string NewKeyFolder() => Path.Combine(Path.GetTempPath(), "keyring-" + Guid.NewGuid().ToString("N"));
+    [SetUp]
+    public void SetUp() => _database = new KeyRingDatabase();
+
+    [TearDown]
+    public void TearDown() => _database.Dispose();
 
     [Test]
     public void ATokenRoundTrips_AndTheCiphertextIsNotTheToken()
     {
-        var protector = new NodeCredentialProtector(Process(null));
+        var protector = new NodeCredentialProtector(_database.Process());
 
         var ciphertext = protector.Protect(Token);
 
@@ -44,51 +41,33 @@ public sealed class NodeCredentialProtectorTests
     [Test]
     public void TheCiphertextOfAToken_IsFarShorterThanTheColumnThatHoldsIt()
     {
-        var ciphertext = new NodeCredentialProtector(Process(null)).Protect(new string('t', 2000));
+        var ciphertext = new NodeCredentialProtector(_database.Process()).Protect(new string('t', 2000));
 
         ciphertext.Length.ShouldBeLessThan(8192);
     }
 
     [Test]
-    public void TheJobHost_DecryptsWhatTheWebHostEncrypted_WithTheSameKeyFolder()
+    public void TheJobHost_DecryptsWhatTheWebHostEncrypted_WithTheSameRegistryDatabase()
     {
-        var keys = NewKeyFolder();
-        try
-        {
-            var protectedByTheWebHost = new NodeCredentialProtector(Process(keys)).Protect(Token);
+        var protectedByTheWebHost = new NodeCredentialProtector(_database.Process()).Protect(Token);
 
-            new NodeCredentialProtector(Process(keys)).Unprotect(protectedByTheWebHost).ShouldBe(Token);
-        }
-        finally
-        {
-            if (Directory.Exists(keys))
-                Directory.Delete(keys, true);
-        }
+        new NodeCredentialProtector(_database.Process()).Unprotect(protectedByTheWebHost).ShouldBe(Token);
     }
 
     [Test]
-    public void AnotherKeyRing_CannotDecryptIt()
+    public void TheKeyRingOfAnotherDeployment_CannotDecryptIt()
     {
-        var keys = NewKeyFolder();
-        var otherKeys = NewKeyFolder();
-        try
-        {
-            var ciphertext = new NodeCredentialProtector(Process(keys)).Protect(Token);
+        using var otherDeployment = new KeyRingDatabase();
 
-            Should.Throw<Exception>(() => new NodeCredentialProtector(Process(otherKeys)).Unprotect(ciphertext));
-        }
-        finally
-        {
-            foreach (var folder in new[] { keys, otherKeys })
-                if (Directory.Exists(folder))
-                    Directory.Delete(folder, true);
-        }
+        var ciphertext = new NodeCredentialProtector(_database.Process()).Protect(Token);
+
+        Should.Throw<Exception>(() => new NodeCredentialProtector(otherDeployment.Process()).Unprotect(ciphertext));
     }
 
     [Test]
     public void TheTokenPurpose_IsNotTheImportPurpose_InEitherDirection()
     {
-        var provider = Process(null);
+        var provider = _database.Process();
         var node = new NodeCredentialProtector(provider);
         var import = new ImportCredentialProtector(provider);
 
@@ -100,7 +79,7 @@ public sealed class NodeCredentialProtectorTests
     [Test]
     public void AGarbledCiphertext_IsRefused_NotReturnedAsAToken()
     {
-        var protector = new NodeCredentialProtector(Process(null));
+        var protector = new NodeCredentialProtector(_database.Process());
 
         Should.Throw<Exception>(() => protector.Unprotect("not a ciphertext"));
     }

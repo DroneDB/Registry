@@ -263,7 +263,6 @@ public sealed class RegistryWebFactory : WebApplicationFactory<Program>
             ["AppSettings:DatasetsPath"] = Sub("datasets"),
             ["AppSettings:CachePath"] = Sub("cache"),
             ["AppSettings:TempPath"] = Sub("temp"),
-            ["AppSettings:DataProtectionKeysPath"] = Sub("dp-keys"),
             ["AppSettings:DefaultAdmin:Email"] = AdminEmail,
             ["AppSettings:DefaultAdmin:UserName"] = AdminUserName,
             ["AppSettings:DefaultAdmin:Password"] = AdminPassword,

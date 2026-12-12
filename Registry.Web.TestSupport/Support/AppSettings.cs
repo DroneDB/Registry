@@ -436,12 +436,4 @@ public class AppSettings
     /// Set to "disabled", "off", or "none" to remove the job.
     /// </summary>
     public string? IndexReconciliationCron { get; set; }
-
-    /// <summary>
-    /// Path to a shared directory for ASP.NET Core Data Protection key storage. Required when the
-    /// processing node runs in a separate process and Redis caching is not used, so the worker can
-    /// decrypt credentials the web host encrypted. When Redis is the cache provider the key ring is
-    /// shared via Redis instead and this can be left null.
-    /// </summary>
-    public string? DataProtectionKeysPath { get; set; }
 }
