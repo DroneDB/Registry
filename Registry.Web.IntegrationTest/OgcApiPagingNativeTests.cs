@@ -80,6 +80,8 @@ public class OgcApiPagingNativeTests
     [OneTimeTearDown]
     public void OneTimeTearDown()
     {
+        // libddb keeps the GeoPackages it queried open; on Windows an open file cannot be deleted
+        _wrapper.ReleaseConnections(_root);
         if (Directory.Exists(_root))
             Directory.Delete(_root, true);
     }
