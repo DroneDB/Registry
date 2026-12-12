@@ -31,7 +31,7 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("DataProtectionKeys");
+                    b.ToTable("DataProtectionKeys", (string)null);
                 });
 
             modelBuilder.Entity("Registry.Web.Data.Models.Batch", b =>
@@ -559,6 +559,52 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("OrganizationsUsers");
+                });
+
+            modelBuilder.Entity("Registry.Web.Data.Models.UploadReceiptRecord", b =>
+                {
+                    b.Property<string>("OrgSlug")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DsSlug")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UploadId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Results")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("OrgSlug", "DsSlug", "UploadId");
+
+                    b.HasIndex("UpdatedAtUtc");
+
+                    b.ToTable("UploadReceipts", (string)null);
                 });
 
             modelBuilder.Entity("Registry.Web.Data.Models.UserNodeCredential", b =>

@@ -48,7 +48,8 @@ public class UploadManagerTests
     private Mock<IDDB> _ddb = null!;
     private Mock<IDatasetIndexQueue> _queue = null!;
     private Mock<IDatasetChangeCoalescer> _changes = null!;
-    private DistributedUploadReceiptStore _receipts = null!;
+    private TestReceiptStore _receiptDb = null!;
+    private IUploadReceiptStore _receipts = null!;
     private AppSettings _settings = null!;
     private int _enqueues, _evaluations;
     private long _used, _limit = long.MaxValue;
@@ -100,14 +101,14 @@ public class UploadManagerTests
             });
 
         _changes = new Mock<IDatasetChangeCoalescer>();
-        _receipts = new DistributedUploadReceiptStore(
-            new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions())),
-            TestSettings.Options<UploadSettings>(Microsoft.Extensions.Options.Options.Create(_settings)));
+        _receiptDb = new TestReceiptStore();
+        _receipts = _receiptDb.Store;
     }
 
     [TearDown]
     public void TearDown()
     {
+        _receiptDb.Dispose();
         try { Directory.Delete(_root, true); } catch { /* ignore */ }
     }
 
@@ -604,6 +605,28 @@ public class UploadManagerTests
     }
 
     [Test]
+    public async Task Receipt_ARequestRefusedWhileAnotherRunsTheUpload_LeavesItsReceiptAsItIs()
+    {
+        // The refused request must not write the receipt of the running one: a Failed receipt would answer the client
+        // with 409 and let a third request take the id while the first still adds the file
+        var uploads = CreateManager();
+        const string id = "upload-held-elsewhere-0001";
+
+        using (var ctx = await uploads.BeginAsync(Org, Ds, 10, id))
+        {
+            await Should.ThrowAsync<ConflictException>(() => uploads.BeginAsync(Org, Ds, 10, id));
+            (await uploads.GetReceiptAsync(Org, Ds, id))!.State.ShouldBe(UploadReceiptState.Receiving);
+            await Should.ThrowAsync<ConflictException>(() => uploads.BeginAsync(Org, Ds, 10, id));
+
+            var file = await uploads.StreamAsync(ctx, new MemoryStream("one"u8.ToArray()));
+            await uploads.CommitAsync(ctx, "one.txt", file);
+        }
+
+        (await uploads.GetReceiptAsync(Org, Ds, id))!.State.ShouldBe(UploadReceiptState.Done);
+        _enqueues.ShouldBe(1);
+    }
+
+    [Test]
     public async Task Receipt_ClientThatWentAway_IsForgotten_SoTheUploadCanStartAgain()
     {
         var uploads = CreateManager();
@@ -615,6 +638,28 @@ public class UploadManagerTests
         (await uploads.GetReceiptAsync(Org, Ds, id)).ShouldBeNull();
         using var again = await uploads.BeginAsync(Org, Ds, 10, id);
         again.Receipt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Receipt_SurvivesARestartOfTheHost_SoARepeatedUploadIsNotAddedAgain()
+    {
+        // The receipt is a row of the registry database: a host that started again (or a cache that was emptied)
+        // still answers the client that lost the 201
+        const string id = "upload-before-restart-0001";
+        var uploads = CreateManager();
+        using (var ctx = await uploads.BeginAsync(Org, Ds, 10, id))
+        {
+            var file = await uploads.StreamAsync(ctx, new MemoryStream("one"u8.ToArray()));
+            await uploads.CommitAsync(ctx, "one.txt", file);
+        }
+
+        _receipts = _receiptDb.Restarted();
+        var restarted = CreateManager();
+
+        (await restarted.GetReceiptAsync(Org, Ds, id))!.State.ShouldBe(UploadReceiptState.Done);
+        using var again = await restarted.BeginAsync(Org, Ds, 10, id);
+        again.Receipt!.Results!.Single().Entry!.Path.ShouldBe("one.txt");
+        _enqueues.ShouldBe(1);
     }
 
     [Test]
@@ -754,33 +799,30 @@ public class UploadManagerTests
     public async Task Chunked_FirstChunksOfTwoFilesAtOnce_ThatDoNotFitTogether_AdmitOnlyOne()
     {
         _limit = 40;
-        var cache = new GatedCache();
-        _receipts = new DistributedUploadReceiptStore(cache,
-            TestSettings.Options<UploadSettings>(Microsoft.Extensions.Options.Options.Create(_settings)));
+        var gate = new GatedReceipts(_receipts);
+        _receipts = gate;
         var chunks = CreateChunks(CreateManager());
 
         var first = chunks.WriteChunkAsync(Org, Ds, Chunk(0), Body(0));
-        await cache.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Should.ThrowAsync<QuotaExceededException>(() => chunks.WriteChunkAsync(Org, Ds,
             new ChunkRequest("other-file-0001", 0, 3, 25, 10, "other.bin"), Body(0)));
 
-        cache.Release.SetResult();
+        gate.Release.SetResult();
         (await first).Received.ShouldBe([0]);
         Directory.GetDirectories(Path.Combine(_root, IDDB.UploadsFolderName, "chunks")).Length.ShouldBe(1);
     }
 
-    /// <summary>A distributed cache whose first removal waits for <see cref="Release"/>.</summary>
-    private sealed class GatedCache : IDistributedCache
+    /// <summary>A receipt store whose first removal waits for <see cref="Release"/>.</summary>
+    private sealed class GatedReceipts(IUploadReceiptStore inner) : IUploadReceiptStore
     {
-        private readonly MemoryDistributedCache _inner =
-            new(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
         private int _removals;
 
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task RemoveAsync(string key, CancellationToken token = default)
+        public async Task RemoveAsync(UploadReceiptKey key, CancellationToken ct = default)
         {
             if (Interlocked.Increment(ref _removals) == 1)
             {
@@ -788,17 +830,19 @@ public class UploadManagerTests
                 await Release.Task;
             }
 
-            await _inner.RemoveAsync(key, token);
+            await inner.RemoveAsync(key, ct);
         }
 
-        public byte[]? Get(string key) => _inner.Get(key);
-        public Task<byte[]?> GetAsync(string key, CancellationToken token = default) => _inner.GetAsync(key, token);
-        public void Set(string key, byte[] value, DistributedCacheEntryOptions options) => _inner.Set(key, value, options);
-        public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions options,
-            CancellationToken token = default) => _inner.SetAsync(key, value, options, token);
-        public void Refresh(string key) => _inner.Refresh(key);
-        public Task RefreshAsync(string key, CancellationToken token = default) => _inner.RefreshAsync(key, token);
-        public void Remove(string key) => _inner.Remove(key);
+        public Task<UploadReceipt?> ClaimAsync(UploadReceiptKey key, CancellationToken ct = default) =>
+            inner.ClaimAsync(key, ct);
+
+        public Task SetAsync(UploadReceiptKey key, UploadReceiptState state, IReadOnlyList<UploadPartResultDto>? results = null,
+            int? status = null, string? error = null, CancellationToken ct = default) =>
+            inner.SetAsync(key, state, results, status, error, ct);
+
+        public Task<bool> RenewAsync(UploadReceiptKey key, CancellationToken ct = default) => inner.RenewAsync(key, ct);
+        public Task<UploadReceipt?> GetAsync(UploadReceiptKey key, CancellationToken ct = default) => inner.GetAsync(key, ct);
+        public Task<int> RemoveExpiredAsync(CancellationToken ct = default) => inner.RemoveExpiredAsync(ct);
     }
 
     // ---- names that exist (FR-UPL-03, D-040)

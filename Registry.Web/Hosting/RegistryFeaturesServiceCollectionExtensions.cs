@@ -277,7 +277,6 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddSingleton<ChunkStore>();
         services.AddSingleton<UploadQuotaLedger>();
         services.AddScoped<UploadQuotaGuard>();
-        services.AddSingleton<DistributedUploadReceiptStore>();
         services.AddSingleton<DatasetChangeCoalescer>();
         services.AddSingleton<IDatasetChangeCoalescer>(sp => sp.GetRequiredService<DatasetChangeCoalescer>());
         services.AddHostedService(sp => sp.GetRequiredService<DatasetChangeCoalescer>());

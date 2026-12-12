@@ -4,8 +4,10 @@ using System.Threading.Tasks;
 using Hangfire;
 using Hangfire.Server;
 using Microsoft.Extensions.Logging;
+using Registry.Common;
 using Registry.Ports;
 using Registry.Web.Services.Jobs;
+using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Adapters;
@@ -13,7 +15,7 @@ namespace Registry.Web.Services.Adapters;
 /// <summary>
 /// Recurring service that runs DDB cleanup (entries + build artifacts) on every
 /// dataset of every organization, and deletes what interrupted uploads left behind
-/// (abandoned push folders and upload temp files). Scheduled via Hangfire (cron from
+/// (abandoned push folders and upload temp files) and the upload receipts past their lifetime. Scheduled via Hangfire (cron from
 /// <see cref="Registry.Web.Models.Configuration.JobScheduleOptions.DatasetCleanupCron"/>).
 /// </summary>
 /// <remarks>
@@ -28,6 +30,7 @@ public class RecurringDatasetCleanupService
     private readonly IDdbManager _ddbManager;
     private readonly IFileSystem _fileSystem;
     private readonly ChunkStore? _chunks;
+    private readonly IUploadReceiptStore? _receipts;
     private readonly TimeProvider _time;
     private readonly ILogger<RecurringDatasetCleanupService> _logger;
 
@@ -37,13 +40,15 @@ public class RecurringDatasetCleanupService
         IFileSystem fileSystem,
         ILogger<RecurringDatasetCleanupService> logger,
         TimeProvider? time = null,
-        ChunkStore? chunks = null)
+        ChunkStore? chunks = null,
+        IUploadReceiptStore? receipts = null)
     {
         _sweep = sweep ?? throw new ArgumentNullException(nameof(sweep));
         _ddbManager = ddbManager ?? throw new ArgumentNullException(nameof(ddbManager));
         _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         // None on a processing node (no upload is received there): the sweep removes through a store of its own
         _chunks = chunks;
+        _receipts = receipts;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _time = time ?? TimeProvider.System;
     }
@@ -82,6 +87,16 @@ public class RecurringDatasetCleanupService
 
         // The state in memory of uploads whose folder went without the store (a deleted dataset)
         _chunks?.PruneRemoved();
+
+        // The receipts of uploads past their lifetime (readers already ignore them)
+        var receipts = _receipts == null ? 0 : await BestEffort.GetAsync(() => _receipts.RemoveExpiredAsync(cancellationToken),
+            ex =>
+            {
+                console.Warning(ex, "Cannot delete the old upload receipts");
+                return 0;
+            }, cancellationToken);
+        if (receipts > 0)
+            console.Info("Deleted {Receipts} old upload receipts", receipts);
 
         console.Info("Recurring dataset cleanup completed: {Succeeded}/{Datasets} datasets processed, {Failed} failed, " +
                      "{Entries} entries removed, {Builds} build artifacts removed, {Uploads} abandoned uploads removed",

@@ -41,6 +41,9 @@ public class RegistryContext : DbContext, IDataProtectionKeyContext
     /// <summary>The tokens users stored for the shared-token nodes of the configuration.</summary>
     public DbSet<UserNodeCredential> UserNodeCredentials => Set<UserNodeCredential>();
 
+    /// <summary>The receipts of the uploads that carry a client id (the outcome a client that lost the answer asks for).</summary>
+    public DbSet<UploadReceiptRecord> UploadReceipts => Set<UploadReceiptRecord>();
+
     /// <summary>
     /// The ASP.NET Core Data Protection key ring every host of a deployment shares (the web server, the processing nodes):
     /// the keys that encrypt the stored node tokens, the credentials of queued imports and the account tokens of Identity.

@@ -18,6 +18,8 @@ internal static class ProviderModelFacets
     /// MySQL and MariaDB compare text without regard to letter case unless the column says otherwise, and SQLite compares it
     /// binary. The title key of a processing node is lowercased by the application, which is what tells two titles apart:
     /// its column compares binary on MySQL, so the unique index calls two keys the same only when the application does.
+    /// The id of an upload is the client's, compared as it is written (as SQLite and the application compare it): an id
+    /// that differs from another in letter case only is another upload.
     /// </summary>
     /// <param name="model">The model being built.</param>
     /// <param name="database">The database of the context, which says the provider.</param>
@@ -28,6 +30,9 @@ internal static class ProviderModelFacets
 
         model.FindEntityType(typeof(OrganizationProcessingNode))!
             .FindProperty(nameof(OrganizationProcessingNode.TitleKey))!
+            .SetCollation(MySqlBinaryCollation);
+        model.FindEntityType(typeof(UploadReceiptRecord))!
+            .FindProperty(nameof(UploadReceiptRecord.UploadId))!
             .SetCollation(MySqlBinaryCollation);
     }
 }

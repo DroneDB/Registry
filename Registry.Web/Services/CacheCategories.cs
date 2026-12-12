@@ -71,10 +71,6 @@ public static class CacheCategories
     /// </summary>
     public static string DatasetLocation(Guid internalRef, string fingerprint) => $"ds-location:v2:{internalRef}:{fingerprint}";
 
-    /// <summary>The receipt of an upload request (its outcome, for a client retrying after a lost answer).</summary>
-    public static string UploadReceipt(string orgSlug, string dsSlug, string uploadId) =>
-        $"upload-receipt-{orgSlug}-{dsSlug}-{uploadId}";
-
     /// <summary>The canonical first page of a dataset's task list.</summary>
     public static string TasksList(string orgSlug, string dsSlug) => $"{MagicStrings.TasksListCacheSeed}:{orgSlug}/{dsSlug}";
 

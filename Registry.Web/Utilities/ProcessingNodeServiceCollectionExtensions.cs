@@ -94,6 +94,10 @@ public static class ProcessingNodeServiceCollectionExtensions
         services.AddScoped<IndexReconciliationService>();
         services.AddScoped<AbandonedShareBatchesService>();
 
+        // The receipts of uploads, in the registry database: received by the web host, deleted when old by the nightly
+        // cleanup on whichever host runs it
+        services.AddSingleton<IUploadReceiptStore, DatabaseUploadReceiptStore>();
+
         // The job classes (Hangfire's DI activator creates them; registered so a missing dependency
         // fails the container validation, not the first run) and what they share
         services.AddScoped<DatasetSweep>();

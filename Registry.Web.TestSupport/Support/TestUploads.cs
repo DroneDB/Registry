@@ -1,7 +1,9 @@
+using System;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Registry.Ports;
 using Registry.Web.Data;
+using Registry.Web.Data.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Builds;
@@ -21,7 +23,7 @@ public static class TestUploads
 {
     public static UploadManager Create(IAuthManager auth, IDatasetAccessResolver access, IFileSystem fs,
         IOptions<ThumbnailOptions> thumbnailOptions, IOptions<ImportSettings> importSettings, BuildScheduler builds,
-        UploadQuotaGuard quota, IDatasetChangeCoalescer changes, DistributedUploadReceiptStore? receipts = null,
+        UploadQuotaGuard quota, IDatasetChangeCoalescer changes, IUploadReceiptStore? receipts = null,
         IDatasetIndexQueue? indexQueue = null, ThumbnailPrecomputeQueue? thumbnails = null)
     {
         var files = new UploadFiles(TestPaths.Policy, importSettings, TestScratch.Provider, fs,
@@ -34,6 +36,14 @@ public static class TestUploads
 
         return new UploadManager(auth, access, quota, tracker, indexer, files, committer);
     }
+
+    /// <summary>
+    /// The context of an upload request with <paramref name="uploadId"/> to a dataset of <paramref name="orgSlug"/>, as
+    /// the manager resolves it (a dataset and an index that the receipt code does not read).
+    /// </summary>
+    public static UploadRequestContext Context(string orgSlug, string dsSlug, string? uploadId) =>
+        new(orgSlug, dsSlug, new Dataset { Slug = dsSlug, InternalRef = Guid.NewGuid(), Organization = new Organization { Slug = orgSlug } },
+            Moq.Mock.Of<Registry.Ports.DroneDB.IDDB>(), null, uploadId);
 
     /// <summary>
     /// The quota guard of the upload pipeline over <paramref name="ledger"/> and <paramref name="quota"/>, counting the

@@ -427,12 +427,11 @@ metrics() {
         ':(exclude,glob)**/BuildScheduler.cs'; } | lines '\.SetDatasetHasPendingBuilds\(')"
     m "Build payloads with user.Id"                  "$(prod Registry.Web | lines 'new IndexPayload\([^;]*\b[Uu]ser\.Id')"
     m "PotentiallyBuildableTypes copies"             "$(prod Registry.Web | lines 'PotentiallyBuildableTypes\b')"
-    m "Raw distributed-cache get-then-set sites"     "$({ prod Registry.Web/Services; paths ':(exclude,glob)**/DistributedUploadReceiptStore.cs' \
-        ':(exclude,glob)**/CacheManager.cs' ':(exclude,glob)**/RecordCache.cs'; } | lines '\b(SetRecordAsync|SetAsync)\((cacheKey|key)\b')"
+    m "Raw distributed-cache get-then-set sites"     "$({ prod Registry.Web/Services; paths ':(exclude,glob)**/CacheManager.cs' ':(exclude,glob)**/RecordCache.cs'; } | lines '\b(SetRecordAsync|SetAsync)\((cacheKey|key)\b')"
     m "STAC per-item rewrites"                       "$(prod Registry.Web | lines '\bRewrite(Item|Collection)\(')"
     m "STAC native calls with Registry URLs"         "$(prod Registry.Web | lines '\.(GetStac|GetStacItemCollection)\(')"
     m "Cache key formats outside CacheCategories"    "$({ prod Registry.Web; paths ':(exclude,glob)**/CacheCategories.cs'; } |
-        lines '^(?!.*const string \w+Seed\b).*("(stac-|ogc-|ds-lookup:|upload-receipt-|push-session:|tasks-list)|\{(TasksListCacheSeed|CacheKey)\})')"
+        lines '^(?!.*const string \w+Seed\b).*("(stac-|ogc-|ds-lookup:|push-session:|tasks-list)|\{(TasksListCacheSeed|CacheKey)\})')"
     m "SafeMetaManager unfiltered DdbException catches" "$(paths Registry.Web/Services/Adapters/SafeMetaManager.cs | lines 'catch \(DdbException\)')"
     m "IObjectsManager facade injections"            "$(prod Registry.Web | lines '\bIObjectsManager \w+[,)=]')"
     m "IOgcBuildArtifactPaths uses"                  "$(prod Registry.Web | lines '\bIOgcBuildArtifactPaths\b')"

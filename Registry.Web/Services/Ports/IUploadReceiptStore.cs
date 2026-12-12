@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
 using Registry.Web.Models.DTO;
 
 namespace Registry.Web.Services.Ports;
@@ -30,3 +32,42 @@ public enum UploadReceiptState
 /// <param name="UpdatedUtc">Last change.</param>
 public sealed record UploadReceipt(UploadReceiptState State, IReadOnlyList<UploadPartResultDto>? Results,
     int? Status, string? Error, DateTime UpdatedUtc);
+
+/// <summary>The upload a receipt is of: its dataset and the client's id.</summary>
+/// <param name="OrgSlug">The organization of the dataset.</param>
+/// <param name="DsSlug">The dataset.</param>
+/// <param name="UploadId">The client's id of the upload.</param>
+public readonly record struct UploadReceiptKey(string OrgSlug, string DsSlug, string UploadId);
+
+/// <summary>
+/// The receipts of the uploads that carry a client id, kept in the registry database: the request that runs an upload
+/// claims its id (one request at a time), holds it while it runs and records its outcome; a client that lost the answer
+/// reads it. A receipt is read for <c>UploadSettings.ReceiptHours</c> after its last change. A receipt of a request that
+/// stopped without ending it (a restart, a crash) is let go when its hold runs out.
+/// </summary>
+public interface IUploadReceiptStore
+{
+    /// <summary>
+    /// Starts the receipt of <paramref name="key"/> as <see cref="UploadReceiptState.Receiving"/>, held by the caller, unless
+    /// a receipt of the id is done or held by a request that still runs: then that receipt, and nothing changes. A failed
+    /// receipt, one past its lifetime and one whose request stopped are taken. Two callers never both take one id.
+    /// </summary>
+    /// <returns>Null when the caller holds the receipt now; otherwise the receipt that stays.</returns>
+    Task<UploadReceipt?> ClaimAsync(UploadReceiptKey key, CancellationToken ct = default);
+
+    /// <summary>Records <paramref name="state"/> of the upload (held while it is Receiving or Committing).</summary>
+    Task SetAsync(UploadReceiptKey key, UploadReceiptState state, IReadOnlyList<UploadPartResultDto>? results = null,
+        int? status = null, string? error = null, CancellationToken ct = default);
+
+    /// <summary>Extends the hold of a receipt that is Receiving or Committing; false when there is none.</summary>
+    Task<bool> RenewAsync(UploadReceiptKey key, CancellationToken ct = default);
+
+    /// <summary>Forgets the receipt of <paramref name="key"/>.</summary>
+    Task RemoveAsync(UploadReceiptKey key, CancellationToken ct = default);
+
+    /// <summary>The receipt of <paramref name="key"/>, or null when there is none, it is past its lifetime or its request stopped.</summary>
+    Task<UploadReceipt?> GetAsync(UploadReceiptKey key, CancellationToken ct = default);
+
+    /// <summary>Deletes the receipts past their lifetime that no request holds; returns how many.</summary>
+    Task<int> RemoveExpiredAsync(CancellationToken ct = default);
+}

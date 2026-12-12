@@ -49,6 +49,9 @@ public sealed class UploadRequestContext : IDisposable
     internal string QuotaOwnerId => Dataset.Organization?.OwnerId ?? string.Empty;
 
     internal IQuotaReservation? Reservation { get; set; }
+
+    /// <summary>The hold of this request on the receipt of its upload id, renewed until the context is disposed.</summary>
+    internal IDisposable? ReceiptHold { get; set; }
     internal UploadTicket? Ticket { get; set; }
 
     internal void TrackTempFile(string path)
@@ -58,6 +61,7 @@ public sealed class UploadRequestContext : IDisposable
 
     public void Dispose()
     {
+        ReceiptHold?.Dispose();
         Reservation?.Dispose();
         Ticket?.Dispose();
 

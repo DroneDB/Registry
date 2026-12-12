@@ -166,7 +166,10 @@ public class JobHistoryFollowsSlugTests
             // slugs) have no such row
             "OrganizationReportSettings.OrganizationSlug",
             // the rows named by slug, followed by SlugKeyedRows
-            "JobIndex.OrgSlug", "JobIndex.DsSlug", "BuildNotification.OrgSlug", "BuildNotification.DsSlug"
+            "JobIndex.OrgSlug", "JobIndex.DsSlug", "BuildNotification.OrgSlug", "BuildNotification.DsSlug",
+            // not followed: a receipt answers the address its upload was sent to, for hours; after a rename that address
+            // is no dataset, so the client's retry is refused before any receipt is read, and the cleanup deletes the row
+            "UploadReceiptRecord.OrgSlug", "UploadReceiptRecord.DsSlug"
         ], ignoreOrder: true);
     }
 }
