@@ -15,6 +15,14 @@ public interface INodeOdxClient
     Task<NodeOdxInfo> GetInfoAsync(NodeOdxEndpoint node, CancellationToken ct);
 
     /// <summary>
+    /// Asks <c>GET /info</c> once, with the token of <paramref name="node"/>, and returns the status and the body of the final
+    /// answer as the node gave them (no status is an error here: the caller classifies it), read up to a bound; the body is
+    /// null when it is longer. Transport failures (no connection, timeout, TLS) are thrown. A guarded node's redirects follow
+    /// the rule of the guarded client; one it refuses throws <see cref="NodeOdxRefusedException"/>.
+    /// </summary>
+    Task<NodeOdxRawResponse> ProbeInfoAsync(NodeOdxEndpoint node, CancellationToken ct);
+
+    /// <summary>
     /// Submits a new processing task uploading the given local image files
     /// (<c>POST /task/new</c>). <paramref name="optionsJson"/> is the NodeODX
     /// options array (<c>[{"name":...,"value":...}]</c>) or null. Returns the task uuid.

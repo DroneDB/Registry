@@ -237,14 +237,69 @@ internal sealed class BuildNotificationOptionsValidator : IValidateOptions<Build
         .Result();
 }
 
-/// <summary>The processing platform: an archive is extracted with at least one file entry allowed.</summary>
+/// <summary>
+/// The processing platform: an archive is extracted with at least one file entry allowed, and the keys of the nodes users
+/// add (limits, host lists, the shared-token nodes of the configuration) are ones the feature can run with.
+/// </summary>
 internal sealed class ProcessingPlatformSettingsValidator : IValidateOptions<ProcessingPlatformSettings>
 {
-    public ValidateOptionsResult Validate(string? name, ProcessingPlatformSettings options) => new OptionsFailures()
-        .Check(options.MaxArchiveEntries >= 1,
-            $"{OptionsFailures.Key("ProcessingPlatform")}:{nameof(ProcessingPlatformSettings.MaxArchiveEntries)} is not " +
-            "valid (must be greater than 0)")
-        .Result();
+    private static string Key(string name) => $"{OptionsFailures.Key("ProcessingPlatform")}:{name}";
+
+    public ValidateOptionsResult Validate(string? name, ProcessingPlatformSettings options)
+    {
+        var failures = new OptionsFailures()
+            .Check(options.MaxArchiveEntries >= 1,
+                $"{Key(nameof(ProcessingPlatformSettings.MaxArchiveEntries))} is not valid (must be greater than 0)")
+            .Check(options.MaxNodesPerOrganization >= 1,
+                $"{Key(nameof(ProcessingPlatformSettings.MaxNodesPerOrganization))} is not valid (must be greater than 0; " +
+                $"turn {nameof(ProcessingPlatformSettings.AllowUserNodes)} off to have no user nodes)")
+            .Check(options.NodeProbeMinIntervalSeconds >= 1,
+                $"{Key(nameof(ProcessingPlatformSettings.NodeProbeMinIntervalSeconds))} is not valid (must be greater than 0)")
+            .Check(options.RemoteNodeRequestTimeoutSeconds >= 1,
+                $"{Key(nameof(ProcessingPlatformSettings.RemoteNodeRequestTimeoutSeconds))} is not valid (must be greater than 0)")
+            .Check(options.MaxConcurrentTasksOnUserDefinedNodes is null or >= 1,
+                $"{Key(nameof(ProcessingPlatformSettings.MaxConcurrentTasksOnUserDefinedNodes))} is not valid " +
+                "(must be greater than 0, or not set)");
+
+        CheckList(failures, nameof(ProcessingPlatformSettings.AllowedRoles), options.AllowedRoles, hosts: false);
+        CheckList(failures, nameof(ProcessingPlatformSettings.AllowedOrgs), options.AllowedOrgs, hosts: false);
+        CheckList(failures, nameof(ProcessingPlatformSettings.NodeAllowedHosts), options.NodeAllowedHosts, hosts: true);
+        CheckList(failures, nameof(ProcessingPlatformSettings.SsrfAllowedHosts), options.SsrfAllowedHosts, hosts: true);
+
+        for (var i = 0; i < (options.NodeOdx?.Count ?? 0); i++)
+        {
+            var node = options.NodeOdx![i];
+            var at = $"{Key(nameof(ProcessingPlatformSettings.NodeOdx))}:{i}";
+            failures
+                .Check(node is not null, $"{at} is empty")
+                .Check(node is null || node.MaxImages is null or >= 1,
+                    $"{at}:{nameof(NodeOdxNodeConfig.MaxImages)} is not valid (must be greater than 0, or not set)")
+                .Check(node is null || node.PresetId is null || !string.IsNullOrWhiteSpace(node.PresetId),
+                    $"{at}:{nameof(NodeOdxNodeConfig.PresetId)} is blank (leave it out to link no preset)")
+                // The id is the key of each user's token for the node
+                .Check(node is null || !node.RequiresUserToken || node.Id is null || node.Id.Trim().Length <= 64,
+                    $"{at}:{nameof(NodeOdxNodeConfig.Id)} is too long (at most 64 characters when " +
+                    $"{nameof(NodeOdxNodeConfig.RequiresUserToken)} is true)")
+                // One URL for every user, each with a token of their own: a token of the entry would be everybody's
+                .Check(node is null || !node.RequiresUserToken || string.IsNullOrWhiteSpace(node.Token),
+                    $"{at}:{nameof(NodeOdxNodeConfig.Token)} must be empty when " +
+                    $"{nameof(NodeOdxNodeConfig.RequiresUserToken)} is true (each user stores their own token)");
+        }
+
+        return failures.Result();
+    }
+
+    // Entries a list can hold: no blank entry; a host is a name or an address, not a URL or a host with a port
+    private static void CheckList(OptionsFailures failures, string key, string[]? entries, bool hosts)
+    {
+        foreach (var entry in entries ?? [])
+        {
+            failures.Check(!string.IsNullOrWhiteSpace(entry), $"{Key(key)} has a blank entry");
+            if (hosts && !string.IsNullOrWhiteSpace(entry))
+                failures.Check(entry.IndexOfAny(['/', '\\', '?', '#', '@', ' ']) < 0 && !entry.Contains("://"),
+                    $"{Key(key)} entry '{entry}' is not a host (a name or an address, without scheme or path)");
+        }
+    }
 }
 
 /// <summary>The reverse proxies whose forwarded headers are trusted (<see cref="HttpHostOptions"/>).</summary>

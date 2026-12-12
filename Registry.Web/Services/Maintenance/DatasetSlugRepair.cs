@@ -256,8 +256,8 @@ public sealed class DatasetSlugRepair
         await _context.SaveChangesAsync(ct);
     }
 
-    // The slug is the primary key: create the organization under the new slug, repoint its members, datasets and
-    // report settings, then drop the old row
+    // The slug is the primary key: create the organization under the new slug, repoint its members, datasets, report
+    // settings and processing nodes, then drop the old row
     private async Task<Organization> RepointOrganization(Organization org, IReadOnlyCollection<Dataset> datasets,
         string newSlug, CancellationToken ct)
     {
@@ -298,6 +298,14 @@ public sealed class DatasetSlugRepair
             settings.OrganizationSlug = newSlug;
             _context.OrganizationReportSettings.Add(settings);
         }
+
+        // Its processing nodes cascade with it as well, and a node's id is its key: the rows themselves are repointed
+        // (a copy under the same id would collide with the row that is still there). Slugs are compared in memory:
+        // case-insensitive collations match "abc" and "ABC" in SQL
+        foreach (var node in (await _context.OrganizationProcessingNodes.AsTracking()
+                     .Where(n => n.OrgSlug == org.Slug).ToArrayAsync(ct))
+                 .Where(n => n.OrgSlug == org.Slug))
+            node.OrgSlug = newSlug;
 
         await _context.SaveChangesAsync(ct);
 

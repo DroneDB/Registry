@@ -835,6 +835,67 @@ PUT /orgs/{orgSlug}/members/{userName}
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
   404 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/processingNodes
+  200 application/json array<OrganizationNodeDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+POST /orgs/{orgSlug}/processingNodes
+  body application/json OrganizationNodeCreateDto
+  201 application/json OrganizationNodeDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
+POST /orgs/{orgSlug}/processingNodes/import
+  body application/json OrganizationNodeImportDto
+  201 application/json OrganizationNodeDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/processingNodes/importable
+  200 application/json array<ImportableOrganizationDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+DELETE /orgs/{orgSlug}/processingNodes/{nodeId}
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+PUT /orgs/{orgSlug}/processingNodes/{nodeId}
+  body application/json OrganizationNodeUpdateDto
+  200 application/json OrganizationNodeDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/processingNodes/{nodeId}/options
+  200 application/json array<NodeOdxOptionDto>
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/processingNodes/{nodeId}/status
+  200 application/json ProcessingNodeStatusDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+POST /orgs/{orgSlug}/processingNodes/{nodeId}/test
+  200 application/json NodeTestResultDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
 GET /orgs/{orgSlug}/report-settings
   200 application/json OrganizationReportSettingsDto
   401 application/problem+json ProblemDetails
@@ -1075,6 +1136,10 @@ POST /sys/move-datasets
 GET /sys/processingNodes
   200 application/json array<ProcessingNodeDto>
   401 application/problem+json ProblemDetails
+GET /sys/processingNodes/presets
+  200 application/json array<NodePresetDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
 GET /sys/processingNodes/{nodeId}/options
   200 application/json array<NodeOdxOptionDto>
   401 application/problem+json ProblemDetails
@@ -1183,6 +1248,30 @@ PATCH /users/preferences
   401 application/problem+json ProblemDetails
   409 application/problem+json ProblemDetails
   413 application/problem+json ProblemDetails
+GET /users/processingNodeCredentials
+  200 application/json array<NodeCredentialDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+DELETE /users/processingNodeCredentials/{nodeId}
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+PUT /users/processingNodeCredentials/{nodeId}
+  body application/json NodeCredentialSaveDto
+  200 application/json NodeCredentialDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
+POST /users/processingNodeCredentials/{nodeId}/test
+  200 application/json NodeTestResultDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
 GET /users/roles
   200 application/json array<string>
   400 application/problem+json ProblemDetails
@@ -1325,7 +1414,7 @@ schema EntryNameRuleDto { pattern:string, reservedNames:array<string>, rootReser
 schema EntryType {  }
 schema EntryTypeDto { id:integer(int32), name:string, buildable:boolean, thumbnail:string, sidecarExtensions:array<string>, roles:array<string> }
 schema FaviconOptions { faviconIco:string, favicon16:string, favicon32:string, appleTouchIcon:string, manifest:string, themeColor:string }
-schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string }
+schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
 schema FileImportErrorDto { organization:string, dataset:string, filePath:string, message:string, retryCount:integer(int32) }
 schema FixInvalidSlugsResultDto { dryRun:boolean, entries:array<SlugFixEntryDto> }
 schema GlobalReportContentDto { extension:string, files:integer(int32), size:integer(int64) }
@@ -1342,6 +1431,8 @@ schema ImportOrganizationRequestDto { sourceRegistryUrl:string, username:string,
 schema ImportPhase {  }
 schema ImportResultDto { importedItems:array<ImportedItemDto>, errors:array<ImportErrorDto>, fileErrors:array<FileImportErrorDto>, totalSize:integer(int64), totalFiles:integer(int32), skippedFiles:integer(int32), duration:string(date-span) }
 schema ImportVerifyResultDto { reachable:boolean, note:string, estimatedBytes:integer(int64), fileCount:integer(int32), suggestedName:string, suggestedTagline:string, suggestedSlug:string }
+schema ImportableNodeDto { nodeId:string, title:string, provider:string, displayHost:string, verified:boolean, lastVerifyError:string, insecure:boolean }
+schema ImportableOrganizationDto { orgSlug:string, orgName:string, nodes:array<ImportableNodeDto> }
 schema ImportedItemDto { organization:string, dataset:string, size:integer(int64), fileCount:integer(int32), skippedFileCount:integer(int32), importedAt:string(date-time) }
 schema InputRuleDto { pattern:string, minLength:integer(int32), maxLength:integer(int32), description:string, message:string }
 schema InputRulesDto { slug:InputRuleDto, name:InputRuleDto, email:InputRuleDto, entryName:EntryNameRuleDto, nameClash:NameClashRuleDto, cron:CronRuleDto, latinName:LatinNameRuleDto, displayName:InputRuleDto, descriptionText:InputRuleDto }
@@ -1358,7 +1449,11 @@ schema MigrateVisibilityEntryDTO { organizationSlug:string, datasetSlug:string, 
 schema MoveDatasetDto { sourceOrgSlug:string, datasetSlugs:array<string>, destinationOrgSlug:string, conflictResolution:ConflictResolutionStrategy }
 schema MoveDatasetResultDto { originalSlug:string, newSlug:string, success:boolean, error:string }
 schema NameClashRuleDto { message:string, caseInsensitive:boolean }
+schema NodeCredentialDto { configNodeId:string, title:string, hasToken:boolean, verified:boolean, lastVerifyError:string, tokenHelpUrl:string }
+schema NodeCredentialSaveDto { token:string }
 schema NodeOdxOptionDto { name:string, type:string, domain:any, help:string, value:any }
+schema NodePresetDto { id:string, title:string, url:string, lockUrl:boolean, tokenHelpUrl:string }
+schema NodeTestResultDto { verified:boolean, lastVerifyError:string }
 schema NotificationStatusDto { canReceiveEmail:boolean, reason:string }
 schema OgcApiCollectionDto { id:string, title:string, description:string, itemType:string, crs:array<string>, extent:OgcApiExtentDto, links:array<OgcApiLinkDto> }
 schema OgcApiCollectionsDto { links:array<OgcApiLinkDto>, collections:array<OgcApiCollectionDto> }
@@ -1374,6 +1469,10 @@ schema OkDto { ok:boolean }
 schema OrganizationDto { slug:string, name:string, description:string, creationDate:string(date-time), owner:string, isPublic:boolean, logoUrl:string, datasetCount:integer(int32), lastModified:string(date-time), permissions:OrganizationPermissionsDto }
 schema OrganizationLogoDto { logoUrl:string }
 schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, grantedAt:string(date-time), grantedBy:string }
+schema OrganizationNodeCreateDto { nodeId:string, title:string, url:string, token:string, provider:string }
+schema OrganizationNodeDto { nodeId:string, title:string, provider:string, displayHost:string, verified:boolean, lastVerifyError:string, updatedBy:string, updatedAtUtc:string(date-time), version:integer(int32), source:string, hasToken:boolean, insecure:boolean }
+schema OrganizationNodeImportDto { sourceOrgSlug:string, sourceNodeId:string, title:string }
+schema OrganizationNodeUpdateDto { version:integer(int32), title:string, url:string, provider:string, token:any }
 schema OrganizationPermissions {  }
 schema OrganizationPermissionsDto { canRead:boolean, canWrite:boolean, canDelete:boolean, canAdmin:boolean, canManageMembers:boolean, isMember:boolean }
 schema OrganizationReportSettingsDto { templates:array<ReportTemplateDto>, schema:ReportSchemaDto, organizationLogoUrl:string, version:integer(int32) }

@@ -29,15 +29,26 @@ public static class SsrfHttpHandler
     /// <param name="ssrfGuard">The guard that validates each resolved address before connecting.</param>
     /// <param name="maxRedirects">Maximum number of redirects to follow (clamped to at least 1).</param>
     /// <param name="connectTimeout">Optional TCP connect timeout; ignored when null or non-positive.</param>
+    /// <param name="followRedirects">
+    /// Whether the handler follows redirects itself (the default). A caller that decides which redirects to follow turns it
+    /// off and follows them itself; each request it sends still passes the guard when its connection is opened.
+    /// </param>
+    /// <param name="useProxy">
+    /// Whether the handler sends its requests through the proxy of the process (<c>HTTPS_PROXY</c>, <c>HTTP_PROXY</c>,
+    /// <c>ALL_PROXY</c>), as the imports always did. Through a proxy the connection the guard judges is the one to the proxy,
+    /// so the address of the target is never checked: a caller whose target must never be a private address turns it off.
+    /// </param>
     /// <returns>The configured handler.</returns>
-    public static SocketsHttpHandler Create(SsrfGuard ssrfGuard, int maxRedirects = 5, TimeSpan? connectTimeout = null)
+    public static SocketsHttpHandler Create(SsrfGuard ssrfGuard, int maxRedirects = 5, TimeSpan? connectTimeout = null,
+        bool followRedirects = true, bool useProxy = true)
     {
         ArgumentNullException.ThrowIfNull(ssrfGuard);
 
         var handler = new SocketsHttpHandler
         {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = maxRedirects < 1 ? 1 : maxRedirects
+            AllowAutoRedirect = followRedirects,
+            MaxAutomaticRedirections = maxRedirects < 1 ? 1 : maxRedirects,
+            UseProxy = useProxy
         };
 
         if (connectTimeout is { } timeout && timeout > TimeSpan.Zero)

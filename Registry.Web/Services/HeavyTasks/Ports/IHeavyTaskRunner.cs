@@ -44,9 +44,12 @@ public interface IHeavyTaskRunner
 /// <param name="RequestHash">The deduplication hash (<c>HeavyTaskRequestHash</c>).</param>
 /// <param name="OutputPaths">The files the task writes (<see cref="IHeavyTool.OutputPaths"/>).</param>
 /// <param name="Label">The label of the task's target files (<see cref="IHeavyTool.Label"/>).</param>
+/// <param name="Node">The processing node the task runs on (<see cref="HeavyToolSubmission.Node"/>), stored in the task
+/// record when the task is queued; null for a tool that has none.</param>
 public sealed record HeavyTaskAdmission(
     IHeavyTool Tool,
     HeavyToolRequest Request,
     string RequestHash,
     IReadOnlyList<string> OutputPaths,
-    string? Label);
+    string? Label,
+    Registry.Web.Models.TaskNode? Node = null);

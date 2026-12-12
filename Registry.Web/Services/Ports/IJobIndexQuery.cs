@@ -101,6 +101,13 @@ public interface IJobIndexQuery
         string? toolId = null, CancellationToken ct = default);
 
     /// <summary>
+    /// Counts the active tasks of <paramref name="userId"/> (as <see cref="CountActiveUserTasksAsync"/> does) that run on a
+    /// node users define (<see cref="Registry.Web.Models.NodeSources.UserDefined"/>: a shared-token node or an organization's
+    /// node). The tasks on the nodes the operator configured, and those that recorded no node, are not counted.
+    /// </summary>
+    Task<long> CountActiveUserNodeTasksAsync(string userId, CancellationToken ct = default);
+
+    /// <summary>
     /// What the slots of <paramref name="userId"/> hold, from one indexed read of the user's unfinished tasks
     /// (<see cref="HeavyTasks.UserTasks.CountTowardLimits"/>): how many of them are in a slot state
     /// (<see cref="HeavyTasks.TaskStateCatalog.Slot"/>) and which wait for one, the oldest waiting first. The task

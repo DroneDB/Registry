@@ -26,12 +26,13 @@ public static class HeavyTaskJobs
     /// <param name="withWriteRecord">Whether the task of the tool has a write record (<see cref="Ports.IHeavyTool.HasWriteRecord"/>:
     /// it records what it adds, or commits its result): its task is queued with one, so that only a task queued before
     /// the upgrade has none (§8.3), and a cancel always finds it.</param>
+    /// <param name="node">The processing node the task runs on, stored in the task record from the start; null when it has none.</param>
     /// <returns>The task (Hangfire job) id.</returns>
     public static string EnqueueHeavyTask(this IBackgroundJobsProcessor processor, HeavyToolRequest request,
         string? userId, string? entryHash = null, string? requestHash = null,
         string? parentJobId = null, string? workflowExecutionId = null,
         IReadOnlyList<string>? outputPaths = null, string? targetLabel = null,
-        TaskCreatedDataset? createdDataset = null, bool withWriteRecord = false)
+        TaskCreatedDataset? createdDataset = null, bool withWriteRecord = false, TaskNode? node = null)
     {
         var requestJson = JsonSerializer.Serialize(request);
         var toolId = request.ToolId;
@@ -48,7 +49,8 @@ public static class HeavyTaskJobs
             TargetLabel: FitLabel(targetLabel),
             WriteRecordJson: createdDataset is not null ? TaskWriteRecord.ForCreatedDataset(createdDataset).ToJson()
                 : withWriteRecord ? new TaskWriteRecord().ToJson()
-                : null);
+                : null,
+            Node: node);
 
         return processor.EnqueueIndexed<HeavyTaskJobWrapper>(
             w => w.Run(toolId, version, requestJson, null!, CancellationToken.None), payload);

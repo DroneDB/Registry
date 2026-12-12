@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using Registry.Web.Models.Configuration;
@@ -16,8 +14,6 @@ namespace Registry.Web.Services.HeavyTasks.Adapters;
 /// </summary>
 public sealed class HeavyToolGating : IHeavyToolGating
 {
-    private const string AdminRole = "admin";
-
     private readonly ProcessingPlatformSettings _settings;
     private readonly IAuthManager _authManager;
 
@@ -60,39 +56,17 @@ public sealed class HeavyToolGating : IHeavyToolGating
         }
 
         // Step 4: role allowlist.
-        if (cfg.AllowedRoles.Count > 0 && !await IsCallerInAnyRoleAsync(cfg.AllowedRoles))
+        if (!await GatingAllowLists.RolesAllowedAsync(cfg.AllowedRoles, _authManager))
             return DenyByAllowlist(cfg,
                 cfg.DisabledMessage ?? "You do not have the required role to use this tool.");
 
         // Step 5: organization allowlist (only when an org context is available).
-        if (cfg.AllowedOrgs.Count > 0 && orgSlug != null &&
-            !cfg.AllowedOrgs.Any(o => o.Equals(orgSlug, StringComparison.OrdinalIgnoreCase)))
+        if (!GatingAllowLists.OrgAllowed(cfg.AllowedOrgs, orgSlug))
             return DenyByAllowlist(cfg,
                 cfg.DisabledMessage ?? "This tool is not available for this organization.");
 
         // Step 6: fully available.
         return HeavyToolState.Enabled;
-    }
-
-    private async Task<bool> IsCallerInAnyRoleAsync(IEnumerable<string> roles)
-    {
-        foreach (var role in roles)
-        {
-            if (string.IsNullOrWhiteSpace(role))
-                continue;
-
-            if (role.Equals(AdminRole, StringComparison.OrdinalIgnoreCase))
-            {
-                if (await _authManager.IsUserAdmin())
-                    return true;
-            }
-            else if (await _authManager.IsUserInRole(role))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static HeavyToolState DenyByAllowlist(HeavyToolConfig cfg, string message)

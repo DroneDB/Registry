@@ -1,8 +1,11 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
+using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.HeavyTasks.Models;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 
@@ -23,8 +26,18 @@ public sealed class HeavyTaskQuota
         _settings = settings.Value;
     }
 
+    // The bound of the tasks a user has on nodes users define: its own setting, or else the number of tasks the user runs at
+    // once. At least one: a limit of 0 would refuse every task
+    private int UserNodeTaskLimit =>
+        Math.Max(1, _settings.MaxConcurrentTasksOnUserDefinedNodes ?? _settings.MaxConcurrentTasksPerUser);
+
+    /// <param name="request">The submit (or the retry of a failed task) being admitted.</param>
+    /// <param name="plan">What the tool plans for the request.</param>
+    /// <param name="node">The processing node the task runs on, when the tool runs on one: a task on a node users define is
+    /// also bounded by <see cref="ProcessingPlatformSettings.MaxConcurrentTasksOnUserDefinedNodes"/>.</param>
+    /// <param name="ct">Cancellation.</param>
     public async Task<HeavyTaskQuotaResult> EvaluateAsync(
-        HeavyTaskSubmitRequest request, HeavyToolPlan plan, CancellationToken ct = default)
+        HeavyTaskSubmitRequest request, HeavyToolPlan plan, TaskNode? node = null, CancellationToken ct = default)
     {
         // 1. Estimated output size (413).
         if (plan.EstimatedOutputBytes is { } est && est > _settings.MaxEstimatedOutputBytesPerSubmit)
@@ -51,6 +64,16 @@ public sealed class HeavyTaskQuota
             if (perUser >= _settings.MaxQueuedTasksPerUser)
                 return new HeavyTaskQuotaResult(HeavyTaskQuotaCode.Exceeded,
                     "You have too many queued or running tasks; wait for some to finish.");
+
+            // 4b. A task on a node that users define (an organization's node, a shared-token node): the user may have only
+            //     so many of them active at once, whatever their other tasks. The tasks on the operator's own nodes are not
+            //     counted, so the operator's capacity is never what a user's node usage uses up.
+            if (NodeSources.IsUserDefined(node?.Source))
+            {
+                var onUserNodes = await _query.CountActiveUserNodeTasksAsync(request.UserId, ct);
+                if (onUserNodes >= UserNodeTaskLimit)
+                    return new HeavyTaskQuotaResult(HeavyTaskQuotaCode.Exceeded, NodeSentences.TooManyOnUserNodes);
+            }
 
             // 5. Per-tool per-user limit: bulk-download is expensive (ZIP compression +
             //    disk space). Reject if the user already has the configured number of

@@ -120,4 +120,21 @@ public class JobIndex : IDatasetSlugKeyed
     /// dataset keeps the folder while a row of the dataset names a live server: that worker may still write there.
     /// </summary>
     public string? WorkerServerId { get; set; }
+
+    // --- The node a processing-node task runs on, as it was when the task was submitted (all null for other tasks) ---
+
+    /// <summary>
+    /// The id of the node the task was submitted to (a configuration node's id, a shared-token node's id, or an
+    /// organization node's <c>o_</c> id). The record of a task outlives its node: this and the columns below are copies.
+    /// </summary>
+    public string? NodeId { get; set; }
+
+    /// <summary>Where the node came from: <c>config</c>, <c>shared</c> or <c>org</c>.</summary>
+    public string? NodeSource { get; set; }
+
+    /// <summary>The title of the node at submit, cut to 100 characters.</summary>
+    public string? NodeLabel { get; set; }
+
+    /// <summary>The host of an organization's node (<c>host</c> or <c>host:port</c>, nothing else of its URL); null for the others.</summary>
+    public string? NodeHost { get; set; }
 }

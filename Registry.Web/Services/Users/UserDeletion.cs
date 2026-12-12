@@ -11,6 +11,7 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Users;
@@ -196,6 +197,10 @@ public sealed class UserDeletion
 
         _logger.LogInformation("Removed {Count} organization memberships for user {UserName}",
             memberships.Count, userName);
+
+        // 3b. The personal tokens the user stored for the shared processing nodes go with the user: they are theirs alone
+        var tokens = await UserNodeCredentialStore.DeleteAllOfAsync(_registryContext, user.Id);
+        _logger.LogInformation("Removed {Count} processing node tokens for user {UserName}", tokens, userName);
 
         // 4. Delete the user from Identity
         var identityResult = await _userManager.DeleteAsync(user);

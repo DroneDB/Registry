@@ -15,6 +15,7 @@ using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.HeavyTasks.Tools;
 using Registry.Web.Services.Hub;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.Processing;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Features;
@@ -159,6 +160,20 @@ public sealed class TaskFeatures : IFeatureSection
                 st.DisabledMessage))
         ];
         features.TaskStates = [.. TaskStateCatalog.All.Select(s => new TaskStateInfoDto(s, TaskStateCatalog.IsTerminal(s)))];
+    }
+}
+
+/// <summary>The nodes users add: whether they are on for the caller, as far as the switch and the roles tell.</summary>
+public sealed class UserNodeFeatures : IFeatureSection
+{
+    private readonly UserNodeAccess _access;
+
+    public UserNodeFeatures(UserNodeAccess access) => _access = access;
+
+    public async Task FillAsync(FeaturesDto features)
+    {
+        // No organization here: the organization list applies on the routes of an organization
+        features.UserNodesEnabled = await _access.EnabledAsync(orgSlug: null);
     }
 }
 

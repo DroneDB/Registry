@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Registry.Common;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
@@ -53,7 +55,8 @@ public sealed class OrganizationRights
     /// for an unknown organization, <c>ForbiddenException</c> for a user who may not manage it (the end of the session
     /// for a deactivated account).
     /// </summary>
-    public Task RequireAdministratorAsync(string orgSlug, CancellationToken ct = default) =>
+    /// <returns>The organization, as it is stored (its own slug, whatever spelling of it the caller had).</returns>
+    public Task<Organization> RequireAdministratorAsync(string orgSlug, CancellationToken ct = default) =>
         _access.ResolveOrganizationAsync(orgSlug, PermissionMatrix.OrganizationManageMembers, ct: ct);
 
     /// <summary>
@@ -77,6 +80,19 @@ public sealed class OrganizationRights
 
         return await MembershipAsync(org, userId, ct) != null;
     }
+
+    /// <summary>
+    /// The organizations <paramref name="userId"/> administers by membership alone: the ones they own and the ones where a
+    /// member row gives them the <see cref="OrganizationPermissions.Admin"/> permission, oldest slug first. The rights an
+    /// administrator of the instance has over every organization do not count here: this is who a user IS in an
+    /// organization, for what must not be offered to a person only because they can administer everything.
+    /// </summary>
+    public async Task<List<Organization>> AdministeredByMembershipAsync(string userId, CancellationToken ct = default) =>
+        await _context.Organizations.AsNoTracking()
+            .Where(o => o.OwnerId == userId ||
+                        o.Users.Any(u => u.UserId == userId && u.Permissions == OrganizationPermissions.Admin))
+            .OrderBy(o => o.Slug)
+            .ToListAsync(ct);
 
     // From the members the organization was loaded with, else from the table
     private async Task<OrganizationUser?> MembershipAsync(Organization org, string userId, CancellationToken ct) =>

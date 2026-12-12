@@ -16,6 +16,7 @@ using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Models;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -156,6 +157,36 @@ public class UsersManagerTest : TestBase
 
         _organizationsManagerMock.Verify(x => x.Delete("testuser-org"), Times.Once);
         _userManagerMock.Verify(x => x.DeleteAsync(testUser), Times.Once);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task DeleteUser_RemovesThePersonalProcessingNodeTokensOfTheUser_AndOnlyTheirs(bool withSuccessor)
+    {
+        // Arrange
+        SetupAdminUser();
+        var testUser = await CreateTestUser("testuser");
+        var successorUser = await CreateTestUser("successor");
+        var other = await CreateTestUser("other");
+        await CreateOrganizationForUser(testUser.Id, "testuser-org");
+        foreach (var (user, node) in new[] { (testUser.Id, "Lightning"), (testUser.Id, "second"), (other.Id, "Lightning"), (successorUser.Id, "Lightning") })
+            _context.UserNodeCredentials.Add(new UserNodeCredential
+            {
+                UserId = user, ConfigNodeId = node, ProtectedToken = "ciphertext", CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow, Version = 1
+            });
+        await _context.SaveChangesAsync();
+        _userManagerMock.Setup(x => x.FindByNameAsync("testuser")).ReturnsAsync(testUser);
+        _userManagerMock.Setup(x => x.FindByNameAsync("successor")).ReturnsAsync(successorUser);
+        _userManagerMock.Setup(x => x.DeleteAsync(testUser)).ReturnsAsync(IdentityResult.Success);
+        _organizationsManagerMock.Setup(x => x.Delete(It.IsAny<string>())).Returns(Task.CompletedTask);
+
+        // Act
+        await _usersManager.DeleteUser("testuser", withSuccessor ? "successor" : null);
+
+        // Assert: the tokens are theirs alone, so they go with them whatever becomes of their data
+        var left = await _context.UserNodeCredentials.AsNoTracking().Select(c => c.UserId).ToListAsync();
+        left.ShouldBe([other.Id, successorUser.Id], ignoreOrder: true);
     }
 
     [Test]

@@ -10,6 +10,7 @@ using Registry.Ports;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Data.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
@@ -64,6 +65,11 @@ public sealed class TaskRetry
     public async Task<bool> RetryAsync(string orgSlug, string dsSlug, string id, CancellationToken ct = default)
     {
         var job = await _authorizer.LoadAsync(orgSlug, dsSlug, id, AccessType.Write, ct);
+
+        // A task on a shared-token node runs on the token of the user who started it: nobody else runs it again, whatever
+        // else they may do with the task. Before the submit checks, which would resolve the node for the requester of the task
+        if (!TaskActions.MayRetryOnNode(job.NodeSource, job.UserId, await _authorizer.CurrentUserIdAsync()))
+            throw new ForbiddenException(NodeSentences.RetryByRequester, noRetry: true);
 
         // Only a failed task runs again (D-037): a succeeded one has its result, and a cancelled one is started again
         // from its tool

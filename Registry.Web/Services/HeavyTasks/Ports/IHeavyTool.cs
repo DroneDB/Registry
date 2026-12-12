@@ -124,6 +124,17 @@ public interface IHeavyTool
     /// <returns>The label, or null (none) by default.</returns>
     string? Label(HeavyToolRequest request) => null;
 
+    /// <summary>
+    /// Prepares the request of a submit (and of the retry of a task): called by <see cref="Adapters.HeavyTaskRunner"/>
+    /// before anything is checked or hashed, so what it returns is the request that is validated, deduplicated, stored with
+    /// the task and run. A tool whose request names something the server decides (the node photogrammetry runs on) writes
+    /// the decision into the parameters here, so that the worker and a retry never decide again, and tells what to keep of
+    /// it in the task's record. It refuses the request it cannot prepare, as the validation does.
+    /// </summary>
+    /// <returns>The request unchanged and no node record by default.</returns>
+    Task<HeavyToolSubmission> PrepareSubmitAsync(HeavyToolRequest request, IHeavyToolValidationContext ctx,
+        CancellationToken ct) => Task.FromResult(new HeavyToolSubmission(request));
+
     /// <summary>Validates the request. Must not mutate state; tolerates double invocation.</summary>
     Task ValidateAsync(HeavyToolRequest request, IHeavyToolValidationContext ctx, CancellationToken ct);
 

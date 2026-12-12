@@ -14,8 +14,11 @@ using Registry.Web.Services.HeavyTasks.NodeOdx;
 namespace Registry.Web.Services.Processing;
 
 /// <summary>
-/// The processing nodes (NodeODX) a user can pick for photogrammetry: their list, their options and their status.
-/// Never exposes a node's URL or token.
+/// The processing nodes (NodeODX) the operator configured with a token of their own, which every user can pick for
+/// photogrammetry: their list, their options and their status. Never exposes a node's URL or token. A shared-token node
+/// (each user stores a token for it) is not here: it is listed, and its options and status are read, through the routes
+/// that know whose token to use (<c>/users/processingNodeCredentials</c>, <c>/orgs/{org}/processingNodes</c>), and its id here
+/// is as unknown as any other.
 /// </summary>
 public sealed partial class ProcessingNodeCatalog
 {
@@ -31,9 +34,9 @@ public sealed partial class ProcessingNodeCatalog
         _logger = logger;
     }
 
-    /// <summary>The configured nodes, by id and title.</summary>
+    /// <summary>The configured server-token nodes, by id and title.</summary>
     public IReadOnlyList<ProcessingNodeDto> List() =>
-        [.. _nodes.All.Select(n => new ProcessingNodeDto(n.Id, n.Title ?? n.Id))];
+        [.. _nodes.ServerTokenNodes.Select(n => new ProcessingNodeDto(n.Id, n.Title ?? n.Id))];
 
     /// <summary>
     /// The processing options of the node, read live from it, each with its help written out: NodeODX's help text has
@@ -100,6 +103,6 @@ public sealed partial class ProcessingNodeCatalog
     private static partial Regex HelpPlaceholder();
 
     private NodeOdxEndpoint Resolve(string nodeId) =>
-        (string.IsNullOrWhiteSpace(nodeId) ? null : _nodes.Resolve(nodeId))
+        _nodes.ResolveServerToken(nodeId)
         ?? throw new NotFoundException($"Processing node '{nodeId}' not found.");
 }

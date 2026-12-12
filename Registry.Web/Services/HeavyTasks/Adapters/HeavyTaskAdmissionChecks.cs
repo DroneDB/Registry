@@ -4,9 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.Processing;
 
 namespace Registry.Web.Services.HeavyTasks.Adapters;
 
@@ -22,17 +24,27 @@ public sealed class HeavyTaskAdmissionChecks
     private readonly IJobIndexQuery _jobIndex;
     private readonly IStorageQuota _storage;
     private readonly HeavyTaskQuota _quota;
+    private readonly UserNodeAccess _userNodes;
     private readonly ILogger<HeavyTaskAdmissionChecks> _log;
 
     public HeavyTaskAdmissionChecks(HeavyTaskDedup dedup, IJobIndexQuery jobIndex, IStorageQuota storage,
-        HeavyTaskQuota quota, ILogger<HeavyTaskAdmissionChecks> log)
+        HeavyTaskQuota quota, UserNodeAccess userNodes, ILogger<HeavyTaskAdmissionChecks> log)
     {
         _dedup = dedup;
         _jobIndex = jobIndex;
         _storage = storage;
         _quota = quota;
+        _userNodes = userNodes;
         _log = log;
     }
+
+    /// <summary>
+    /// Whether the roles of the caller of <paramref name="request"/> exclude the nodes users add
+    /// (<see cref="IHeavyToolValidationContext.UserNodesDeniedByRole"/>): asked of the caller, so a submit without one (the
+    /// system's, or a task that was checked when it was submitted) is never denied.
+    /// </summary>
+    public async Task<bool> UserNodesDeniedByRoleAsync(HeavyTaskSubmitRequest request) =>
+        request.Caller is not null && !await _userNodes.RolesAllowedAsync();
 
     // The task an equivalent submit gets (null: none, or deduplication is off). A finished task is reused only for a
     // tool whose result is a downloadable artifact; a tool that writes the dataset reuses only an unfinished task,
@@ -54,17 +66,18 @@ public sealed class HeavyTaskAdmissionChecks
     /// <summary>
     /// Refuses the submit when an unfinished task of the dataset (other than <paramref name="ownJobId"/>) writes one of
     /// <paramref name="outputs"/> (409), when the tool adds dataset files and the owner of the target organization has no
-    /// room for them (507), or when the task quota is exceeded.
+    /// room for them (507), or when the task quota is exceeded (<paramref name="node"/>, the processing node the task runs on,
+    /// tells whether the bound of the tasks on nodes users define applies).
     /// </summary>
     public async Task EnsureAdmittedAsync(HeavyTaskSubmitRequest request, IHeavyTool tool, HeavyToolRequest toolRequest,
-        HeavyToolPlan plan, IReadOnlyList<string> outputs, string? ownJobId, CancellationToken ct)
+        HeavyToolPlan plan, IReadOnlyList<string> outputs, string? ownJobId, TaskNode? node, CancellationToken ct)
     {
         await EnsureOutputsNotWrittenAsync(request.OrgSlug, request.DsSlug, outputs, ownJobId, ct);
 
         if (tool.AddsDatasetFiles)
             await EnsureStorageAsync(tool, toolRequest, plan, ct);
 
-        var quotaResult = await _quota.EvaluateAsync(request, plan, ct);
+        var quotaResult = await _quota.EvaluateAsync(request, plan, node, ct);
         if (!quotaResult.IsAllowed)
             throw new HeavyTaskQuotaException(quotaResult.Code, quotaResult.Message ?? "Quota exceeded.");
     }

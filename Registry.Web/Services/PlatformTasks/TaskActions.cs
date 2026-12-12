@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Hangfire.States;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Ports;
 
@@ -36,8 +37,10 @@ public static class TaskActions
     /// <returns>The actions, in the order the row shows them.</returns>
     /// <param name="runsAgainAfterItsCommit">The tool of the task repeats its whole run after its commit
     /// (<see cref="IHeavyTool.RunsAgainAfterItsCommit"/>): a failed task of it is retried even when committed.</param>
+    /// <param name="retryOfNode">The caller may retry the task as far as its node goes (<see cref="MayRetryOnNode"/>):
+    /// false leaves Retry out of the actions of a failed task.</param>
     public static IReadOnlyList<string> For(string state, bool mayTouch, bool canWrite, bool committed = false,
-        bool ownReadTask = false, bool runsAgainAfterItsCommit = false)
+        bool ownReadTask = false, bool runsAgainAfterItsCommit = false, bool retryOfNode = true)
     {
         if (!mayTouch)
             return [];
@@ -45,7 +48,7 @@ public static class TaskActions
             return ownReadTask && !committed && !TaskStateCatalog.IsTerminal(state) ? [ViewLog, Cancel] : [ViewLog];
 
         if (TaskStateCatalog.IsTerminal(state))
-            return state == FailedState.StateName && MayRetry(committed, runsAgainAfterItsCommit)
+            return state == FailedState.StateName && MayRetry(committed, runsAgainAfterItsCommit) && retryOfNode
                 ? [ViewLog, Retry, Delete]
                 : [ViewLog, Delete];
 
@@ -61,6 +64,17 @@ public static class TaskActions
     /// <param name="runsAgainAfterItsCommit">Its tool runs again after its commit
     /// (<see cref="IHeavyTool.RunsAgainAfterItsCommit"/>).</param>
     public static bool MayRetry(bool committed, bool runsAgainAfterItsCommit) => !committed || runsAgainAfterItsCommit;
+
+    /// <summary>
+    /// Whether the caller may retry the task as far as the node it ran on goes: a task on a shared-token node runs on the
+    /// token of the user who started it, so only that user retries it; any other task is retried by whoever may retry it.
+    /// The one rule of the Retry action and of the retry itself (<see cref="TaskRetry"/>).
+    /// </summary>
+    /// <param name="nodeSource">Where the node of the task comes from (<see cref="NodeSources"/>); null for a task without a node record.</param>
+    /// <param name="taskUserId">The user the task belongs to (the one who started it).</param>
+    /// <param name="callerId">The caller, null when anonymous.</param>
+    public static bool MayRetryOnNode(string? nodeSource, string? taskUserId, string? callerId) =>
+        nodeSource != NodeSources.Shared || (callerId is not null && callerId == taskUserId);
 }
 
 /// <summary>
@@ -92,8 +106,10 @@ public sealed record TaskCaller(string? UserId, bool OwnsDataset, bool CanWrite,
         UserId is not null && taskUserId == UserId && toolId is not null && ReadTools?.Contains(toolId) == true;
 
     /// <summary>The actions of a task (<see cref="TaskActions.For"/>).</summary>
+    /// <param name="nodeSource">Where the node the task ran on comes from (<see cref="NodeSources"/>), null for a task without one.</param>
     public IReadOnlyList<string> ActionsOn(string state, string? taskUserId, bool committed = false,
-        string? toolId = null) =>
+        string? toolId = null, string? nodeSource = null) =>
         TaskActions.For(state, MayTouch(taskUserId), CanWrite, committed, OwnsReadTask(taskUserId, toolId),
-            toolId is not null && ToolsRunningAgainAfterCommit?.Contains(toolId) == true);
+            toolId is not null && ToolsRunningAgainAfterCommit?.Contains(toolId) == true,
+            TaskActions.MayRetryOnNode(nodeSource, taskUserId, UserId));
 }

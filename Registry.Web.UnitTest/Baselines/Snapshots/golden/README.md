@@ -233,3 +233,7 @@ after the scheme's own challenge: production's JWT scheme adds `WWW-Authenticate
 * Organizations: `logoUrl`, where the logo of the organization is (`/orgs/{slug}/logo?v={version}`), `null` when it has none
   (the case in every golden here: `orgs-list`, `orgs-list-admin`, `orgs-get`, `orgs-create`, `orgs-public`). Additive, no
   member changed (`OrganizationLogoHttpTests.TheLogoUrl_IsInEveryAnswerThatShowsTheOrganization`).
+* Processing nodes that users add: `sys-features` has `userNodesEnabled` (whether the caller may use organization nodes and
+  personal tokens), and `sys-config` documents the new `ProcessingPlatform` keys and the `RequiresUserToken`, `PresetId` and
+  `MaxImages` fields of a `NodeOdx` entry (the description of `NodeOdx` names them). `sys-processing-nodes` is unchanged: the
+  `/sys/processingNodes` routes still list the nodes that carry a server token, and only those. Additive, no member changed.

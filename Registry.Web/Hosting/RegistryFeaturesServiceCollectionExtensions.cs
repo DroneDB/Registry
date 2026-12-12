@@ -12,6 +12,7 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Configuration;
 using Registry.Web.Services.Datasets;
 using Registry.Web.Services.Features;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Import;
 using Registry.Web.Services.Initialization;
 using Registry.Web.Services.Maintenance;
@@ -167,6 +168,19 @@ public static class RegistryFeaturesServiceCollectionExtensions
 
         services.AddScoped<ProcessingNodeCatalog>();
 
+        // The nodes organizations add: their management, the options and status of the nodes a member may use, the
+        // rules of their fields and the rate limit of the probes (which lives as long as the host)
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<NodeProbeLimiter>();
+        services.AddSingleton<NodePresetCatalog>();
+        services.AddSingleton<OrganizationNodeRules>();
+        services.AddScoped<UserNodeRouteGate>();
+        services.AddScoped<OrganizationNodeProber>();
+        services.AddScoped<OrganizationNodeManager>();
+        services.AddScoped<OrganizationNodeImporter>();
+        services.AddScoped<UserNodeCredentialManager>();
+        services.AddScoped<UserNodeInspector>();
+
         services.AddScoped<FeaturesBuilder>();
         services.AddScoped<IFeatureSection, AccountFeatures>();
         services.AddScoped<IFeatureSection, InputRuleFeatures>();
@@ -177,6 +191,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<IFeatureSection, EntryTypeFeatures>();
         services.AddScoped<IFeatureSection, ArchiveFeatures>();
         services.AddScoped<IFeatureSection, UpdateCheckFeatures>();
+        services.AddScoped<IFeatureSection, UserNodeFeatures>();
         return services;
     }
 

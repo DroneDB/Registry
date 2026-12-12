@@ -16,7 +16,8 @@ public static class ReservedAddresses
     /// address 169.254.169.254 is in it), shared address space, benchmarking, multicast, broadcast or otherwise reserved.
     /// An IPv4-mapped IPv6 address counts as its IPv4 form, and an IPv6 address that carries an IPv4 one (the
     /// deprecated IPv4-compatible form, NAT64, 6to4, Teredo) is judged by the IPv4 address it carries, so a range that
-    /// is refused as IPv4 cannot be reached through its IPv6 spelling.
+    /// is refused as IPv4 cannot be reached through its IPv6 spelling. Any other IPv6 address outside the global unicast
+    /// space (2000::/3) is not public.
     /// </summary>
     public static bool IsNonPublic(IPAddress address)
     {
@@ -47,20 +48,25 @@ public static class ReservedAddresses
         if (IsZero(b, 0, 12))
             return true;
 
-        return (b[0] == 0xFE && (b[1] & 0xC0) == 0x80)      // fe80::/10, link-local
-               || (b[0] == 0xFE && (b[1] & 0xC0) == 0xC0)   // fec0::/10, site-local (deprecated)
-               || (b[0] & 0xFE) == 0xFC                     // fc00::/7, unique local (the AWS IPv6 metadata address is in it)
-               || b[0] == 0xFF                              // ff00::/8, multicast
-               || EmbedsNonPublicV4(b);
+        // The public internet is the global unicast space, 2000::/3, and IPv4 through the NAT64 prefix (64:ff9b::/96).
+        // Everything else is not: link-local (fe80::/10), site-local (fec0::/10), unique local (fc00::/7, the AWS IPv6
+        // metadata address is in it), multicast (ff00::/8), the NAT64 prefix of a network of its own (64:ff9b:1::/48,
+        // which reaches whatever IPv4 network its operator routes it to), the discard prefix (100::/64) and the
+        // unassigned rest
+        if (IsNat64(b))
+            return IsNonPublicV4(Slice(b, 12, invert: false));
+        if ((b[0] & 0xE0) != 0x20)
+            return true;
+
+        return EmbedsNonPublicV4(b);
     }
 
-    // NAT64 (64:ff9b::/96) carries the IPv4 address in its last 32 bits, 6to4 (2002::/16) in bits 16..47, Teredo
-    // (2001::/32) the server in bits 32..63 and the client (inverted) in the last 32 bits
+    private static bool IsNat64(byte[] b) => b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B && IsZero(b, 4, 8);
+
+    // 6to4 (2002::/16) carries the IPv4 address in bits 16..47, Teredo (2001::/32) the server in bits 32..63 and the
+    // client (inverted) in the last 32 bits
     private static bool EmbedsNonPublicV4(byte[] b)
     {
-        if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B && IsZero(b, 4, 8))
-            return IsNonPublicV4(Slice(b, 12, invert: false));
-
         if (b[0] == 0x20 && b[1] == 0x02)
             return IsNonPublicV4(Slice(b, 2, invert: false));
 

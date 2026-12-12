@@ -2328,7 +2328,8 @@
       "registryVersion": "RegistryVersion-text",
       "ddbVersion": "DdbVersion-text",
       "updateCheckEnabled": true,
-      "instanceHash": "InstanceHash-text"
+      "instanceHash": "InstanceHash-text",
+      "userNodesEnabled": true
     },
     "sparse": {
       "organizationMemberManagement": false,
@@ -2354,7 +2355,8 @@
       "registryVersion": null,
       "ddbVersion": null,
       "updateCheckEnabled": false,
-      "instanceHash": null
+      "instanceHash": null,
+      "userNodesEnabled": false
     }
   },
   "Registry.Web.Models.DTO.FileDescriptorDto": {
@@ -2649,6 +2651,48 @@
       "suggestedName": null,
       "suggestedTagline": null,
       "suggestedSlug": null
+    }
+  },
+  "Registry.Web.Models.DTO.ImportableNodeDto": {
+    "full": {
+      "nodeId": "NodeId-text",
+      "title": "Title-text",
+      "provider": "Provider-text",
+      "displayHost": "DisplayHost-text",
+      "verified": true,
+      "lastVerifyError": "LastVerifyError-text",
+      "insecure": true
+    },
+    "sparse": {
+      "nodeId": null,
+      "title": null,
+      "provider": null,
+      "displayHost": null,
+      "verified": false,
+      "lastVerifyError": null,
+      "insecure": false
+    }
+  },
+  "Registry.Web.Models.DTO.ImportableOrganizationDto": {
+    "full": {
+      "orgSlug": "OrgSlug-text",
+      "orgName": "OrgName-text",
+      "nodes": [
+        {
+          "nodeId": "NodeId-text",
+          "title": "Title-text",
+          "provider": "Provider-text",
+          "displayHost": "DisplayHost-text",
+          "verified": true,
+          "lastVerifyError": "LastVerifyError-text",
+          "insecure": true
+        }
+      ]
+    },
+    "sparse": {
+      "orgSlug": null,
+      "orgName": null,
+      "nodes": null
     }
   },
   "Registry.Web.Models.DTO.ImportedItemDto": {
@@ -3123,6 +3167,32 @@
       "caseInsensitive": false
     }
   },
+  "Registry.Web.Models.DTO.NodeCredentialDto": {
+    "full": {
+      "configNodeId": "ConfigNodeId-text",
+      "title": "Title-text",
+      "hasToken": true,
+      "verified": true,
+      "lastVerifyError": "LastVerifyError-text",
+      "tokenHelpUrl": "TokenHelpUrl-text"
+    },
+    "sparse": {
+      "configNodeId": null,
+      "title": null,
+      "hasToken": false,
+      "verified": false,
+      "lastVerifyError": null,
+      "tokenHelpUrl": null
+    }
+  },
+  "Registry.Web.Models.DTO.NodeCredentialSaveDto": {
+    "full": {
+      "token": "Token-text"
+    },
+    "sparse": {
+      "token": null
+    }
+  },
   "Registry.Web.Models.DTO.NodeOdxOptionDto": {
     "full": {
       "name": "Name-text",
@@ -3167,6 +3237,32 @@
       "domain": null,
       "help": null,
       "value": null
+    }
+  },
+  "Registry.Web.Models.DTO.NodePresetDto": {
+    "full": {
+      "id": "Id-text",
+      "title": "Title-text",
+      "url": "Url-text",
+      "lockUrl": true,
+      "tokenHelpUrl": "TokenHelpUrl-text"
+    },
+    "sparse": {
+      "id": null,
+      "title": null,
+      "url": null,
+      "lockUrl": false,
+      "tokenHelpUrl": null
+    }
+  },
+  "Registry.Web.Models.DTO.NodeTestResultDto": {
+    "full": {
+      "verified": true,
+      "lastVerifyError": "LastVerifyError-text"
+    },
+    "sparse": {
+      "verified": false,
+      "lastVerifyError": null
     }
   },
   "Registry.Web.Models.DTO.NotificationStatusDto": {
@@ -3566,6 +3662,95 @@
       "permissions": 0,
       "grantedAt": null,
       "grantedBy": null
+    }
+  },
+  "Registry.Web.Models.DTO.OrganizationNodeCreateDto": {
+    "full": {
+      "nodeId": "NodeId-text",
+      "title": "Title-text",
+      "url": "Url-text",
+      "token": "Token-text",
+      "provider": "Provider-text"
+    },
+    "sparse": {
+      "nodeId": null,
+      "title": null,
+      "url": null,
+      "token": null,
+      "provider": null
+    }
+  },
+  "Registry.Web.Models.DTO.OrganizationNodeDto": {
+    "full": {
+      "nodeId": "NodeId-text",
+      "title": "Title-text",
+      "provider": "Provider-text",
+      "displayHost": "DisplayHost-text",
+      "verified": true,
+      "lastVerifyError": "LastVerifyError-text",
+      "updatedBy": "UpdatedBy-text",
+      "updatedAtUtc": "2026-10-21T07:31:17.123Z",
+      "version": 42,
+      "source": "Source-text",
+      "hasToken": true,
+      "insecure": true
+    },
+    "sparse": {
+      "nodeId": null,
+      "title": null,
+      "provider": null,
+      "displayHost": null,
+      "verified": false,
+      "lastVerifyError": null,
+      "updatedBy": null,
+      "updatedAtUtc": "0001-01-01T00:00:00Z",
+      "version": 0,
+      "source": null,
+      "hasToken": false,
+      "insecure": false
+    }
+  },
+  "Registry.Web.Models.DTO.OrganizationNodeImportDto": {
+    "full": {
+      "sourceOrgSlug": "SourceOrgSlug-text",
+      "sourceNodeId": "SourceNodeId-text",
+      "title": "Title-text"
+    },
+    "sparse": {
+      "sourceOrgSlug": null,
+      "sourceNodeId": null,
+      "title": null
+    }
+  },
+  "Registry.Web.Models.DTO.OrganizationNodeUpdateDto": {
+    "full": {
+      "version": 42,
+      "title": "Title-text",
+      "url": "Url-text",
+      "provider": "Provider-text",
+      "token": {
+        "snake_case": 1.5,
+        "whole": 2.0,
+        "count": 3,
+        "List": [
+          1,
+          2.5,
+          "text",
+          true,
+          null
+        ],
+        "nested": {
+          "Pascal": null,
+          "flag": false
+        }
+      }
+    },
+    "sparse": {
+      "version": null,
+      "title": null,
+      "url": null,
+      "provider": null,
+      "token": null
     }
   },
   "Registry.Web.Models.DTO.OrganizationPermissionsDto": {
@@ -4622,7 +4807,8 @@
         "Actions-text"
       ],
       "waitingForNode": true,
-      "cancelledBy": "CancelledBy-text"
+      "cancelledBy": "CancelledBy-text",
+      "nodeLabel": "NodeLabel-text"
     },
     "sparse": {
       "taskId": null,
@@ -4647,7 +4833,8 @@
       "targetLabel": null,
       "actions": null,
       "waitingForNode": false,
-      "cancelledBy": null
+      "cancelledBy": null,
+      "nodeLabel": null
     }
   },
   "Registry.Web.Models.DTO.TaskToolDto": {
@@ -5154,6 +5341,20 @@
       "physicalPath": null,
       "name": null,
       "contentType": null
+    }
+  },
+  "Registry.Web.Models.TaskNode": {
+    "full": {
+      "id": "Id-text",
+      "source": "Source-text",
+      "label": "Label-text",
+      "host": "Host-text"
+    },
+    "sparse": {
+      "id": null,
+      "source": null,
+      "label": null,
+      "host": null
     }
   },
   "Registry.Web.Services.Ports.UploadReceipt": {

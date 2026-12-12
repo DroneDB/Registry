@@ -24,6 +24,8 @@ using Registry.Web.Services.HeavyTasks.Tools;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.PlatformTasks;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Services.Processing;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
 using Registry.Web.Utilities;
@@ -150,6 +152,7 @@ public class HeavyTaskRunnerTests
 
         var admission = new HeavyTaskAdmissionChecks(new HeavyTaskDedup(_index.Object, options), _index.Object,
             _ownerStorage.Object, new HeavyTaskQuota(quotaIndex ?? _index.Object, options),
+            new UserNodeAccess(new UserNodeAvailability(options), options, Mock.Of<IAuthManager>()),
             NullLogger<HeavyTaskAdmissionChecks>.Instance);
         return new HeavyTaskRunner(registry.Object, datasets.Object, ddbManager.Object, admission,
             submitLock ?? new HeavyTaskSubmitLock(_storage), _processor.Object, NullLogger<HeavyTaskRunner>.Instance);
@@ -290,6 +293,21 @@ public class HeavyTaskRunnerTests
         HeavyTaskRequestHash.Compute("raster-contours", "1", null, "c1", prms).ShouldNotBe(hash);
         HeavyTaskRequestHash.Compute("raster-contours", "1", "a.tif", "c1",
             JsonSerializer.SerializeToElement(new { interval = 1 })).ShouldBe(hash);
+    }
+
+    [Test]
+    public void TheRequestHash_NamesTheRequesterOnlyOfATaskThatRunsOnTheirOwnToken()
+    {
+        var prms = JsonSerializer.SerializeToElement(new { nodeId = "Lightning" });
+        var anyone = HeavyTaskRequestHash.Compute("photogrammetry", "2", null, null, prms);
+
+        HeavyTaskRequestHash.Compute("photogrammetry", "2", null, null, prms, requesterId: null).ShouldBe(anyone);
+        var alice = HeavyTaskRequestHash.Compute("photogrammetry", "2", null, null, prms, "alice");
+        alice.ShouldNotBe(anyone);
+        HeavyTaskRequestHash.Compute("photogrammetry", "2", null, null, prms, "bob").ShouldNotBe(alice);
+        HeavyTaskRequestHash.Compute("photogrammetry", "2", null, null, prms, "alice").ShouldBe(alice);
+        // A requester that reads as part of the rest of the input does not make another hash collide
+        HeavyTaskRequestHash.Compute("photogrammetry", "2", null, null, prms, "al|ice").ShouldNotBe(alice);
     }
 
     [Test]

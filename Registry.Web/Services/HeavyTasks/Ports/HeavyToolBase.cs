@@ -43,6 +43,11 @@ public abstract class HeavyToolBase<TParams> : IHeavyTool where TParams : class
         return ReadParams(new ToolParameters(request.Params));
     }
 
+    /// <inheritdoc cref="IHeavyTool.PrepareSubmitAsync"/>
+    /// <remarks>A tool whose submit decides something for the request overrides this one.</remarks>
+    public virtual Task<HeavyToolSubmission> PrepareSubmitAsync(HeavyToolRequest request,
+        IHeavyToolValidationContext ctx, CancellationToken ct) => Task.FromResult(new HeavyToolSubmission(request));
+
     public Task ValidateAsync(HeavyToolRequest request, IHeavyToolValidationContext ctx, CancellationToken ct) =>
         ValidateAsync(request, Params(request), ctx, ct);
 

@@ -95,13 +95,26 @@ public sealed class TaskHistory
     }
 
     /// <summary>
-    /// A row of the task list without the caller's actions: the summary, the user the task belongs to and whether the
-    /// task committed its result (FR-XC-27).
+    /// A row of the task list without what depends on the caller (its actions, the host in its node label): the summary, the
+    /// user the task belongs to, whether the task committed its result (FR-XC-27) and the host of the node it ran on, which
+    /// only a caller with write access to the dataset is shown (the summary holds the title alone).
     /// </summary>
-    internal sealed record ListedTask(string? UserId, TaskSummaryDto Task, bool Committed = false);
+    internal sealed record ListedTask(string? UserId, TaskSummaryDto Task, bool Committed = false, string? NodeHost = null,
+        string? NodeSource = null);
 
     private static TaskSummaryDto[] ForCaller(IEnumerable<ListedTask> rows, TaskCaller caller) =>
-        [.. rows.Select(r => r.Task with { Actions = caller.ActionsOn(r.Task.State, r.UserId, r.Committed, r.Task.ToolId) })];
+        [.. rows.Select(r => r.Task with
+        {
+            Actions = caller.ActionsOn(r.Task.State, r.UserId, r.Committed, r.Task.ToolId, r.NodeSource),
+            NodeLabel = NodeLabelFor(r.Task.NodeLabel, r.NodeHost, caller.CanWrite)
+        })];
+
+    /// <summary>
+    /// What a caller reads as the node of a task: <c>"{label} @ {host}"</c> when it writes to the dataset and the node has a
+    /// host (an organization's node), the label alone otherwise, null when the task has no label.
+    /// </summary>
+    internal static string? NodeLabelFor(string? label, string? host, bool canWrite) =>
+        string.IsNullOrEmpty(label) ? null : canWrite && !string.IsNullOrEmpty(host) ? $"{label} @ {host}" : label;
 
     // Weak: equal tags mean the same tasks, not byte-identical bodies
     private static string ETagOf(byte[] content, int take) =>
@@ -126,7 +139,7 @@ public sealed class TaskHistory
             cursor, lines, BuildArtifactDto(job, orgSlug, dsSlug),
             job.ErrorMessage ?? job.ErrorType, missing != null, missing,
             job.TargetLabel, caller.ActionsOn(job.CurrentState, job.UserId,
-                TaskWriteRecord.IsCommitted(job.WriteRecordJson), job.ToolId),
+                TaskWriteRecord.IsCommitted(job.WriteRecordJson), job.ToolId, job.NodeSource),
             job.WaitingForNode, cancelledBy);
     }
 
@@ -239,7 +252,7 @@ public sealed class TaskHistory
         var ahead = _turns.Of(rows);
         return [.. rows.Select(j => new ListedTask(j.UserId,
             WaitingBehind(ToSummary(j, waits.MissingFilesOf(j.JobId), names), ahead(j)),
-            TaskWriteRecord.IsCommitted(j.WriteRecordJson)))];
+            TaskWriteRecord.IsCommitted(j.WriteRecordJson), j.NodeHost, j.NodeSource))];
     }
 
     /// <summary>
@@ -260,7 +273,7 @@ public sealed class TaskHistory
         j.WorkflowExecutionId, j.ErrorType, j.ErrorMessage, TaskJobHelpers.ArtifactExpiresAt(j, _settings.ArtifactTtlHours),
         DdbJobDescriptor.IsBackgroundRebuildDisplay(j.MethodDisplay), missingFiles != null, missingFiles,
         IsCancellable(j), j.TargetLabel, [], j.WaitingForNode,
-        j.CancelledBy is null ? null : names.GetValueOrDefault(j.CancelledBy, j.CancelledBy));
+        j.CancelledBy is null ? null : names.GetValueOrDefault(j.CancelledBy, j.CancelledBy), j.NodeLabel);
 
     /// <summary>Whether a cancel of the task is accepted: it has not ended, and has not committed its result (FR-XC-27).</summary>
     internal static bool IsCancellable(JobIndex j) =>

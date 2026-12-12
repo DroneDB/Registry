@@ -61,7 +61,7 @@ public class NodeOdxProgressTests
                 { RemoteNodePollIntervalSeconds = 1, RemoteNodePollMaxBackoffSeconds = maxBackoffSeconds,
                   RemoteNodeRequestTimeoutSeconds = 30, KeepFailedNodeTasks = keepFailed }
         });
-        return (new NodeOdxTaskRunner(client.Object, new NodeOdxNodeRegistry(platform), TestScratch.Provider, platform, time), client);
+        return (new NodeOdxTaskRunner(client.Object, TestScratch.Provider, platform, time), client);
     }
 
     // ---- FR-PRC-32 ----

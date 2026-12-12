@@ -37,6 +37,12 @@ internal sealed class JobIndexConfiguration : IEntityTypeConfiguration<JobIndex>
         e.Property(x => x.CancelledBy).HasMaxLength(128);
         e.Property(x => x.WorkerServerId).HasMaxLength(128);
 
+        // The node of a processing-node task, copied at submit (the node row may go; the task keeps its record)
+        e.Property(x => x.NodeId).HasMaxLength(64);
+        e.Property(x => x.NodeSource).HasMaxLength(16);
+        e.Property(x => x.NodeLabel).HasMaxLength(100);
+        e.Property(x => x.NodeHost).HasMaxLength(260);
+
         e.HasIndex(x => new { x.OrgSlug, x.DsSlug });
         e.HasIndex(x => new { x.OrgSlug, x.DsSlug, x.Hash });
         e.HasIndex(x => x.UserId);

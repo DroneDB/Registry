@@ -28,6 +28,7 @@ using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.HeavyTasks.Tools;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
+using Registry.Web.Test.ProcessingNodes;
 using Shouldly;
 
 namespace Registry.Web.Test;
@@ -115,8 +116,18 @@ public class PhotogrammetryNewDatasetTests
 
     private PhotogrammetryTool CreateTool(bool withAccessResolver)
     {
+        var settings = new AppSettings
+        {
+            ProcessingPlatform = new ProcessingPlatformSettings
+            {
+                NodeOdx = [new NodeOdxNodeConfig { Id = "n1", Url = "http://localhost:3000" }]
+            }
+        };
+        var platform = TestSettings.Options<ProcessingPlatformSettings>(Microsoft.Extensions.Options.Options.Create(settings));
+
         var services = new ServiceCollection();
         services.AddScoped(_ => _db.NewContext());
+        services.AddNodeResolution(platform);
         services.AddSingleton(_ddbManager.Object);
         services.AddScoped<DatasetCreation>();
         services.AddScoped<Registry.Web.Services.HeavyTasks.ResultsDatasetServices>();
@@ -127,16 +138,7 @@ public class PhotogrammetryNewDatasetTests
             services.AddSingleton(_access.Object);
         var provider = services.BuildServiceProvider();
 
-        var settings = new AppSettings
-        {
-            ProcessingPlatform = new ProcessingPlatformSettings
-            {
-                NodeOdx = [new NodeOdxNodeConfig { Id = "n1", Url = "http://localhost:3000" }]
-            }
-        };
-        var platform = TestSettings.Options<ProcessingPlatformSettings>(Microsoft.Extensions.Options.Options.Create(settings));
-        var runner = new NodeOdxTaskRunner(_node.Object, new NodeOdxNodeRegistry(platform),
-            TestScratch.For(Path.Combine(_dir, "scratch")), platform);
+        var runner = new NodeOdxTaskRunner(_node.Object, TestScratch.For(Path.Combine(_dir, "scratch")), platform);
 
         var results = new PhotogrammetryResultsImport(TestArchives.Extractor(new SharpCompressArchiveExtractor()),
             TestJobs.FileIndexer(), TestSettings.Options<ImportSettings>(Microsoft.Extensions.Options.Options.Create(settings)),

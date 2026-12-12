@@ -312,6 +312,28 @@ public class DatasetSlugRepairTest : TestBase
             r => r.UpdatedBy.ShouldBe("owner"));
     }
 
+    // The nodes of an organization are rows that cascade with it: the slug repair makes a new organization row and deletes the
+    // old one, so a node left on the old slug would be deleted with it. The rows keep their ids and everything they hold
+    [Test]
+    public async Task Apply_KeepsTheProcessingNodesOfTheOrganization_UnderItsNewSlug()
+    {
+        await using (var seed = CreateContext())
+        {
+            var result = await CreateManager(seed).FixInvalidSlugsAsync(dryRun: false);
+            result.Entries.ShouldAllBe(e => e.Status == "renamed");
+        }
+
+        await using var context = ReopenContext();
+        var nodes = context.OrganizationProcessingNodes.AsNoTracking().OrderBy(n => n.NodeId).ToArray();
+        nodes.Select(n => (n.NodeId, n.OrgSlug)).ShouldBe(
+        [
+            ("o_badorgnodeaaaaaa", "thomas-knig-aerial-data"), ("o_badorgnodebbbbbb", "thomas-knig-aerial-data"),
+            ("o_goodorgnodecccccc", GoodOrg)
+        ]);
+        nodes[0].ShouldSatisfyAllConditions(
+            n => n.Title.ShouldBe("Studio box"), n => n.ProtectedToken.ShouldBe("ciphertext"), n => n.Version.ShouldBe(2));
+    }
+
     [Test]
     public async Task Apply_OrganizationWithoutFiles_IsRenamedAsBefore()
     {
@@ -390,6 +412,7 @@ public class DatasetSlugRepairTest : TestBase
                 OrganizationSlug = "Upper-Case", Templates = "[]", Schema = "{}", Version = 1,
                 UpdatedAt = DateTime.UtcNow, UpdatedBy = "owner"
             });
+            seed.OrganizationProcessingNodes.Add(Node("o_uppercasenodedddd", "Upper-Case", "Box"));
             await seed.SaveChangesAsync();
             Directory.CreateDirectory(AssetsOf("Upper-Case"));
             File.WriteAllText(Path.Combine(AssetsOf("Upper-Case"), "logo"), "upper logo");
@@ -406,6 +429,8 @@ public class DatasetSlugRepairTest : TestBase
         await using var context = ReopenContext();
         context.OrganizationReportSettings.Select(r => r.OrganizationSlug).ToArray()
             .ShouldBe(["thomas-knig-aerial-data", "upper-case"], ignoreOrder: true);
+        context.OrganizationProcessingNodes.Select(n => n.OrgSlug).ToArray()
+            .ShouldBe(["thomas-knig-aerial-data", "thomas-knig-aerial-data", GoodOrg, "upper-case"], ignoreOrder: true);
     }
 
     [Test]
@@ -490,6 +515,8 @@ public class DatasetSlugRepairTest : TestBase
             OrganizationSlug = BadOrg, Templates = ReportTemplates, Schema = "{}", Version = 3,
             UpdatedAt = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc), UpdatedBy = "owner"
         });
+        context.OrganizationProcessingNodes.AddRange(Node("o_badorgnodeaaaaaa", BadOrg, "Studio box"),
+            Node("o_badorgnodebbbbbb", BadOrg, "Cloud"), Node("o_goodorgnodecccccc", GoodOrg, "Studio box"));
         context.SaveChanges();
 
         var dsFolder = Path.Combine(_datasetsPath, BadOrg, _badOrgDsRef.ToString());
@@ -504,6 +531,14 @@ public class DatasetSlugRepairTest : TestBase
 
         return context;
     }
+
+    private static OrganizationProcessingNode Node(string nodeId, string orgSlug, string title) => new()
+    {
+        NodeId = nodeId, OrgSlug = orgSlug, Title = title, TitleKey = OrganizationProcessingNode.TitleKeyOf(title),
+        Url = "https://node.example", ProtectedToken = "ciphertext", CreatedBy = "owner", UpdatedBy = "owner",
+        CreatedAtUtc = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc),
+        UpdatedAtUtc = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc), Version = 2
+    };
 
     private DatasetSlugRepair CreateManager(RegistryContext context) =>
         new(context, new Mock<IDdbManager>().Object, new FileSystem(),

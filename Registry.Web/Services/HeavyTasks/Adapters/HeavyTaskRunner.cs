@@ -50,7 +50,8 @@ public sealed class HeavyTaskRunner : IHeavyTaskRunner
     public Task<HeavyTaskSubmitResult> SubmitAsync(HeavyTaskSubmitRequest request, CancellationToken ct = default) =>
         CheckSubmitAsync(request, (admission, _) => Task.FromResult(_processor.EnqueueHeavyTask(admission.Request,
             request.UserId, request.Hash, admission.RequestHash, request.ParentJobId, request.WorkflowExecutionId,
-            admission.OutputPaths, admission.Label, request.CreatedDataset, admission.Tool.HasWriteRecord)), ct: ct);
+            admission.OutputPaths, admission.Label, request.CreatedDataset, admission.Tool.HasWriteRecord,
+            admission.Node)), ct: ct);
 
     /// <inheritdoc />
     public async Task<HeavyTaskSubmitResult> CheckSubmitAsync(HeavyTaskSubmitRequest request,
@@ -77,7 +78,15 @@ public sealed class HeavyTaskRunner : IHeavyTaskRunner
         // Likewise, it does not refuse the dataset an earlier run of it created (its write record) as a taken slug: the
         // re-run imports into that dataset again
         var ownCreated = ownJobId is null ? null : request.CreatedDataset;
-        var validationCtx = new HeavyToolValidationContext(ddb, request.Caller, _log, published, ownCreated);
+        // The roles of the caller are asked where there is one (a submit by the system has none, and a task of a user was
+        // checked when it was submitted): they decide whether the nodes users add are on for it
+        var validationCtx = new HeavyToolValidationContext(ddb, request.Caller, _log, published, ownCreated,
+            request.UserId, await _admission.UserNodesDeniedByRoleAsync(request));
+
+        // The tool settles what the server decides for the request (the node of a photogrammetry run) before anything is
+        // checked or hashed: what it returns is the request validated, deduplicated, stored and run
+        var prepared = await tool.PrepareSubmitAsync(toolRequest, validationCtx, ct);
+        toolRequest = prepared.Request;
 
         // An output that is one of the inputs is a 400 (D-040). It is checked before the tool's validation,
         // which would refuse it as an existing file (409) that no overwrite can make valid. Parameters that are
@@ -95,7 +104,9 @@ public sealed class HeavyTaskRunner : IHeavyTaskRunner
         }
 
         var plan = tool.Plan(toolRequest, validationCtx);
-        var requestHash = HeavyTaskRequestHash.Of(toolRequest, ddb, request.Hash);
+        // A task on a node that takes the requester's own token is the requester's: no other user is given it by dedup
+        var requestHash = HeavyTaskRequestHash.Of(toolRequest, ddb, request.Hash,
+            prepared.Node?.Source == Registry.Web.Models.NodeSources.Shared ? request.UserId : null);
 
         // Check-then-enqueue is atomic per dataset: two submits (a double click, two hosts) cannot both pass
         using var _ = _submitLock.Acquire(request.OrgSlug, request.DsSlug);
@@ -110,10 +121,10 @@ public sealed class HeavyTaskRunner : IHeavyTaskRunner
             return new HeavyTaskSubmitResult(candidateId, tool.Id, tool.Version, true, plan.EstimatedOutputBytes);
         }
 
-        await _admission.EnsureAdmittedAsync(request, tool, toolRequest, plan, declared.Outputs, ownJobId, ct);
+        await _admission.EnsureAdmittedAsync(request, tool, toolRequest, plan, declared.Outputs, ownJobId, prepared.Node, ct);
 
         var jobId = await enqueue(new HeavyTaskAdmission(tool, toolRequest, requestHash, declared.Outputs,
-            declared.Label), ct);
+            declared.Label, prepared.Node), ct);
 
         return new HeavyTaskSubmitResult(jobId, tool.Id, tool.Version, false, plan.EstimatedOutputBytes);
     }

@@ -158,8 +158,10 @@ public class JobHistoryFollowsSlugTests
 
         slugColumns.ShouldBe(
         [
-            // the keys themselves and the foreign keys that point at them (changed with their row)
+            // the keys themselves and the foreign keys that point at them (changed with their row; the nodes of an
+            // organization are repointed to its new slug by the repair, as the rows of its members are)
             "Organization.Slug", "Dataset.Slug", "Dataset.OrganizationSlug", "OrganizationUser.OrganizationSlug",
+            "OrganizationProcessingNode.OrgSlug",
             // written only through routes that accept a valid slug, so the organizations the repair renames (the invalid
             // slugs) have no such row
             "OrganizationReportSettings.OrganizationSlug",

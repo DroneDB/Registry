@@ -129,10 +129,77 @@ public class ProcessingPlatformSettings
     public bool KeepFailedNodeTasks { get; set; }
 
     /// <summary>
-    /// NodeODX processing nodes available for the <c>photogrammetry</c> tool.
-    /// Config-based registry (no DB table) for the reduced-scope integration.
+    /// NodeODX processing nodes available for the <c>photogrammetry</c> tool: the ones the operator declares. The nodes an
+    /// organization adds itself are stored in the database (see <see cref="AllowUserNodes"/>).
     /// </summary>
     public List<NodeOdxNodeConfig> NodeOdx { get; set; } = [];
+
+    /// <summary>
+    /// The switch of the nodes users add themselves (an organization's own node, a personal token for a shared-token node
+    /// of <see cref="NodeOdx"/>). Off: only the nodes of <see cref="NodeOdx"/> are used, as before, and the rows users
+    /// stored stay where they are, unused. Default true.
+    /// </summary>
+    public bool AllowUserNodes { get; set; } = true;
+
+    /// <summary>
+    /// The roles that may use user-defined nodes, with the meaning of <see cref="HeavyToolConfig.AllowedRoles"/>: empty is
+    /// every signed-in user, <c>"admin"</c> is the system administrator role.
+    /// </summary>
+    public string[] AllowedRoles { get; set; } = [];
+
+    /// <summary>
+    /// The organizations (slugs) where user-defined nodes may be used, with the meaning of
+    /// <see cref="HeavyToolConfig.AllowedOrgs"/>: empty is every organization.
+    /// </summary>
+    public string[] AllowedOrgs { get; set; } = [];
+
+    /// <summary>How many nodes one organization may store. At least 1. Default 5.</summary>
+    public int MaxNodesPerOrganization { get; set; } = 5;
+
+    /// <summary>
+    /// Allows an organization's node to have an <c>http</c> URL. The token of a node travels in its URL, so without TLS
+    /// whoever sees the traffic reads it: off by default (https only), for a node on a trusted network.
+    /// </summary>
+    public bool AllowInsecureNodeUrls { get; set; }
+
+    /// <summary>
+    /// Lets the nodes users add use private, loopback and link-local addresses (a node on the LAN of the server). Off by
+    /// default: a user node is dialed only at a public address, as an import is. The cloud metadata address stays
+    /// blocked unless it is listed in <see cref="SsrfAllowedHosts"/>.
+    /// </summary>
+    public bool AllowPrivateNetworkNodes { get; set; }
+
+    /// <summary>
+    /// Hosts of user-defined nodes that may resolve to a private address while <see cref="AllowPrivateNetworkNodes"/> is
+    /// off, compared as a whole and without regard to letter case. A separate list from the import's of the same name: an
+    /// import host is not opened to the nodes, nor a node host to the imports.
+    /// </summary>
+    public string[] SsrfAllowedHosts { get; set; } = [];
+
+    /// <summary>
+    /// When not empty, the only hosts (names or addresses, no port) an organization's node may use, compared as a whole and
+    /// without regard to letter case. Nodes of <see cref="NodeOdx"/> are not subject to it.
+    /// </summary>
+    public string[] NodeAllowedHosts { get; set; } = [];
+
+    /// <summary>
+    /// The shortest time between two probes of a node (a save with a new URL or token, a test) by the same user at the same
+    /// host: a probe is a request the server makes to an address the user chose. At least 1. Default 10.
+    /// </summary>
+    public int NodeProbeMinIntervalSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// Takes the templates of the node presets the code ships (<c>webodm-lightning</c>) out of the list a user adds a node
+    /// from, and refuses a new node that names one. Nodes already stored keep working. Default false.
+    /// </summary>
+    public bool DisableBuiltInPresets { get; set; }
+
+    /// <summary>
+    /// How many tasks of one user may be active on user-defined nodes (an organization's node or a shared-token node) at
+    /// once; tasks on the nodes of <see cref="NodeOdx"/> do not count. Not set (null): the limit is
+    /// <see cref="MaxConcurrentTasksPerUser"/>. At least 1 when set.
+    /// </summary>
+    public int? MaxConcurrentTasksOnUserDefinedNodes { get; set; }
 
     /// <summary>
     /// Per-tool feature gating. Key = tool id (e.g. "build", "photogrammetry").
@@ -158,5 +225,35 @@ public class NodeOdxNodeConfig
 
     /// <summary>Optional human-readable title.</summary>
     public string? Title { get; set; }
+
+    /// <summary>
+    /// Makes the node a shared-token node: one URL for every user, each with a token of their own that they store (the
+    /// <see cref="Token"/> of the entry must then be empty). Default false: the token, if any, is the entry's, as before.
+    /// </summary>
+    public bool RequiresUserToken { get; set; }
+
+    /// <summary>
+    /// The id of the node preset (for example <c>webodm-lightning</c>) the node belongs to, so the Hub can link the page where
+    /// a user gets their token. Not set: no link.
+    /// </summary>
+    public string? PresetId { get; set; }
+
+    /// <summary>
+    /// How many images the node accepts in one task, for a node whose <c>/info</c> does not say. Not set: no limit is
+    /// checked before the upload. At least 1 when set.
+    /// </summary>
+    public int? MaxImages { get; set; }
+
+    /// <summary>
+    /// A copy of the entry whose <see cref="Token"/>, when one is set, is <paramref name="mask"/>: what a view of the
+    /// settings shows, which tells that the node has a token and never what it is.
+    /// </summary>
+    public NodeOdxNodeConfig WithTokenMasked(string mask)
+    {
+        var copy = (NodeOdxNodeConfig)MemberwiseClone();
+        if (!string.IsNullOrEmpty(Token))
+            copy.Token = mask;
+        return copy;
+    }
 }
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
+using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -105,6 +107,65 @@ public class ProcessingNodeDiCompletenessTests
 
         scope.ServiceProvider.GetRequiredService<IStorageQuota>()
             .ShouldBeOfType<Registry.Web.Services.Adapters.StorageQuota>();
+    }
+
+    // The nodes users add are resolved on the host that runs a task as well as on the web host: their URL rules, the
+    // encryption of their tokens (on the key ring both share) and the probe
+    [Test]
+    public void ProcessingNode_RegistersTheServicesOfTheNodesUsersAdd()
+    {
+        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode);
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<NodeUrlPolicy>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<NodeCapabilityProbe>().ShouldNotBeNull();
+        var protector = scope.ServiceProvider.GetRequiredService<INodeCredentialProtector>();
+        protector.Unprotect(protector.Protect("a token")).ShouldBe("a token");
+    }
+
+    // The host that runs a task finds the node a task names with the resolver; the roles of a user are the web host's
+    [Test]
+    public void ProcessingNode_ResolvesTheNodesOfAnOrganization_WithoutAUser()
+    {
+        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode);
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<ProcessingNodeResolver>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<OrganizationNodeStore>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<UserNodeAvailability>().ShouldNotBeNull();
+        scope.ServiceProvider.GetService<Registry.Web.Services.Processing.UserNodeAccess>().ShouldBeNull();
+    }
+
+    // A task on a shared-token node runs with the token of its requester: the host that runs it reads that token and records
+    // that the node answered to it, with what a task needs and nothing of the web host's
+    [Test]
+    public void ProcessingNode_ReadsAndVerifiesThePersonalTokenOfTheRequester_WithoutTheWebHostsServices()
+    {
+        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode);
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<UserNodeCredentialStore>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<NodeVerificationWriter>().ShouldNotBeNull();
+        scope.ServiceProvider.GetService<Registry.Web.Services.Processing.UserNodeCredentialManager>().ShouldBeNull();
+        scope.ServiceProvider.GetService<Registry.Web.Services.Processing.OrganizationNodeImporter>().ShouldBeNull();
+    }
+
+    // Every request to a node a user added goes through the client whose connections the policy of the user-defined nodes
+    // checks: the registered client refuses a loopback node, and a plain request to the same address is not refused by it
+    [Test]
+    public async Task ProcessingNode_ReachesAUserNodeOnlyThroughTheGuardedClient()
+    {
+        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode);
+        var client = provider.GetRequiredService<INodeOdxClient>();
+
+        var ex = await Should.ThrowAsync<NodeOdxRefusedException>(async () => await client.ProbeInfoAsync(
+            new NodeOdxEndpoint("probe", "http://127.0.0.1:1", null, null, Guarded: true), CancellationToken.None));
+        ex.Refusal.ShouldBe(NodeOdxRefusal.PrivateNetwork);
+
+        // A configured node keeps today's client: the refused connection is a plain failure, not a refusal of the guard
+        var plain = await Should.ThrowAsync<HttpRequestException>(async () => await client.ProbeInfoAsync(
+            new NodeOdxEndpoint("config", "http://127.0.0.1:1", null, null), CancellationToken.None));
+        plain.ShouldNotBeOfType<NodeOdxRefusedException>();
     }
 
     [Test]

@@ -16,15 +16,27 @@ public sealed class HeavyToolValidationContext : IHeavyToolValidationContext
     /// (<see cref="PublishedOutputMarker"/>); null for a submit.</param>
     /// <param name="ownCreatedDataset">The dataset an earlier run of the task created (its write record), for the retry
     /// of a task; null for a submit.</param>
+    /// <param name="requesterId">The user the task is for (<see cref="IHeavyToolValidationContext.RequesterId"/>).</param>
+    /// <param name="userNodesDeniedByRole">Whether the caller's roles exclude the nodes users add
+    /// (<see cref="IHeavyToolValidationContext.UserNodesDeniedByRole"/>).</param>
     public HeavyToolValidationContext(IDDB ddb, ClaimsPrincipal? caller, ILogger logger,
-        string? publishedOutput = null, TaskCreatedDataset? ownCreatedDataset = null)
+        string? publishedOutput = null, TaskCreatedDataset? ownCreatedDataset = null, string? requesterId = null,
+        bool userNodesDeniedByRole = false)
     {
         Ddb = ddb;
         Caller = caller;
         Logger = logger;
         PublishedOutput = publishedOutput;
         OwnCreatedDataset = ownCreatedDataset;
+        RequesterId = requesterId;
+        UserNodesDeniedByRole = userNodesDeniedByRole;
     }
+
+    /// <inheritdoc />
+    public string? RequesterId { get; }
+
+    /// <inheritdoc />
+    public bool UserNodesDeniedByRole { get; }
 
     public IDDB Ddb { get; }
     public ClaimsPrincipal? Caller { get; }
@@ -78,6 +90,9 @@ public sealed class HeavyToolExecutionContext : IHeavyToolExecutionContext
 
     /// <inheritdoc />
     public string? RequestedBy => _run.RequestedBy;
+
+    /// <inheritdoc />
+    public string? RequesterId => _run.RequestedBy;
 
     /// <inheritdoc />
     public IStorageQuota Storage { get; }

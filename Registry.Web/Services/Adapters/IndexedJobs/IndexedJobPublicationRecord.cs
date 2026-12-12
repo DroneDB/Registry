@@ -230,7 +230,7 @@ public sealed record IndexedJobPublicationRecord
             var record = new IndexedJobPublicationRecord(doc.SchemaVersion, doc.CreatedAtUtc,
                 new IndexPayload(p.OrgSlug!, p.DsSlug!, p.Hash, p.UserId, p.Queue, p.Path, p.ToolId!, p.ToolVersion!,
                     p.RequestHash, p.ParentJobId, p.WorkflowExecutionId, p.OutputPathsJson, p.TargetLabel,
-                    p.WriteRecordJson),
+                    p.WriteRecordJson, p.NodeId is null ? null : new TaskNode(p.NodeId, p.NodeSource ?? "", p.NodeLabel, p.NodeHost)),
                 destination, doc.Queue, doc.EnqueueAtUtc);
 
             var reason = record.Validate();
@@ -274,7 +274,11 @@ public sealed record IndexedJobPublicationRecord
             WorkflowExecutionId = Payload.WorkflowExecutionId,
             OutputPathsJson = Payload.OutputPathsJson,
             TargetLabel = Payload.TargetLabel,
-            WriteRecordJson = Payload.WriteRecordJson
+            WriteRecordJson = Payload.WriteRecordJson,
+            NodeId = Payload.Node?.Id,
+            NodeSource = Payload.Node?.Source,
+            NodeLabel = Payload.Node?.Label,
+            NodeHost = Payload.Node?.Host
         }
     };
 
@@ -314,5 +318,23 @@ public sealed record IndexedJobPublicationRecord
         [JsonPropertyName("writeRecordJson")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? WriteRecordJson { get; set; }
+
+        // The processing node of a task, added the same way: absent from a record written before (no node), omitted
+        // when null
+        [JsonPropertyName("nodeId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeId { get; set; }
+
+        [JsonPropertyName("nodeSource")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeSource { get; set; }
+
+        [JsonPropertyName("nodeLabel")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeLabel { get; set; }
+
+        [JsonPropertyName("nodeHost")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeHost { get; set; }
     }
 }

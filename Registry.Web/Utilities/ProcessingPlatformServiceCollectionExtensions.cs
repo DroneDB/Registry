@@ -10,6 +10,7 @@ using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.HeavyTasks.Tools;
+using Registry.Web.Services.Processing;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Utilities;
@@ -39,6 +40,23 @@ public static class ProcessingPlatformServiceCollectionExtensions
         services.AddSingleton<NodeOdxNodeRegistry>();
         services.AddSingleton<INodeOdxClient, NodeOdxClient>();
         services.AddSingleton<NodeOdxTaskRunner>();
+
+        // The nodes users add: their URL rules, the encryption of their tokens (on the key ring both hosts share, which
+        // AddImportSources registers), the capability probe, and the guarded client every request to them goes through
+        // (registered with the plain client of the configured nodes: neither logs the URLs, which carry the token)
+        services.AddSingleton<NodeUrlPolicy>();
+        services.AddSingleton<INodeCredentialProtector, NodeCredentialProtector>();
+        services.AddSingleton<NodeCapabilityProbe>();
+        services.AddNodeHttpClients();
+
+        // Which node an id names for an organization, wherever a task is validated or run: the feature switch and the
+        // organization allow-list (which need no user), the rows of the organizations' own nodes, and the resolver over
+        // them and the configured nodes. The roles of a user are checked on the web host only (UserNodeAccess)
+        services.AddSingleton<UserNodeAvailability>();
+        services.AddScoped<OrganizationNodeStore>();
+        services.AddScoped<UserNodeCredentialStore>();
+        services.AddScoped<ProcessingNodeResolver>();
+        services.AddScoped<NodeVerificationWriter>();
 
         // Archive extraction backend (SharpCompress) for the archive-extract tool.
         services.AddSingleton<Ports.Archives.IArchiveExtractor,
@@ -126,6 +144,9 @@ public static class ProcessingPlatformServiceCollectionExtensions
         // Feature gating: Scoped because it resolves the current caller via IAuthManager.
         services.AddScoped<IHeavyToolGating, HeavyToolGating>();
 
+        // Whether the nodes users add are on for the current user (the switch, the organization list and the roles)
+        services.AddScoped<UserNodeAccess>();
+
         // Per-request orchestration.
         services.AddScoped<HeavyTaskQuota>();
         services.AddScoped<IHeavyTaskRunner, HeavyTaskRunner>();
@@ -134,6 +155,22 @@ public static class ProcessingPlatformServiceCollectionExtensions
         services.AddScoped<HeavyTaskSubmitLock>();
         services.AddScoped<CurrentUserTaskSubmitter>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// The two named clients of the nodes. The client of the nodes users add has a handler (<see cref="UserNodeHttpHandler"/>)
+    /// that dials only the addresses the policy of the user-defined nodes allows and follows no redirect itself
+    /// (<see cref="NodeOdxClient"/> follows the ones it allows); the client of the nodes the operator configured is the plain
+    /// one. Neither has the log the client factory writes for each request: the token of a node travels in the query of the
+    /// URL, and that log writes the URL with its query as soon as the runtime's redaction of it is turned off.
+    /// </summary>
+    private static IServiceCollection AddNodeHttpClients(this IServiceCollection services)
+    {
+        services.AddTransient<UserNodeHttpHandler>();
+        services.AddHttpClient(NodeOdxClient.GuardedHttpClientName).ConfigurePrimaryHttpMessageHandler<UserNodeHttpHandler>()
+            .RemoveAllLoggers();
+        services.AddHttpClient(NodeOdxClient.PlainHttpClientName).RemoveAllLoggers();
         return services;
     }
 }

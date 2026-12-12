@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Utilities;
@@ -25,6 +26,11 @@ public sealed class ProcessingSections : IConfigurationSectionBuilder
         new(ConfigurationSection.ProcessingBudget, BuildProcessingBudgetSection()),
         new(ConfigurationSection.HostBudget, BuildHostBudgetSection())
     ];
+
+    // The token of a node is a secret: the view tells that an entry has one, as it does for every other secret, and never
+    // sends it
+    private static List<NodeOdxNodeConfig>? WithTokensMasked(List<NodeOdxNodeConfig>? nodes) =>
+        nodes?.Select(n => n.WithTokenMasked(SecretPlaceholder)).ToList();
 
     private ConfigurationSectionDataDto BuildProcessingPlatformSection()
     {
@@ -158,8 +164,66 @@ public sealed class ProcessingSections : IConfigurationSectionBuilder
                     (pp ?? dp).OrgDailyOutputBytes, dp.OrgDailyOutputBytes, isSet: pp?.OrgDailyOutputBytes != null),
 
                 JsonField("NodeOdx", "NodeODX Processing Nodes",
-                    $"Array of NodeODX processing node configurations. Each entry: {{ {EntryMembers<NodeOdxNodeConfig>()} }}.",
-                    (pp ?? dp).NodeOdx, dp.NodeOdx, isSet: pp?.NodeOdx != null)
+                    $"Array of NodeODX processing node configurations. Each entry: {{ {EntryMembers<NodeOdxNodeConfig>()} }}. " +
+                    "RequiresUserToken makes the node a shared-token node: one URL for everybody, each user stores their own " +
+                    "token (Token must then be empty). PresetId links the node to a preset for the token help link. MaxImages " +
+                    "is the image cap for a node whose /info gives none.",
+                    WithTokensMasked((pp ?? dp).NodeOdx), WithTokensMasked(dp.NodeOdx), isSet: pp?.NodeOdx != null),
+
+                BoolField("AllowUserNodes", "Allow User Nodes",
+                    "Lets organizations add NodeODX nodes of their own and users store their own token for a shared-token " +
+                    "node. Off: only the nodes of NodeOdx are used; rows users stored stay unused.",
+                    pp?.AllowUserNodes ?? dp.AllowUserNodes, dp.AllowUserNodes),
+
+                ArrayField("AllowedRoles", "User Nodes: Allowed Roles",
+                    "Roles that may use user-defined nodes. Empty: every signed-in user. \"admin\" is the system administrator role.",
+                    (pp ?? dp).AllowedRoles, dp.AllowedRoles),
+
+                ArrayField("AllowedOrgs", "User Nodes: Allowed Organizations",
+                    "Organizations (slugs) where user-defined nodes may be used. Empty: every organization.",
+                    (pp ?? dp).AllowedOrgs, dp.AllowedOrgs),
+
+                NumberField("MaxNodesPerOrganization", "Max Nodes / Organization",
+                    "Maximum number of nodes one organization may store. At least 1.",
+                    pp?.MaxNodesPerOrganization ?? dp.MaxNodesPerOrganization,
+                    dp.MaxNodesPerOrganization, minValue: 1),
+
+                BoolField("AllowInsecureNodeUrls", "Allow Insecure Node URLs",
+                    "Allow http URLs for the nodes organizations add. The token travels in the URL: without TLS whoever sees " +
+                    "the traffic reads it. Off: https only.",
+                    pp?.AllowInsecureNodeUrls ?? dp.AllowInsecureNodeUrls, dp.AllowInsecureNodeUrls),
+
+                BoolField("AllowPrivateNetworkNodes", "Allow Private Network Nodes",
+                    "Allow user-defined nodes on private, loopback and link-local addresses (a node on the LAN of the server). " +
+                    "Off: public addresses only. The cloud metadata address stays blocked unless SsrfAllowedHosts lists it.",
+                    pp?.AllowPrivateNetworkNodes ?? dp.AllowPrivateNetworkNodes, dp.AllowPrivateNetworkNodes),
+
+                ArrayField("SsrfAllowedHosts", "User Nodes: Private Hosts Allowed",
+                    "Hosts of user-defined nodes that may resolve to a private address while AllowPrivateNetworkNodes is off " +
+                    "(whole host, letter case ignored). Separate from the import's list of the same name.",
+                    (pp ?? dp).SsrfAllowedHosts, dp.SsrfAllowedHosts),
+
+                ArrayField("NodeAllowedHosts", "User Nodes: Allowed Hosts",
+                    "When not empty, the only hosts (names or addresses, no port) an organization's node may use, compared as " +
+                    "a whole and without regard to letter case. The nodes of NodeOdx are not subject to it.",
+                    (pp ?? dp).NodeAllowedHosts, dp.NodeAllowedHosts),
+
+                NumberField("NodeProbeMinIntervalSeconds", "Node Probe Interval",
+                    "Shortest time between two probes of a node (a save with a new URL or token, a test) by the same user at " +
+                    "the same host. At least 1.",
+                    pp?.NodeProbeMinIntervalSeconds ?? dp.NodeProbeMinIntervalSeconds,
+                    dp.NodeProbeMinIntervalSeconds, minValue: 1, unit: "seconds"),
+
+                BoolField("DisableBuiltInPresets", "Disable Built-in Node Presets",
+                    "Take the node presets the code ships (webodm-lightning) out of the list a node is added from, and refuse " +
+                    "a new node that names one. Nodes already stored keep working.",
+                    pp?.DisableBuiltInPresets ?? dp.DisableBuiltInPresets, dp.DisableBuiltInPresets),
+
+                NullableNumberField("MaxConcurrentTasksOnUserDefinedNodes", "Max Concurrent Tasks / User on User Nodes",
+                    "Maximum active tasks of one user on user-defined nodes (an organization's node or a shared-token node). " +
+                    "Not set: the limit of Max Concurrent Tasks / User. At least 1 when set.",
+                    pp?.MaxConcurrentTasksOnUserDefinedNodes ?? dp.MaxConcurrentTasksOnUserDefinedNodes,
+                    dp.MaxConcurrentTasksOnUserDefinedNodes, minValue: 1)
             ]);
 
         section.IsActive = isActive;

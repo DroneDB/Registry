@@ -15,13 +15,12 @@ using Registry.Web.Services.Ports;
 namespace Registry.Web.Services.HeavyTasks.NodeOdx;
 
 /// <summary>
-/// The NodeODX side of a photogrammetry task (out of <c>PhotogrammetryTool</c>): the configured nodes, and
-/// one run on a node: submit the images, follow the node's progress and log, download the result bundle.
+/// The NodeODX side of a photogrammetry task (out of <c>PhotogrammetryTool</c>): one run on a node (which
+/// <c>ProcessingNodeResolver</c> found): submit the images, follow the node's progress and log, download the result bundle.
 /// </summary>
 public sealed partial class NodeOdxTaskRunner
 {
     private readonly INodeOdxClient _client;
-    private readonly NodeOdxNodeRegistry _nodes;
     private readonly ScratchFileProvider _scratch;
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _maxBackoff;
@@ -29,11 +28,10 @@ public sealed partial class NodeOdxTaskRunner
     private readonly bool _keepFailedTasks;
     private readonly TimeProvider _time;
 
-    public NodeOdxTaskRunner(INodeOdxClient client, NodeOdxNodeRegistry nodes, ScratchFileProvider scratch,
+    public NodeOdxTaskRunner(INodeOdxClient client, ScratchFileProvider scratch,
         IOptions<ProcessingPlatformSettings> platformSettings, TimeProvider? time = null)
     {
         _client = client;
-        _nodes = nodes;
         _scratch = scratch;
         _pollInterval = TimeSpan.FromSeconds(Math.Max(1, platformSettings.Value.RemoteNodePollIntervalSeconds));
         _maxBackoff = TimeSpan.FromSeconds(Math.Max(1, platformSettings.Value.RemoteNodePollMaxBackoffSeconds));
@@ -42,12 +40,6 @@ public sealed partial class NodeOdxTaskRunner
         _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>Whether any node is configured.</summary>
-    public bool HasNodes => _nodes.HasNodes;
-
-    /// <summary>The node <paramref name="nodeId"/> (the first one configured when null), or null when there is none.</summary>
-    public NodeOdxEndpoint? Resolve(string? nodeId) => _nodes.Resolve(nodeId);
-
     /// <summary>
     /// Runs <paramref name="imagePaths"/> on <paramref name="node"/> to the end, reporting the node's progress and log,
     /// and returns the result bundle (<c>all.zip</c>) as a scratch file: the caller disposes it when done. The task
@@ -55,6 +47,7 @@ public sealed partial class NodeOdxTaskRunner
     /// it failed or was canceled (unless <see cref="ProcessingPlatformSettings.KeepFailedNodeTasks"/>; FR-PRC-36): the
     /// output it printed is in the task's log by then.
     /// </summary>
+    /// <exception cref="ArgumentException">There are more images than the node takes in one task (nothing was uploaded).</exception>
     /// <exception cref="InvalidOperationException">The node's task failed, or produced no result bundle.</exception>
     /// <exception cref="TimeoutException">The node did not answer a request in time, or could not be reached for longer than
     /// the request timeout (not a cancel: the node task stays).</exception>
@@ -62,6 +55,9 @@ public sealed partial class NodeOdxTaskRunner
     public async Task<ScratchFile> RunAsync(NodeOdxEndpoint node, string taskName, IReadOnlyList<string> imagePaths,
         string? optionsJson, IProgress<HeavyToolProgress> progress, CancellationToken ct)
     {
+        // Before anything is uploaded: a task over the node's cap would only fail there, after the whole upload
+        await EnsureWithinImageLimitAsync(node, imagePaths.Count, ct);
+
         progress.Report(new HeavyToolProgress(0, "submitting",
             LogChunk: $"Submitting {imagePaths.Count} images to NodeODX node '{node.Id}'"));
 
@@ -136,6 +132,14 @@ public sealed partial class NodeOdxTaskRunner
             await RemoveUnlessKeptAsync(node, uuid);
             throw;
         }
+    }
+
+    // The cap on the images of a task: the node's own, asked here once per run, else the configured one. A node that does not
+    // answer /info is not a refusal: the upload that follows fails by itself, with the reason of the node
+    private async Task EnsureWithinImageLimitAsync(NodeOdxEndpoint node, int imageCount, CancellationToken ct)
+    {
+        var info = await BestEffort.GetAsync<NodeOdxInfo?>(async () => await _client.GetInfoAsync(node, ct), _ => null, ct);
+        NodeImageLimit.EnsureWithin(imageCount, NodeImageLimit.Of(info, node));
     }
 
     /// <summary>The node's task failed: its output is in the log already; the task is removed from the node.</summary>
@@ -219,7 +223,7 @@ public sealed partial class NodeOdxTaskRunner
                     throw NoAnswer(node, ex);
 
                 progress.Report(new HeavyToolProgress(poll.Fraction, poll.Phase, LogChunk:
-                    $"NodeODX node '{node.Id}' did not answer ({ex.Message}); trying again in {wait.TotalSeconds:0} s"));
+                    $"NodeODX node '{node.Id}' did not answer ({NodeTokenScrubber.Scrub(ex.Message, node.Token)}); trying again in {wait.TotalSeconds:0} s"));
                 await Task.Delay(wait, _time, ct);
                 continue;
             }
@@ -269,7 +273,7 @@ public sealed partial class NodeOdxTaskRunner
                     return;
                 case NodeOdxTaskStatusCode.Failed:
                     throw new NodeTaskFailedException(
-                        $"NodeODX task failed: {info.ErrorMessage ?? "unknown error"}");
+                        $"NodeODX task failed: {NodeTokenScrubber.Scrub(info.ErrorMessage, node.Token) ?? "unknown error"}");
                 case NodeOdxTaskStatusCode.Canceled:
                     throw new NodeTaskCanceledException("NodeODX task was canceled.");
             }

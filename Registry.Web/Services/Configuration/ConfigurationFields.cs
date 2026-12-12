@@ -165,6 +165,13 @@ public static class ConfigurationFields
     // Helper: build a sensitive field (password, secret, token)
     // ---------------------------------------------------------------------------
 
+    /// <summary>
+    /// What a secret that is set shows in place of its value inside a JSON field (the token of a node), where a field of
+    /// its own cannot say set or not set: the value is never sent. The Hub writes the same placeholder for a sensitive field
+    /// that is set in a copy of the whole file, for the administrator to fill in.
+    /// </summary>
+    public const string SecretPlaceholder = "<CHANGE-ME>";
+
     public static ConfigurationFieldDataDto SensitiveField(
         string key, string displayName, string description,
         string? currentValue, string? defaultValue)

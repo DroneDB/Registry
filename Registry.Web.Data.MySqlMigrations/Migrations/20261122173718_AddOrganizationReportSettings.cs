@@ -21,19 +21,10 @@ namespace Registry.Web.Data.MySqlMigrations.Migrations
     {
         /// <summary>
         /// Gives <c>OrganizationReportSettings.OrganizationSlug</c> the character set and collation of
-        /// <c>Organizations.Slug</c> in the current database. The statement is built from <c>information_schema</c> and run
-        /// as a prepared statement, so a script of the migrations also works in the mysql client.
+        /// <c>Organizations.Slug</c> in the current database (<see cref="SlugCollation"/>).
         /// </summary>
         public static readonly string[] MatchSlugCollation =
-        [
-            @"SET @ors_match_slug := (SELECT CONCAT('ALTER TABLE `OrganizationReportSettings` MODIFY `OrganizationSlug` varchar(128) CHARACTER SET ',
-       CHARACTER_SET_NAME, ' COLLATE ', COLLATION_NAME, ' NOT NULL')
-  FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Organizations' AND COLUMN_NAME = 'Slug');",
-            "PREPARE ors_match_slug FROM @ors_match_slug;",
-            "EXECUTE ors_match_slug;",
-            "DEALLOCATE PREPARE ors_match_slug;"
-        ];
+            SlugCollation.MatchOrganizationSlug("OrganizationReportSettings", "OrganizationSlug", "ors_match_slug");
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

@@ -105,6 +105,11 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
     {
         var toolId = string.IsNullOrWhiteSpace(meta.ToolId) ? "build" : meta.ToolId;
         var toolVersion = string.IsNullOrWhiteSpace(meta.ToolVersion) ? "1" : meta.ToolVersion;
+        // Plain values: an expression tree has no null-conditional access
+        var nodeId = meta.Node?.Id;
+        var nodeSource = meta.Node?.Source;
+        var nodeLabel = meta.Node?.Label;
+        var nodeHost = meta.Node?.Host;
         var updated = await db.JobIndices
             .Where(x => x.JobId == jobId && x.CreatedAtUtc != created)
             .ExecuteUpdateAsync(s => s
@@ -126,6 +131,10 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
                 .SetProperty(x => x.OutputPathsJson, meta.OutputPathsJson)
                 .SetProperty(x => x.TargetLabel, meta.TargetLabel)
                 .SetProperty(x => x.WriteRecordJson, meta.WriteRecordJson)
+                .SetProperty(x => x.NodeId, nodeId)
+                .SetProperty(x => x.NodeSource, nodeSource)
+                .SetProperty(x => x.NodeLabel, nodeLabel)
+                .SetProperty(x => x.NodeHost, nodeHost)
                 .SetProperty(x => x.ProcessingAtUtc, (DateTime?)null)
                 .SetProperty(x => x.SucceededAtUtc, (DateTime?)null)
                 .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
@@ -167,6 +176,10 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
         row.TargetLabel = meta.TargetLabel;
         // The write record of an earlier job with the same id is not this task's (FR-XC-27)
         row.WriteRecordJson = meta.WriteRecordJson;
+        row.NodeId = meta.Node?.Id;
+        row.NodeSource = meta.Node?.Source;
+        row.NodeLabel = meta.Node?.Label;
+        row.NodeHost = meta.Node?.Host;
         row.ProcessingAtUtc = null;
         row.SucceededAtUtc = null;
         row.FailedAtUtc = null;

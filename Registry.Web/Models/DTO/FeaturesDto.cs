@@ -154,6 +154,14 @@ public class FeaturesDto
     /// of <c>ddb-instance-v1:</c> and the lowercase instance id.
     /// </summary>
     public string? InstanceHash { get; set; }
+
+    /// <summary>
+    /// Whether the nodes users add (an organization's own processing node) are on for the caller: the switch
+    /// (<c>AllowUserNodes</c>) and the caller's roles (<c>AllowedRoles</c>). The organization list narrows it further, per
+    /// organization, which a route of the organization's nodes tells by refusing it (403). Clients show nothing of the
+    /// feature while it is false.
+    /// </summary>
+    public bool UserNodesEnabled { get; set; }
 }
 
 /// <summary>

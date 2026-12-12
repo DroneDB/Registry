@@ -15,8 +15,11 @@ public class RegistryContext : DbContext
     {
     }
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(RegistryContext).Assembly);
+        ProviderModelFacets.Apply(modelBuilder.Model, Database);
+    }
 
     public DbSet<Organization> Organizations { get; set; }
     public DbSet<OrganizationUser> OrganizationsUsers { get; set; }
@@ -30,4 +33,10 @@ public class RegistryContext : DbContext
 
     /// <summary>The report templates and annotation schema of the organizations that wrote them.</summary>
     public DbSet<OrganizationReportSettings> OrganizationReportSettings => Set<OrganizationReportSettings>();
+
+    /// <summary>The NodeODX nodes organizations added for photogrammetry.</summary>
+    public DbSet<OrganizationProcessingNode> OrganizationProcessingNodes => Set<OrganizationProcessingNode>();
+
+    /// <summary>The tokens users stored for the shared-token nodes of the configuration.</summary>
+    public DbSet<UserNodeCredential> UserNodeCredentials => Set<UserNodeCredential>();
 }

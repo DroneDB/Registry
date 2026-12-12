@@ -75,6 +75,21 @@ public sealed class RequestBindingTests : IDisposable
         // reportSettings.js
         yield return new BindingCase("hub-put-report-settings", typeof(ReportSettingsUpdateDto),
             """{"version":2,"templates":[{"id":"standard","name":"Standard","logo":"report-logo-standard.png","primary":"#0070e0","accent":"#0891b2","paper":"A4","orientation":"portrait","headerText":"","footerText":"","disclaimer":"","defaultSections":["cover","summary"],"breakdownChart":"donuts"}],"schema":{"categories":[{"id":"general","name":"General","colour":"#64748b"}],"severities":[],"statuses":[{"id":"open","name":"Open","closed":false}]}}""");
+        // processingNodesApi.js: a token that is left out is kept, null removes it, a string replaces it
+        yield return new BindingCase("hub-create-processing-node", typeof(OrganizationNodeCreateDto),
+            """{"title":"Studio box","url":"https://10.0.0.7:3000","token":"secret","provider":null}""");
+        yield return new BindingCase("hub-create-processing-node-no-token", typeof(OrganizationNodeCreateDto),
+            """{"title":"Studio box","url":"https://10.0.0.7:3000"}""");
+        yield return new BindingCase("hub-update-processing-node-keeps-token", typeof(OrganizationNodeUpdateDto),
+            """{"version":1,"title":"Studio box (renamed)"}""");
+        yield return new BindingCase("hub-update-processing-node-removes-token", typeof(OrganizationNodeUpdateDto),
+            """{"version":2,"token":null}""");
+        yield return new BindingCase("hub-update-processing-node-sets-token", typeof(OrganizationNodeUpdateDto),
+            """{"version":3,"url":"https://10.0.0.8:3000","token":"fresh"}""");
+        yield return new BindingCase("hub-import-processing-node", typeof(OrganizationNodeImportDto),
+            """{"sourceOrgSlug":"studio","sourceNodeId":"o_abqle7mn3zpvft2d","title":"Studio box"}""");
+        yield return new BindingCase("hub-save-processing-node-token", typeof(NodeCredentialSaveDto),
+            """{"token":"secret"}""");
         // organization.js (import)
         yield return new BindingCase("hub-import-verify", typeof(VerifyImportRequestDto),
             """{"sourceType":"registry","params":{"url":"https://hub.example","username":"u","password":"p"}}""");

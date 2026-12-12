@@ -30,6 +30,11 @@ public sealed record HeavyToolRequest(
     string? Path,
     JsonElement Params);
 
+/// <summary>What <see cref="Ports.IHeavyTool.PrepareSubmitAsync"/> made of a request.</summary>
+/// <param name="Request">The request to validate, hash and store: the one submitted, with what the tool decided.</param>
+/// <param name="Node">The processing node the task will run on, for the task's record; null for a tool that has none.</param>
+public sealed record HeavyToolSubmission(HeavyToolRequest Request, Registry.Web.Models.TaskNode? Node = null);
+
 /// <summary>
 /// Cheap (O(ms)) pre-submit plan: estimated output size, quota bucket and the
 /// default artifact descriptor. Used for quota checks and the pre-submit estimate.
@@ -75,6 +80,21 @@ public interface IHeavyToolValidationContext
 {
     IDDB Ddb { get; }
     ClaimsPrincipal? Caller { get; }
+
+    /// <summary>
+    /// The id of the user the task is for: the submitting user (the one the task is attributed to), the user of the task being
+    /// retried, or on the worker the user who requested it (<see cref="IHeavyToolExecutionContext.RequestedBy"/>); null for
+    /// a task of the system. What belongs to a user (a personal token) is looked up by this id, never by the
+    /// <see cref="Caller"/> alone, which is none on the worker and may be another user on a retry.
+    /// </summary>
+    string? RequesterId => null;
+
+    /// <summary>
+    /// Whether the roles of the caller exclude the nodes users add (<c>AllowedRoles</c> of the processing platform): they
+    /// are then as good as off for this request. The web host answers it from the caller's roles; the worker has no roles to
+    /// ask and the task passed the check when it was submitted, so it is false there and for a submit without a caller.
+    /// </summary>
+    bool UserNodesDeniedByRole => false;
 
     /// <summary>
     /// The output file an earlier attempt of this task already wrote (<see cref="PublishedOutputMarker"/>), or null

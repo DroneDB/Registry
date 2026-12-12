@@ -58,6 +58,9 @@ public sealed record TaskArtifactDto(long SizeBytes, string? Sha256, string Resu
 /// caller may do with the task (<see cref="Services.PlatformTasks.TaskActions"/>: <c>cancel</c>, <c>retry</c>,
 /// <c>delete</c>, <c>viewLog</c>; D-024). <c>WaitingForNode</c> is set while a processing node holds the task in its
 /// queue. <c>CancelledBy</c> is the name of the user who cancelled a <c>Deleted</c> task, or null (D-038).
+/// <c>NodeLabel</c> says which processing node a photogrammetry task runs on: <c>"{title} @ {host}"</c> for a caller with write
+/// access to the dataset, the title alone for any other reader (the host of an organization's node is not theirs to know),
+/// or null for a task with no node record.
 /// </summary>
 public sealed record TaskSummaryDto(
     string TaskId,
@@ -82,7 +85,8 @@ public sealed record TaskSummaryDto(
     string? TargetLabel = null,
     IReadOnlyList<string>? Actions = null,
     bool WaitingForNode = false,
-    string? CancelledBy = null);
+    string? CancelledBy = null,
+    string? NodeLabel = null);
 
 /// <summary>
 /// Full status (GET /tasks/{id}); <c>Error</c>, <c>WaitingForFiles</c>, <c>MissingFiles</c>, <c>TargetLabel</c>,

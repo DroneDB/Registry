@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,22 +23,35 @@ public sealed class SsrfGuard
     public static string BlockedHostMessage(string host) =>
         $"This server cannot import from local or private network addresses ({host}). Use the public address of the registry.";
 
-    private readonly ImportSettings _settings;
+    private readonly SsrfPolicy _policy;
     private readonly ILogger<SsrfGuard>? _logger;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="SsrfGuard"/> class.
+    /// Initializes a guard for the imports: <paramref name="settings"/> carries the SSRF allow-list and toggles.
     /// </summary>
     /// <param name="settings">Import settings carrying the SSRF allow-list and toggles.</param>
     /// <param name="logger">Where a refused address is logged, with the address it resolved to.</param>
     public SsrfGuard(ImportSettings settings, ILogger<SsrfGuard>? logger = null)
+        : this(SsrfPolicy.ForImport(settings), logger)
     {
-        _settings = settings;
+    }
+
+    /// <summary>
+    /// Initializes a guard that applies <paramref name="policy"/>: the imports have one, the processing nodes users add
+    /// another, so each opens only the hosts its own keys list.
+    /// </summary>
+    /// <param name="policy">What the guarded requests may reach.</param>
+    /// <param name="logger">Where a refused address is logged, with the address it resolved to.</param>
+    public SsrfGuard(SsrfPolicy policy, ILogger<SsrfGuard>? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        _policy = policy;
         _logger = logger;
     }
 
     /// <summary>
-    /// Throws <see cref="ArgumentException"/> if the hostname resolves to a blocked address.
+    /// Throws <see cref="SsrfBlockedException"/> (an <see cref="ArgumentException"/>) if the hostname resolves to a blocked
+    /// address, and <see cref="SsrfUnresolvedException"/> if it does not resolve.
     /// </summary>
     /// <param name="host">The hostname (or IP literal) to validate.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -60,7 +72,7 @@ public sealed class SsrfGuard
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new ArgumentException($"Cannot resolve host '{host}'.");
+            throw new SsrfUnresolvedException(host);
         }
 
         AssertAddressesAllowed(host, addresses);
@@ -87,7 +99,7 @@ public sealed class SsrfGuard
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new ArgumentException($"Cannot resolve host '{host}'.");
+            throw new SsrfUnresolvedException(host);
         }
 
         // Bypassed hosts still need resolution (the caller connects to the result) but skip blocking.
@@ -97,10 +109,7 @@ public sealed class SsrfGuard
         return addresses;
     }
 
-    private bool IsBypassed(string host) =>
-        _settings.SsrfAllowPrivateNetworks ||
-        (_settings.SsrfAllowedHosts is { Length: > 0 } allowed &&
-         allowed.Contains(host, StringComparer.OrdinalIgnoreCase));
+    private bool IsBypassed(string host) => _policy.Bypasses(host);
 
     private void AssertAddressesAllowed(string host, IPAddress[] addresses)
     {
@@ -110,8 +119,9 @@ public sealed class SsrfGuard
                 continue;
 
             // The host and the address are for the log; the user gets the plain message
-            _logger?.LogWarning("Import refused: '{Host}' resolves to the private or reserved address {Address}", host, addr);
-            throw new ArgumentException(BlockedHostMessage(host));
+            _logger?.LogWarning("{Subject} refused: '{Host}' resolves to the private or reserved address {Address}",
+                _policy.Subject, host, addr);
+            throw new SsrfBlockedException(host, _policy.BlockedMessage(host));
         }
     }
 
@@ -120,4 +130,28 @@ public sealed class SsrfGuard
     /// included (<see cref="ReservedAddresses"/>).
     /// </summary>
     internal static bool IsBlocked(IPAddress addr) => ReservedAddresses.IsNonPublic(addr);
+}
+
+/// <summary>
+/// A host the guard refuses because it resolves to a private or reserved address. An <see cref="ArgumentException"/>, as the
+/// guard always threw; the type tells a caller that dials with it (the processing nodes) a blocked address from other
+/// failures.
+/// </summary>
+public sealed class SsrfBlockedException : ArgumentException
+{
+    /// <summary>Initializes the exception for <paramref name="host"/> with the message the user is told.</summary>
+    public SsrfBlockedException(string host, string message) : base(message) => Host = host;
+
+    /// <summary>The host as it was asked for.</summary>
+    public string Host { get; }
+}
+
+/// <summary>A host the guard cannot resolve to any address. An <see cref="ArgumentException"/>, as the guard always threw.</summary>
+public sealed class SsrfUnresolvedException : ArgumentException
+{
+    /// <summary>Initializes the exception for <paramref name="host"/>.</summary>
+    public SsrfUnresolvedException(string host) : base($"Cannot resolve host '{host}'.") => Host = host;
+
+    /// <summary>The host as it was asked for.</summary>
+    public string Host { get; }
 }

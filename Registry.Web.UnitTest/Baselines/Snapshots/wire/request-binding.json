@@ -150,6 +150,83 @@
       "version": 2
     }
   },
+  "hub-create-processing-node": {
+    "type": "OrganizationNodeCreateDto",
+    "input": "{\"title\":\"Studio box\",\"url\":\"https://10.0.0.7:3000\",\"token\":\"secret\",\"provider\":null}",
+    "outcome": "bound",
+    "model": {
+      "nodeId": null,
+      "title": "Studio box",
+      "url": "https://10.0.0.7:3000",
+      "token": "secret",
+      "provider": null
+    }
+  },
+  "hub-create-processing-node-no-token": {
+    "type": "OrganizationNodeCreateDto",
+    "input": "{\"title\":\"Studio box\",\"url\":\"https://10.0.0.7:3000\"}",
+    "outcome": "bound",
+    "model": {
+      "nodeId": null,
+      "title": "Studio box",
+      "url": "https://10.0.0.7:3000",
+      "token": null,
+      "provider": null
+    }
+  },
+  "hub-update-processing-node-keeps-token": {
+    "type": "OrganizationNodeUpdateDto",
+    "input": "{\"version\":1,\"title\":\"Studio box (renamed)\"}",
+    "outcome": "bound",
+    "model": {
+      "version": 1,
+      "title": "Studio box (renamed)",
+      "url": null,
+      "provider": null
+    }
+  },
+  "hub-update-processing-node-removes-token": {
+    "type": "OrganizationNodeUpdateDto",
+    "input": "{\"version\":2,\"token\":null}",
+    "outcome": "bound",
+    "model": {
+      "version": 2,
+      "title": null,
+      "url": null,
+      "provider": null,
+      "token": null
+    }
+  },
+  "hub-update-processing-node-sets-token": {
+    "type": "OrganizationNodeUpdateDto",
+    "input": "{\"version\":3,\"url\":\"https://10.0.0.8:3000\",\"token\":\"fresh\"}",
+    "outcome": "bound",
+    "model": {
+      "version": 3,
+      "title": null,
+      "url": "https://10.0.0.8:3000",
+      "provider": null,
+      "token": "fresh"
+    }
+  },
+  "hub-import-processing-node": {
+    "type": "OrganizationNodeImportDto",
+    "input": "{\"sourceOrgSlug\":\"studio\",\"sourceNodeId\":\"o_abqle7mn3zpvft2d\",\"title\":\"Studio box\"}",
+    "outcome": "bound",
+    "model": {
+      "sourceOrgSlug": "studio",
+      "sourceNodeId": "o_abqle7mn3zpvft2d",
+      "title": "Studio box"
+    }
+  },
+  "hub-save-processing-node-token": {
+    "type": "NodeCredentialSaveDto",
+    "input": "{\"token\":\"secret\"}",
+    "outcome": "bound",
+    "model": {
+      "token": "secret"
+    }
+  },
   "hub-import-verify": {
     "type": "VerifyImportRequestDto",
     "input": "{\"sourceType\":\"registry\",\"params\":{\"url\":\"https://hub.example\",\"username\":\"u\",\"password\":\"p\"}}",

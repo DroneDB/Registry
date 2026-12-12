@@ -2,16 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Datasets;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
@@ -70,21 +75,28 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         }
         """);
 
+    // What a request must not carry: the address and the token of the node are the server's, never the request's
+    private static readonly string[] EndpointMembers = ["url", "token"];
+
     private readonly NodeOdxTaskRunner _node;
     private readonly PhotogrammetryResultsImport _results;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DatasetPathPolicy _paths;
+    private readonly ILogger<PhotogrammetryTool> _log;
 
     /// <param name="node">Runs the task on a NodeODX node and downloads its result bundle.</param>
     /// <param name="results">Extracts the result bundle into the target dataset and indexes it.</param>
     /// <param name="scopeFactory">Resolves the scoped services of a dataset the results go into.</param>
     /// <param name="paths">The dataset path rule (image folder, destination folder).</param>
+    /// <param name="log">The log of the tool.</param>
     public PhotogrammetryTool(
         NodeOdxTaskRunner node,
         PhotogrammetryResultsImport results,
         IServiceScopeFactory scopeFactory,
-        DatasetPathPolicy paths)
+        DatasetPathPolicy paths,
+        ILogger<PhotogrammetryTool>? log = null)
     {
+        _log = log ?? NullLogger<PhotogrammetryTool>.Instance;
         _node = node;
         _paths = paths;
         _results = results;
@@ -133,15 +145,55 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
             : request.OrgSlug;
     }
 
+    /// <summary>
+    /// Settles which node the task runs on, before the request is checked and hashed: the node the request names, or the first
+    /// server-token node of the configuration when it names none (never a node a user added). The id of that node, in its
+    /// canonical form, is written into the stored parameters (a request without parameters gets an object), so the worker
+    /// and a retry run on the same node and never pick another by default; the node is kept in the task's record as it is now
+    /// (<see cref="HeavyToolSubmission.Node"/>), so the history outlives the node. Nothing is dialed: a node whose last check
+    /// found its token rejected, or whose URL the rules of the Hub refuse, is refused here.
+    /// </summary>
+    /// <exception cref="ArgumentException">The parameters carry an address or a token for the node.</exception>
+    public override async Task<HeavyToolSubmission> PrepareSubmitAsync(HeavyToolRequest request,
+        IHeavyToolValidationContext ctx, CancellationToken ct)
+    {
+        // The node's address and token are the server's: a request that brings its own is refused, not ignored
+        if (request.Params.ValueKind == JsonValueKind.Object)
+            foreach (var member in request.Params.EnumerateObject())
+                if (EndpointMembers.Contains(member.Name, StringComparer.OrdinalIgnoreCase))
+                    throw new ArgumentException($"'{member.Name}' is not a parameter of this tool: the node is named by its id.");
+
+        var node = await ResolveNodeAsync(request, Params(request).NodeId, NodeUse.Submit, ctx, ct);
+        return new HeavyToolSubmission(request with { Params = WithNodeId(request.Params, node.Id) }, node.Record);
+    }
+
+    // The parameters of the request with "nodeId" set; the others are kept as they are. Parameters that are not an object
+    // (absent, null, another kind) carry no parameter to keep
+    private static JsonElement WithNodeId(JsonElement prms, string nodeId)
+    {
+        var members = new JsonObject();
+        if (prms.ValueKind == JsonValueKind.Object)
+            foreach (var member in prms.EnumerateObject())
+                members[member.Name] = JsonNode.Parse(member.Value.GetRawText());
+        members["nodeId"] = nodeId;
+        return JsonSerializer.SerializeToElement(members);
+    }
+
+    // The node of the request, found by the resolver of the host (a web request or a worker alike). The tool is a singleton
+    // and the resolver reads the database, so it is taken from a scope of its own
+    private async Task<ResolvedNode> ResolveNodeAsync(HeavyToolRequest request, string? nodeId, NodeUse use,
+        IHeavyToolValidationContext ctx, CancellationToken ct)
+    {
+        return await _scopeFactory.RunAsync<ProcessingNodeResolver, ResolvedNode>(resolver =>
+            resolver.ResolveAsync(request.OrgSlug, nodeId, use, ct, userNodesAllowed: !ctx.UserNodesDeniedByRole,
+                requesterId: ctx.RequesterId));
+    }
+
     protected override async Task ValidateAsync(HeavyToolRequest request, Parameters args,
         IHeavyToolValidationContext ctx, CancellationToken ct)
     {
-        if (!_node.HasNodes)
-            throw new InvalidOperationException("No NodeODX processing node is configured.");
-
-        var nodeId = args.NodeId;
-        if (_node.Resolve(nodeId) is null)
-            throw new ArgumentException($"NodeODX node '{nodeId}' is not configured.");
+        // Only a check: the token of an organization's node is decrypted once, when the task runs
+        var node = await ResolveNodeAsync(request, args.NodeId, NodeUse.Submit, ctx, ct);
 
         // Validate the optional image folder path (empty = whole dataset). Reject
         // rooted paths and traversal so a clean dataset-relative path is required.
@@ -160,6 +212,10 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         var images = CollectImageEntries(request, args, ctx.Ddb);
         if (images.Count < 2)
             throw new ArgumentException("Photogrammetry requires at least 2 images.");
+
+        // The cap the operator configured for the node, the only one known without asking the node (a submit never dials
+        // it): the task is refused here, before it is queued. The node's own answer is read when the task starts
+        NodeImageLimit.EnsureWithin(images.Count, node.Endpoint.MaxImages);
 
         // Validate output destination parameters.
         var createNewDataset = args.CreateNewDataset ?? false;
@@ -285,9 +341,10 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         CancellationToken ct)
     {
         // --- Step 1: Submit to NodeODX and download results ---
-        var nodeId = args.NodeId;
-        var node = _node.Resolve(nodeId)
-                   ?? throw new InvalidOperationException($"NodeODX node '{nodeId}' is not configured.");
+        // Resolved once, here: the endpoint, its token and the version of the node row stay in locals for the whole run, so
+        // a node edited or deleted while it runs changes nothing. A request stored without a node id (queued before the
+        // parameters named one) runs on the first server-token node, as it always did
+        var node = await ResolveNodeAsync(request, args.NodeId, NodeUse.Run, ctx, ct);
 
         var entries = CollectImageEntries(request, args, ctx.Ddb);
         if (entries.Count < 2)
@@ -298,8 +355,9 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         var optionsJson = args.Options;
 
         // Submit, follow the node, download the result bundle (deleted at the end)
-        using var bundle = await _node.RunAsync(node, taskName, imagePaths, optionsJson, progress, ct);
+        using var bundle = await _node.RunAsync(node.Endpoint, taskName, imagePaths, optionsJson, progress, ct);
         var tempZipPath = bundle.Path;
+        await MarkNodeVerifiedAsync(request.OrgSlug, ctx.RequesterId, node);
 
         // --- Step 2: Determine output target ---
         var createNewDataset = args.CreateNewDataset ?? false;
@@ -395,6 +453,18 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
             LogChunk: $"Photogrammetry complete. Results extracted to '{destPath}' in dataset '{targetDsSlug}'."));
 
         return null;
+    }
+
+    // The node completed the run: an organization's node, or the credential of the user a shared-token node ran for, is
+    // verified now, unless its row changed since the run started (the result describes the URL and token it had then). Never
+    // fails the task: the run is done
+    private async Task MarkNodeVerifiedAsync(string orgSlug, string? requesterId, ResolvedNode node)
+    {
+        await BestEffort.RunAsync(
+            () => _scopeFactory.RunAsync<NodeVerificationWriter, bool>(writer =>
+                writer.CompletedAsync(orgSlug, requesterId, node, CancellationToken.None)),
+            ex => _log.LogWarning(ex, "Cannot record that node {NodeId} of organization {OrgSlug} completed a task",
+                node.Id, orgSlug));
     }
 
     private List<Entry> CollectImageEntries(HeavyToolRequest request, Parameters args, IDDB ddb)

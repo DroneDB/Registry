@@ -142,6 +142,15 @@ GET /orgs/{orgSlug}/members -> none [open] @ OrganizationsController.GetMembers
 POST /orgs/{orgSlug}/members -> none [open] @ OrganizationsController.AddMember
 DELETE /orgs/{orgSlug}/members/{userName} -> none [open] @ OrganizationsController.RemoveMember
 PUT /orgs/{orgSlug}/members/{userName} -> none [open] @ OrganizationsController.UpdateMemberPermission
+GET /orgs/{orgSlug}/processingNodes -> Authorize [authenticated] @ OrganizationProcessingNodesController.List
+POST /orgs/{orgSlug}/processingNodes -> Authorize [authenticated] @ OrganizationProcessingNodesController.Create
+POST /orgs/{orgSlug}/processingNodes/import -> Authorize [authenticated] @ OrganizationProcessingNodesController.Import
+GET /orgs/{orgSlug}/processingNodes/importable -> Authorize [authenticated] @ OrganizationProcessingNodesController.ListImportable
+DELETE /orgs/{orgSlug}/processingNodes/{nodeId} -> Authorize [authenticated] @ OrganizationProcessingNodesController.Delete
+PUT /orgs/{orgSlug}/processingNodes/{nodeId} -> Authorize [authenticated] @ OrganizationProcessingNodesController.Update
+GET /orgs/{orgSlug}/processingNodes/{nodeId}/options -> Authorize [authenticated] @ OrganizationProcessingNodesController.GetOptions
+GET /orgs/{orgSlug}/processingNodes/{nodeId}/status -> Authorize [authenticated] @ OrganizationProcessingNodesController.GetStatus
+POST /orgs/{orgSlug}/processingNodes/{nodeId}/test -> Authorize [authenticated] @ OrganizationProcessingNodesController.Test
 GET /orgs/{orgSlug}/report-settings -> Authorize [authenticated] @ ReportSettingsController.Get
 PUT /orgs/{orgSlug}/report-settings -> Authorize [authenticated] @ ReportSettingsController.Put
 DELETE /orgs/{orgSlug}/report-settings/templates/{templateId}/logo -> Authorize [authenticated] @ ReportSettingsController.DeleteLogo
@@ -191,6 +200,7 @@ POST /sys/merge-organizations -> Authorize + Authorize(Policy=Admin) [admin] @ S
 POST /sys/migratevisibility -> Authorize + Authorize(Policy=Admin) [admin] @ SystemController.MigrateVisibility
 POST /sys/move-datasets -> Authorize + Authorize(Policy=Admin) [admin] @ SystemController.MoveDatasets
 GET /sys/processingNodes -> Authorize [authenticated] @ ProcessingNodesController.GetProcessingNodes
+GET /sys/processingNodes/presets -> Authorize [authenticated] @ ProcessingNodePresetsController.List
 GET /sys/processingNodes/{nodeId}/options -> Authorize [authenticated] @ ProcessingNodesController.GetProcessingNodeOptions
 GET /sys/processingNodes/{nodeId}/status -> Authorize [authenticated] @ ProcessingNodesController.GetProcessingNodeStatus
 GET /sys/report -> Authorize + Authorize(Policy=Admin) [admin] @ SystemController.GetGlobalReport
@@ -214,6 +224,10 @@ GET /users/meta -> Authorize [authenticated] @ UsersController.GetCurrentUserMet
 GET /users/notifications/status -> Authorize [authenticated] @ UsersController.GetNotificationStatus
 GET /users/preferences -> Authorize [authenticated] @ UsersController.GetPreferences
 PATCH /users/preferences -> Authorize [authenticated] @ UsersController.PatchPreferences
+GET /users/processingNodeCredentials -> Authorize [authenticated] @ UserNodeCredentialsController.List
+DELETE /users/processingNodeCredentials/{nodeId} -> Authorize [authenticated] @ UserNodeCredentialsController.Delete
+PUT /users/processingNodeCredentials/{nodeId} -> Authorize [authenticated] @ UserNodeCredentialsController.Save
+POST /users/processingNodeCredentials/{nodeId}/test -> Authorize [authenticated] @ UserNodeCredentialsController.Test
 GET /users/roles -> Authorize [authenticated] @ UsersController.GetRoles
 POST /users/roles -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.CreateRole
 DELETE /users/roles/{roleName} -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.DeleteRole

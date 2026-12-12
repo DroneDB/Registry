@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
+using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -353,6 +354,16 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
             .ToArrayAsync(ct);
 
     private const string WaitingStateName = TaskStateCatalog.Waiting;
+
+    public async Task<long> CountActiveUserNodeTasksAsync(string userId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
+        return await db.JobIndices.AsNoTracking()
+            .Where(UserTasks.CountTowardLimits)
+            .Where(x => x.UserId == userId && NodeSources.UserDefined.Contains(x.NodeSource!))
+            .LongCountAsync(ct);
+    }
 
     public async Task<long> CountActiveUserTasksAsync(string? orgSlug = null, string? userId = null,
         string? toolId = null, CancellationToken ct = default)

@@ -14,7 +14,9 @@ namespace Registry.Web.Services.HeavyTasks.Adapters;
 /// stored as <c>JobIndex.RequestHash</c> and used to deduplicate submits. Two submits that differ only by their path
 /// are two requests: the contours or the export of one raster are not those of another raster with the same options.
 /// The content hash makes a file replaced at the same path a new request too, so its task does not reuse the result
-/// of the file it replaced.
+/// of the file it replaced. A task that runs on a token of its requester (a shared-token node) is the requester's: the
+/// requester joins the hash, so another user who submits the same request gets a task of their own, never an active
+/// task that runs on the first user's credits.
 /// </summary>
 public static class HeavyTaskRequestHash
 {
@@ -23,15 +25,24 @@ public static class HeavyTaskRequestHash
     /// submits for (a build task), else the hash of the entry at the path of the request (none for a folder, a path
     /// that is not indexed or a request without path).
     /// </summary>
-    public static string Of(HeavyToolRequest request, IDDB ddb, string? contentHash = null) =>
+    /// <param name="request">The request.</param>
+    /// <param name="ddb">The dataset, for the content hash of the entry at the path.</param>
+    /// <param name="contentHash">The content the caller submits for, when it knows it.</param>
+    /// <param name="requesterId">The user the task runs on the token of (a task of a shared-token node); null for a task
+    /// that is the same whoever submits it, which leaves the hash as it always was.</param>
+    public static string Of(HeavyToolRequest request, IDDB ddb, string? contentHash = null, string? requesterId = null) =>
         Compute(request.ToolId, request.Version, request.Path,
             contentHash ?? (string.IsNullOrEmpty(request.Path) ? null : ddb.GetEntry(request.Path)?.Hash),
-            request.Params);
+            request.Params, requesterId);
 
-    public static string Compute(string toolId, string version, string? path, string? contentHash, JsonElement prms)
+    public static string Compute(string toolId, string version, string? path, string? contentHash, JsonElement prms,
+        string? requesterId = null)
     {
         // The path is a JSON string, so no path can read as another path followed by a content hash
         var canonical = $"{toolId}|{version}|{JsonSerializer.Serialize(path)}|{contentHash}|{CanonicalJson(prms)}";
+        // Only a task of one requester has one in its hash, so every other task keeps the hash it had before
+        if (requesterId != null)
+            canonical += $"|requester={JsonSerializer.Serialize(requesterId)}";
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }

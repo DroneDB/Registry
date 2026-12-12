@@ -682,7 +682,7 @@ public class TaskRowsTests
         {
             ProcessingPlatform = new ProcessingPlatformSettings { RemoteNodePollIntervalSeconds = 1 }
         });
-        var runner = new NodeOdxTaskRunner(client.Object, new NodeOdxNodeRegistry(platform), TestScratch.Provider, platform);
+        var runner = new NodeOdxTaskRunner(client.Object, TestScratch.Provider, platform);
         var reports = new Reports();
 
         using (await runner.RunAsync(new NodeOdxEndpoint("n1", "http://node", null, null), "run", ["a.jpg", "b.jpg"],

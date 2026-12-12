@@ -510,6 +510,7 @@
     "registryVersion": "<version>",
     "ddbVersion": "<version>",
     "updateCheckEnabled": true,
-    "instanceHash": "<instance-hash>"
+    "instanceHash": "<instance-hash>",
+    "userNodesEnabled": true
   }
 }

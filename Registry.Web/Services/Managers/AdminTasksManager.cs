@@ -186,7 +186,7 @@ public sealed class AdminTasksManager
             j.ProgressPercent, j.PhaseMessage, j.CreatedAtUtc, j.ProcessingAtUtc, TaskJobHelpers.FinishedAt(j),
             j.Path, j.UserId, owner, j.ErrorType, j.ErrorMessage, TaskJobHelpers.ArtifactExpiresAt(j, _artifactTtlHours),
             missingFiles != null, missingFiles, j.TargetLabel,
-            admin.ActionsOn(j.CurrentState, j.UserId, TaskWriteRecord.IsCommitted(j.WriteRecordJson), j.ToolId),
+            admin.ActionsOn(j.CurrentState, j.UserId, TaskWriteRecord.IsCommitted(j.WriteRecordJson), j.ToolId, j.NodeSource),
             j.WaitingForNode, cancelledBy);
     }
 }
