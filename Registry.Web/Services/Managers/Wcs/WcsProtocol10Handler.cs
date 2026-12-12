@@ -26,6 +26,9 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     private readonly WcsCoverageService _svc;
     private readonly IRecordCache _records;
 
+    // The parameter that names the coverage in WCS 1.0, the locator of every refusal about it
+    private const string CoverageParameter = "COVERAGE";
+
     private const string NsWcs = "http://www.opengis.net/wcs";
     private const string NsGml = "http://www.opengis.net/gml";
     private const string NsXlink = "http://www.w3.org/1999/xlink";
@@ -131,7 +134,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
             ids = coverageIds.Split(',', StringSplitOptions.RemoveEmptyEntries);
         }
 
-        var (ddb, resolved) = await _svc.ResolveCoveragesAsync(orgSlug, dsSlug, ids, ct);
+        var (ddb, resolved) = await _svc.ResolveCoveragesAsync(orgSlug, dsSlug, ids, CoverageParameter, ct);
 
         var sb = new StringBuilder();
         await using (var w = XmlWriter.Create(sb,
@@ -263,12 +266,12 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     public async Task<WcsCoverageResult> GetCoverageAsync(string orgSlug, string dsSlug, IQueryCollection query,
         CancellationToken ct = default)
     {
-        var coverageId = OgcRequestParser.GetRequiredValue(query, "COVERAGE");
+        var coverageId = OgcRequestParser.GetRequiredValue(query, CoverageParameter);
         var rawFormat = OgcRequestParser.GetRequiredValue(query, "FORMAT");
         var mime = WcsConformance.NormalizeWcs10Format(rawFormat);
         if (!WcsConformance.SupportedFormats.Contains(mime, StringComparer.OrdinalIgnoreCase))
             throw new OgcException("InvalidParameterValue",
-                $"format '{rawFormat}' is not supported", 400, "format");
+                $"format '{rawFormat}' is not supported", 400, "FORMAT");
 
         var crs = OgcRequestParser.GetRequiredValue(query, "CRS");
         if (!IsSupportedCrs(crs))
@@ -296,9 +299,9 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
             : OgcCrs.ParseOutput(responseCrs, "RESPONSE_CRS");
 
         // The limit of the size is WcsCoverageService's (FR-SHR-02): above it the answer is an exception, never a clamp
-        var (width, height) = GridSize(query, bbox, boxCrs, outputCrs);
+        var (width, height, sizeParameter) = GridSize(query, bbox, boxCrs, outputCrs);
 
-        var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct);
+        var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, CoverageParameter, ct);
 
         // Optional band subset via BANDS extension (not part of WCS 1.0 proper but
         // accepted because QGIS users frequently expect it). Resolution requires
@@ -307,7 +310,8 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         var bands = WcsRangeSubsetParser.ParseBands10(OgcRequestParser.GetValue(query, "BANDS"),
             WcsCoverageBands.From(info));
 
-        var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands, outputCrs, boxCrs, ct);
+        var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands, outputCrs, boxCrs,
+            sizeParameter, ct);
         return new WcsCoverageResult(bytes, mime);
     }
 
@@ -317,19 +321,20 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     /// span of the BBOX over the resolution, rounded, at least 1. A size that is not given is 0: the native size of the
     /// area (WcsCoverageService). The two ways cannot be mixed, RESX and RESY go together, a size is at least 1 pixel
     /// and a resolution a positive number; a RESPONSE_CRS whose extent of the box this service cannot compute (not
-    /// WGS 84 nor Web Mercator) takes WIDTH and HEIGHT.
+    /// WGS 84 nor Web Mercator) takes WIDTH and HEIGHT. The third element is the parameter that sets the size, the
+    /// locator of a refusal for it: WIDTH or HEIGHT, RESX, or BBOX when the size is the native one of that area.
     /// </summary>
     /// <exception cref="OgcException">400 InvalidParameterValue or MissingParameterValue, with the parameter as
     /// locator.</exception>
-    private static (int Width, int Height) GridSize(IQueryCollection query, double[] bbox, OgcCrs boxCrs,
-        OgcOutputCrs? outputCrs)
+    private static (int Width, int Height, string Parameter) GridSize(IQueryCollection query, double[] bbox,
+        OgcCrs boxCrs, OgcOutputCrs? outputCrs)
     {
         var width = OgcRequestParser.GetInt(query, "WIDTH", 0, 1, int.MaxValue);
         var height = OgcRequestParser.GetInt(query, "HEIGHT", 0, 1, int.MaxValue);
         var resX = OgcRequestParser.GetValue(query, "RESX");
         var resY = OgcRequestParser.GetValue(query, "RESY");
         if (resX == null && resY == null)
-            return (width, height);
+            return (width, height, width > 0 ? "WIDTH" : height > 0 ? "HEIGHT" : "BBOX");
 
         if (width > 0 || height > 0)
             throw new OgcException("InvalidParameterValue",
@@ -347,7 +352,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
                 $"{string.Join(", ", OgcCrs.SupportedNames)} for them; ask for {outputCrs!.Reference} with WIDTH and HEIGHT",
                 400, "RESX");
         var box = boxCrs.Project(bbox, replyCrs);
-        return (Cells(box[2] - box[0], resX, "RESX"), Cells(box[3] - box[1], resY, "RESY"));
+        return (Cells(box[2] - box[0], resX, "RESX"), Cells(box[3] - box[1], resY, "RESY"), "RESX");
     }
 
     // The pixels of a span at a resolution: rounded, at least 1; a size above the largest integer is that integer, which

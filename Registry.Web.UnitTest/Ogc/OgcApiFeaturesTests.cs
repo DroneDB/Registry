@@ -173,7 +173,7 @@ public class OgcApiFeaturesTests
         var items = api["paths"]!["/collections/{collectionId}/items"]!["get"]!["parameters"]!.AsArray()
             .Select(p => (string)p!["$ref"]!);
         items.ShouldBe(["#/components/parameters/collectionId", "#/components/parameters/bbox",
-            "#/components/parameters/limit", "#/components/parameters/offset"]);
+            "#/components/parameters/limit", "#/components/parameters/offset", "#/components/parameters/itemsFormat"]);
     }
 
     private static JsonObject Resolve(JsonObject api, JsonNode parameter)
@@ -221,6 +221,31 @@ public class OgcApiFeaturesTests
         Links(page).Keys.ShouldBe(["self"]);
         Links(page)["self"].ShouldBe("https://registry.test" + ItemsPath + "?offset=0&limit=1000");
         page["links"]![0]!["type"]!.GetValue<string>().ShouldBe("application/geo+json");
+    }
+
+    // The standard allows a box with heights; the features have none, so the heights are read and ignored
+    [Test]
+    public async Task Items_WithABboxOfSixNumbers_SelectsByItsLongitudesAndLatitudes()
+    {
+        var world = VectorWorld();
+
+        await ItemsAsync(world, "?bbox=10,40,-5,11,41,900");
+
+        LastQuery(world).Bbox.ShouldBe([10.0, 40, 11, 41]);
+        LastQuery(world).BboxSrs.ShouldBe("EPSG:4326");
+    }
+
+    [Test]
+    public async Task Items_WithABboxOverTheAntimeridian_IsRefusedNamingBbox_AndNothingIsQueried()
+    {
+        var world = VectorWorld();
+
+        var ex = await Should.ThrowAsync<OgcException>(() => ItemsAsync(world, "?bbox=170,-10,-170,10"));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.Locator.ShouldBe("bbox");
+        ex.Message.ShouldContain("170,-10,180,10 and -180,-10,-170,10");
+        world.Wrapper.Invocations.ShouldNotContain(i => i.Method.Name == "QueryVector");
     }
 
     [Test]

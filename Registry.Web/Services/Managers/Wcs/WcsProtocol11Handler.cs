@@ -28,6 +28,9 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
     private readonly WcsCoverageService _svc;
     private readonly IRecordCache _records;
 
+    // The parameter that names the coverage in WCS 1.1, the locator of every refusal about it
+    private const string IdentifierParameter = "Identifier";
+
     private const string NsWcs = "http://www.opengis.net/wcs/1.1";
     private const string NsOws = "http://www.opengis.net/ows/1.1";
     private const string NsXlink = "http://www.w3.org/1999/xlink";
@@ -119,7 +122,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
         CancellationToken ct = default)
     {
         var ids = (coverageIds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries);
-        var (ddb, resolved) = await _svc.ResolveCoveragesAsync(orgSlug, dsSlug, ids, ct);
+        var (ddb, resolved) = await _svc.ResolveCoveragesAsync(orgSlug, dsSlug, ids, IdentifierParameter, ct);
 
         var sb = new StringBuilder();
         await using (var w = XmlWriter.Create(sb,
@@ -225,7 +228,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
     public async Task<WcsCoverageResult> GetCoverageAsync(string orgSlug, string dsSlug, IQueryCollection query,
         CancellationToken ct = default)
     {
-        var coverageId = OgcRequestParser.GetRequiredValue(query, "Identifier");
+        var coverageId = OgcRequestParser.GetRequiredValue(query, IdentifierParameter);
         var format = OgcRequestParser.GetRequiredValue(query, "FORMAT");
         if (!WcsConformance.SupportedFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
             throw new OgcException("InvalidParameterValue",
@@ -250,7 +253,7 @@ public sealed class WcsProtocol11Handler : IWcsProtocolHandler
             (width, height) = new WcsGrid(0, 0, stepEast, stepNorth).SizeOf(bbox);
         }
 
-        var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct);
+        var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, IdentifierParameter, ct);
         RequireOverlap(boundingBox, boxCrs, gridCrs.Project(bbox, OgcCrs.Crs84), layer.BboxWgs84);
 
         // OGC 07-067r5 §9.3.2.4 - optional band subset via RangeSubset.

@@ -17,7 +17,8 @@ using Shouldly;
 namespace Registry.Web.Test;
 
 /// <summary>
-/// FR-XC-12, FR-UPL-07 through HTTP: the upload endpoints answer 403, 404 and a final 409 with <c>noRetry: true</c>, and
+/// FR-XC-12, FR-UPL-07 through HTTP: the upload endpoints answer 403, 404 and a final 409 with <c>noRetry: true</c>, an
+/// anonymous upload 401 with <c>noRetry: false</c> (signing in helps), and
 /// a commit with missing chunks (recoverable) with <c>noRetry: false</c>; a 404 of another endpoint keeps
 /// <c>noRetry: false</c>.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~UploadNoRetryHttpTests"
@@ -104,6 +105,18 @@ public sealed class UploadNoRetryHttpTests : IDisposable
 
         status.ShouldBe(HttpStatusCode.NotFound);
         noRetry.ShouldBe(true);
+    }
+
+    // Signing in helps, so the 401 of an anonymous upload keeps noRetry false like every other 401 of the API
+    [Test]
+    public async Task Upload_WithoutSigningIn_Is401_Retryable()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/orgs/{Org}/ds/{Ds}/obj") { Content = File("a.txt") };
+        using var response = await _client.SendAsync(request);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        body["noRetry"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Test]

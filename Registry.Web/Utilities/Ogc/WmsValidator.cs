@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Registry.Web.Exceptions;
 
@@ -67,6 +68,35 @@ public static class WmsValidator
         if (height < MinDim || height > MaxDim)
             throw new OgcException("InvalidParameterValue",
                 FormattableString.Invariant($"HEIGHT must be in [{MinDim},{MaxDim}]"), 400, "HEIGHT");
+    }
+
+    /// <summary>
+    /// TRANSPARENT of a GetMap (WMS 1.3.0 §7.3.3.9): <c>TRUE</c> or <c>FALSE</c> in any case, false when the request does
+    /// not name it. Any other value is refused, never read as false (a client that wrote <c>maybe</c> would get an
+    /// opaque map it did not ask for).
+    /// </summary>
+    /// <exception cref="OgcException">InvalidParameterValue (400) with TRANSPARENT as locator.</exception>
+    public static bool ParseTransparent(string? value)
+    {
+        if (value == null || string.Equals(value, "FALSE", StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.Equals(value, "TRUE", StringComparison.OrdinalIgnoreCase)) return true;
+        throw new OgcException("InvalidParameterValue", $"TRANSPARENT '{value}' must be TRUE or FALSE", 400,
+            "TRANSPARENT");
+    }
+
+    /// <summary>
+    /// BGCOLOR of a GetMap (WMS 1.3.0 §7.3.3.9): a colour as <c>0xRRGGBB</c> (six hexadecimal digits after <c>0x</c>),
+    /// not named in the request when null. Another value is refused, never painted as white.
+    /// </summary>
+    /// <exception cref="OgcException">InvalidParameterValue (400) with BGCOLOR as locator.</exception>
+    public static void ValidateBackground(string? value)
+    {
+        if (value == null) return;
+        if (value.Length == 8 && value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+            uint.TryParse(value.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out _))
+            return;
+        throw new OgcException("InvalidParameterValue", $"BGCOLOR '{value}' must be a colour as 0xRRGGBB", 400,
+            "BGCOLOR");
     }
 
     public static void ValidateLayers(string[]? layers)

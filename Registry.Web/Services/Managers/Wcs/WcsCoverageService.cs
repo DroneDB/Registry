@@ -34,6 +34,9 @@ public class WcsCoverageService : OgcManagerBase
     /// <summary>The size of a side of the grid DescribeCoverage writes for a raster whose size could not be read.</summary>
     internal const int FallbackGridSize = 1024;
 
+    /// <summary>The parameter that names a coverage in WCS 2.0 (WCS 1.0 says COVERAGE, WCS 1.1 Identifier).</summary>
+    public const string CoverageIdParameter = "CoverageId";
+
     public WcsCoverageService(OgcManagerDependencies dependencies, RasterInfoCache rasterInfo,
         IOptions<DownloadOptions> downloads, ILogger<WcsCoverageService> logger, INativeWorkGate? gate = null)
         : base(dependencies)
@@ -74,15 +77,18 @@ public class WcsCoverageService : OgcManagerBase
     /// a smaller image than the one asked for. A strip of the full width of a wide raster (GDAL reads 512 rows at a
     /// time) is within the budget; what the render holds in memory is libddb's own guard (<see cref="WcsRenderRefusal"/>).
     /// </summary>
+    /// <param name="width">The width of the output, in pixels.</param>
+    /// <param name="height">The height of the output, in pixels.</param>
+    /// <param name="sizeParameter">The parameter of the request that sets the size, the locator of the refusal.</param>
     /// <exception cref="OgcException">The output is above the pixel budget or a side above what libddb renders.</exception>
-    public void EnsureWithinLimit(int width, int height)
+    public void EnsureWithinLimit(int width, int height, string sizeParameter = WcsRenderRefusal.SizeLocator)
     {
         const string askLess = "Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).";
         const int side = DownloadOptions.WcsCoverageSizePixelsLimit;
         if (width > side || height > side)
             throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
                 $"The coverage would be {width} x {height} pixels, above the WCS limit of {side} pixels a side. {askLess}"),
-                400, "size");
+                400, sizeParameter);
 
         // Exact counts, the budget with its side: a size one pixel above the limit does not read as the limit itself
         var budget = MaxCoveragePixels;
@@ -90,7 +96,7 @@ public class WcsCoverageService : OgcManagerBase
         if (pixels > budget)
             throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
                 $"The coverage would be {width} x {height} pixels ({pixels:N0}), above the WCS limit of {budget:N0} pixels " +
-                $"({MaxCoverageSizePixels} x {MaxCoverageSizePixels}) per request. {askLess}"), 400, "size");
+                $"({MaxCoverageSizePixels} x {MaxCoverageSizePixels}) per request. {askLess}"), 400, sizeParameter);
     }
 
     /// <summary>List all raster coverages exposed by the dataset (already filtered to
@@ -107,31 +113,36 @@ public class WcsCoverageService : OgcManagerBase
 
     /// <summary>Resolve a single coverage by id. Throws <see cref="Registry.Web.Exceptions.OgcException"/>
     /// with code <c>NoSuchCoverage</c> when the id is unknown.</summary>
+    /// <param name="parameter">The parameter that names the coverage in the version of the request (COVERAGE in WCS 1.0,
+    /// Identifier in 1.1, CoverageId in 2.0): the locator of every refusal about it.</param>
     public async Task<(IDDB Ddb, OgcLayerDto Layer)> ResolveCoverageAsync(
-        string orgSlug, string dsSlug, string coverageId, CancellationToken ct = default)
+        string orgSlug, string dsSlug, string coverageId, string parameter = CoverageIdParameter,
+        CancellationToken ct = default)
     {
         var name = Uri.UnescapeDataString(coverageId);
         var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
         var layer = await LayerCatalog.ResolveAsync(orgSlug, dsSlug, name, ct: ct)
                     ?? throw new OgcException("NoSuchCoverage",
-                        $"Coverage '{coverageId}' not found", 404);
+                        $"Coverage '{coverageId}' not found", 404, parameter);
         if (layer.EntryType != EntryType.GeoRaster)
             throw new OgcException("InvalidParameterValue",
-                "WCS supports only raster coverages", 400);
-        RequireBuiltRaster(layer, "CoverageId");
+                "WCS supports only raster coverages", 400, parameter);
+        RequireBuiltRaster(layer, parameter);
         return (ddb, layer);
     }
 
     /// <summary>Resolve multiple coverages at once. Missing ids are reported in one go.</summary>
+    /// <param name="parameter">The parameter that names the coverages (<see cref="ResolveCoverageAsync"/>).</param>
     public async Task<(IDDB Ddb, IReadOnlyList<(string Id, OgcLayerDto Layer)> Coverages)> ResolveCoveragesAsync(
-        string orgSlug, string dsSlug, IEnumerable<string> coverageIds, CancellationToken ct = default)
+        string orgSlug, string dsSlug, IEnumerable<string> coverageIds, string parameter = CoverageIdParameter,
+        CancellationToken ct = default)
     {
         var ids = coverageIds
             .Select(s => Uri.UnescapeDataString(s ?? string.Empty).Trim())
             .Where(s => s.Length > 0)
             .ToArray();
         if (ids.Length == 0)
-            throw new OgcException("MissingParameterValue", "CoverageId is required", 400, "CoverageId");
+            throw new OgcException("MissingParameterValue", $"{parameter} is required", 400, parameter);
 
         var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
         var resolved = new List<(string Id, OgcLayerDto Layer)>(ids.Length);
@@ -142,7 +153,7 @@ public class WcsCoverageService : OgcManagerBase
             if (layer == null) missing.Add(id);
             else
             {
-                RequireBuiltRaster(layer, "CoverageId");
+                RequireBuiltRaster(layer, parameter);
                 resolved.Add((id, layer));
             }
         }
@@ -150,7 +161,7 @@ public class WcsCoverageService : OgcManagerBase
         if (missing.Count > 0)
             throw new OgcException("NoSuchCoverage",
                 $"Coverage{(missing.Count > 1 ? "s" : "")} '{string.Join(",", missing)}' not found",
-                404, "CoverageId");
+                404, parameter);
         return (ddb, resolved);
     }
 
@@ -233,12 +244,14 @@ public class WcsCoverageService : OgcManagerBase
     /// <param name="outputCrs">Optional CRS of the output (WCS 2.0 OUTPUTCRS / WCS 1.0 RESPONSE_CRS,
     /// <see cref="OgcCrs.ParseOutput"/>). Null = the CRS of the bbox.</param>
     /// <param name="bboxCrs">The CRS of <paramref name="bbox"/>; null for WGS 84.</param>
+    /// <param name="sizeParameter">The parameter of the request that sets the size, the locator of a refusal for its size.</param>
     /// <param name="ct">Cancels waiting for a native render slot (not a running render).</param>
     /// <exception cref="OgcException">The bbox is invalid, the output is above <see cref="MaxCoveragePixels"/>, or
     /// libddb refuses the render (<see cref="WcsRenderRefusal"/>).</exception>
     public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bbox,
         int width, int height, string mime,
-        int[]? bands = null, OgcOutputCrs? outputCrs = null, OgcCrs? bboxCrs = null, CancellationToken ct = default)
+        int[]? bands = null, OgcOutputCrs? outputCrs = null, OgcCrs? bboxCrs = null,
+        string sizeParameter = WcsRenderRefusal.SizeLocator, CancellationToken ct = default)
     {
         if (bbox == null || bbox.Length < 4)
             throw new OgcException("InvalidParameterValue", "Invalid bbox", 400);
@@ -254,7 +267,7 @@ public class WcsCoverageService : OgcManagerBase
             if (height <= 0) height = nativeHeight;
         }
 
-        EnsureWithinLimit(width, height);
+        EnsureWithinLimit(width, height, sizeParameter);
         var src = ResolveRasterArtifact(ddb, layer);
         var mimeNorm = string.IsNullOrWhiteSpace(mime) ? "image/tiff" : mime;
         // Coverages can be large: they share the Heavy lane with thumbnails. A render libddb refuses (above the raster
@@ -266,7 +279,7 @@ public class WcsCoverageService : OgcManagerBase
         }
         catch (DdbInvalidArgumentsException ex)
         {
-            throw WcsRenderRefusal.ToOgcException(ex, outputCrs);
+            throw WcsRenderRefusal.ToOgcException(ex, outputCrs, sizeParameter);
         }
     }
 

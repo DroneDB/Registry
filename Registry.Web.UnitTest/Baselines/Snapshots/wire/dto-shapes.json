@@ -3360,10 +3360,8 @@
     "sparse": {
       "id": null,
       "title": null,
-      "description": null,
       "itemType": null,
       "crs": null,
-      "extent": null,
       "links": null
     }
   },
@@ -3454,8 +3452,7 @@
     "sparse": {
       "href": null,
       "rel": null,
-      "type": null,
-      "title": null
+      "type": null
     }
   },
   "Registry.Web.Models.DTO.Ogc.OgcApiSpatialExtentDto": {

@@ -122,7 +122,7 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
         CancellationToken ct = default)
     {
         var ids = (coverageIds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries);
-        var (ddb, resolved) = await _svc.ResolveCoveragesAsync(orgSlug, dsSlug, ids, ct);
+        var (ddb, resolved) = await _svc.ResolveCoveragesAsync(orgSlug, dsSlug, ids, ct: ct);
 
         var sb = new StringBuilder();
         await using (var w = XmlWriter.Create(sb,
@@ -260,7 +260,7 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
             .SelectMany(v => v.Split(';', StringSplitOptions.RemoveEmptyEntries))
             .ToArray();
 
-        var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct);
+        var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, ct: ct);
         var coverageBbox = layer.BboxWgs84
             ?? throw new OgcException("InvalidParameterValue", "Coverage has no BBOX", 400);
         var bbox = WcsSubsetParser.Parse(subsetParams, coverageBbox) ?? coverageBbox;

@@ -64,6 +64,8 @@ public class WmsController : ControllerBaseEx
                 var width = OgcRequestParser.GetInt(q, "WIDTH", 256);
                 var height = OgcRequestParser.GetInt(q, "HEIGHT", 256);
                 var format = OgcRequestParser.GetValue(q, "FORMAT") ?? "image/png";
+                var bg = OgcRequestParser.GetValue(q, "BGCOLOR");
+                var transparent = OgcRequestParser.GetValue(q, "TRANSPARENT");
 
                 // Validate cheap parameters BEFORE BBOX parsing so the most common
                 // CITE failure modes (missing CRS, bad FORMAT, oversized WIDTH/HEIGHT)
@@ -73,12 +75,11 @@ public class WmsController : ControllerBaseEx
                 WmsValidator.ValidateCrs(crs);
                 WmsValidator.ValidateMapFormat(format);
                 WmsValidator.ValidateDimensions(width, height);
+                WmsValidator.ValidateBackground(bg);
+                var trans = WmsValidator.ParseTransparent(transparent);
 
                 var bboxStr = OgcRequestParser.GetRequiredValue(q, "BBOX");
                 var (bbox, resolvedCrs) = OgcRequestParser.ParseBbox(bboxStr, crs, version);
-                var bg = OgcRequestParser.GetValue(q, "BGCOLOR");
-                var trans = string.Equals(OgcRequestParser.GetValue(q, "TRANSPARENT"), "TRUE",
-                    StringComparison.OrdinalIgnoreCase);
                 var bytes = await _mgr.GetMapAsync(orgSlug, dsSlug, layers, styles, bbox, resolvedCrs,
                     width, height, format, bg, trans, ct: ct);
                 return File(bytes, format);

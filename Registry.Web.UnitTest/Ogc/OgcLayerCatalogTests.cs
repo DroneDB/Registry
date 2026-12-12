@@ -153,6 +153,41 @@ public class OgcLayerCatalogTests
         (await _catalog.ResolveAsync(Org, Ds, "site.dwg:entities", includeLocal: true)).ShouldNotBeNull();
     }
 
+    // A shapefile whose .prj is gone is built as WGS 84 (EPSG:4326) with its UTM numbers: that extent is no box of degrees
+    [Test]
+    public async Task ALayerWhoseExtentIsNotInDegrees_StaysListedWithoutAWgs84Box()
+    {
+        var entry = VectorEntry("A010101.shp");
+        _ddb.Setup(d => d.Find(It.IsAny<EntryQuery>())).Returns([entry]);
+        _artifacts.Setup(a => a.FindArtifactFile(It.IsAny<IDDB>(), EntryHash, ArtifactRoles.VectorGpkg, null, It.IsAny<string>()))
+            .Returns("/tmp/source.gpkg");
+        _wrapper.Setup(w => w.DescribeVector("/tmp/source.gpkg", null)).Returns(
+            "{\"layers\":[{\"name\":\"A010101\",\"geometryType\":\"Polygon\",\"srs\":\"EPSG:4326\"," +
+            "\"extent\":[503358.69,5026278.45,521531.92,5042562.07]}," +
+            "{\"name\":\"inverted\",\"srs\":\"EPSG:4326\",\"extent\":[10.0,45.0,9.0,46.0]}," +
+            "{\"name\":\"north\",\"srs\":\"EPSG:4326\",\"extent\":[9.0,91.0,10.0,92.0]}]}");
+
+        var layers = await _catalog.GetLayersAsync(Org, Ds);
+
+        layers.Select(l => l.Name).ShouldBe(["A010101.shp:A010101", "A010101.shp:inverted", "A010101.shp:north"]);
+        layers.ShouldAllBe(l => l.BboxWgs84 == null);
+    }
+
+    [Test]
+    public async Task ALayerWhoseExtentIsNotInDegrees_TakesTheBoxOfItsEntryWhenItHasOne()
+    {
+        var entry = VectorEntry("A010101.shp");
+        entry.PolygonGeometry = System.Text.Json.JsonDocument.Parse(
+            "{\"type\":\"Polygon\",\"coordinates\":[[[9.1,45.4],[9.2,45.4],[9.2,45.5],[9.1,45.4]]]}").RootElement;
+        _ddb.Setup(d => d.Find(It.IsAny<EntryQuery>())).Returns([entry]);
+        _artifacts.Setup(a => a.FindArtifactFile(It.IsAny<IDDB>(), EntryHash, ArtifactRoles.VectorGpkg, null, It.IsAny<string>()))
+            .Returns("/tmp/source.gpkg");
+        _wrapper.Setup(w => w.DescribeVector("/tmp/source.gpkg", null)).Returns(
+            "{\"layers\":[{\"name\":\"A010101\",\"srs\":\"EPSG:4326\",\"extent\":[503358.69,5026278.45,521531.92,5042562.07]}]}");
+
+        (await _catalog.GetLayersAsync(Org, Ds)).Single().BboxWgs84.ShouldBe([9.1, 45.4, 9.2, 45.5]);
+    }
+
     [Test]
     public async Task LocalEntryWithoutArtifact_FlaggedFromIndexProperties()
     {

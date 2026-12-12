@@ -41,7 +41,10 @@ public class OgcApiLinkDto
     [JsonPropertyName("href")] public string Href { get; set; } = string.Empty;
     [JsonPropertyName("rel")] public string Rel { get; set; } = "self";
     [JsonPropertyName("type")] public string Type { get; set; } = "application/json";
-    [JsonPropertyName("title")] public string? Title { get; set; }
+    // A link without a title has no member (a null would not be a string, which the schema of a link says)
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; set; }
 }
 
 public class OgcApiCollectionsDto
@@ -54,10 +57,15 @@ public class OgcApiCollectionDto
 {
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
     [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
-    [JsonPropertyName("description")] public string? Description { get; set; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
     [JsonPropertyName("itemType")] public string ItemType { get; set; } = "feature";
     [JsonPropertyName("crs")] public List<string> Crs { get; set; } = ["http://www.opengis.net/def/crs/OGC/1.3/CRS84"];
-    [JsonPropertyName("extent")] public OgcApiExtentDto? Extent { get; set; }
+    // A collection whose layer has no extent in degrees has no member
+    [JsonPropertyName("extent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OgcApiExtentDto? Extent { get; set; }
     [JsonPropertyName("links")] public List<OgcApiLinkDto> Links { get; set; } = [];
 }
 

@@ -11,9 +11,10 @@ using Shouldly;
 namespace Registry.Web.Test;
 
 /// <summary>
-/// FR-XC-12, FR-UPL-07: an upload answer of 401, 403, 404, 409, 413 or 507 carries <c>noRetry: true</c>, but for the
+/// FR-XC-12, FR-UPL-07: an upload answer of 403, 404, 409, 413 or 507 carries <c>noRetry: true</c>, but for the
 /// two recoverable 409s (chunks missing, the same upload still running); the classifier keeps each exception's own
-/// flag for the other endpoints (a 404 while a build is pending is retried).
+/// flag for the other endpoints (a 404 while a build is pending is retried). A 401 keeps noRetry false, as everywhere:
+/// signing in helps.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~UploadRetryRule"
 /// </summary>
 [TestFixture]
@@ -23,11 +24,11 @@ public class UploadRetryRuleTests
         UploadRetryRule.NoRetry(ApiExceptionClassifier.Classify(error, authenticated), error);
 
     [Test]
-    public void FinalStatuses_AreTheSixOfTheSpec()
+    public void FinalStatuses_AreTheFiveOfTheSpec()
     {
-        foreach (var status in new[] { 401, 403, 404, 409, 413, 507 })
+        foreach (var status in new[] { 403, 404, 409, 413, 507 })
             UploadRetryRule.IsFinalStatus(status).ShouldBeTrue(status.ToString(CultureInfo.InvariantCulture));
-        foreach (var status in new[] { 200, 201, 400, 429, 500, 503 })
+        foreach (var status in new[] { 200, 201, 400, 401, 429, 500, 503 })
             UploadRetryRule.IsFinalStatus(status).ShouldBeFalse(status.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -35,12 +36,20 @@ public class UploadRetryRuleTests
     public void AnUploadAnswer_OfAFinalStatus_IsNoRetry()
     {
         NoRetry(new ForbiddenException("no write access", noRetry: false)).ShouldBeTrue();
-        NoRetry(new ForbiddenException("no write access", noRetry: false), authenticated: false).ShouldBeTrue();
-        NoRetry(new UnauthorizedException("Unauthorized", noRetry: false)).ShouldBeTrue();
         NoRetry(new NotFoundException("Dataset not found")).ShouldBeTrue();
         NoRetry(new ConflictException("Upload 'x' belongs to another user")).ShouldBeTrue();
         NoRetry(new PayloadTooLargeException("too large")).ShouldBeTrue();
         NoRetry(new QuotaExceededException(10, 20)).ShouldBeTrue();
+    }
+
+    // Signing in helps: the anonymous 401 of an upload (a permission refused to an anonymous caller is answered as a
+    // 401) is retryable like every other 401
+    [Test]
+    public void AnUploadAnswer_Of401_StaysRetryable()
+    {
+        NoRetry(new UnauthorizedException("Unauthorized", noRetry: false)).ShouldBeFalse();
+        NoRetry(new NotSignedInException()).ShouldBeFalse();
+        NoRetry(new ForbiddenException("no write access", noRetry: false), authenticated: false).ShouldBeFalse();
     }
 
     [Test]

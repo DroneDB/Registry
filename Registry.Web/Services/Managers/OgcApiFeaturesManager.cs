@@ -168,7 +168,8 @@ public class OgcApiFeaturesManager : OgcManagerBase
         return new OgcApiCollectionDto
         {
             Id = id,
-            Title = layer.Title,
+            // A collection without a title is shown by its name, the id before it is URL-encoded
+            Title = string.IsNullOrWhiteSpace(layer.Title) ? layer.Name : layer.Title,
             ItemType = layer.EntryType == EntryType.Vector ? "feature" : "coverage",
             Extent = layer.BboxWgs84 != null
                 ? new OgcApiExtentDto

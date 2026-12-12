@@ -189,6 +189,49 @@ public class OgcRequestParserTest
         error.Locator.ShouldBe("BBOX");
     }
 
+    // The bbox of OGC API - Features: four numbers, or six with heights that are ignored (the features have none)
+    [TestCase("10,40,11,41", new[] { 10.0, 40, 11, 41 })]
+    [TestCase(" 10 , 40 , 11 , 41 ", new[] { 10.0, 40, 11, 41 })]
+    [TestCase("10,40,-5,11,41,500", new[] { 10.0, 40, 11, 41 })]
+    [TestCase("-180,-90,180,90", new[] { -180.0, -90, 180, 90 })]
+    public void ParseApiBbox_FourOrSixNumbers_IsTheBoxWithoutHeights(string bbox, double[] expected) =>
+        OgcRequestParser.ParseApiBbox(bbox).ShouldBe(expected);
+
+    [TestCase("10,40,11", "4 or 6")]
+    [TestCase("10,40,11,41,12", "4 or 6")]
+    [TestCase("10,40,1,11,41", "4 or 6")]
+    [TestCase("10,40,1,11,41,5,7", "4 or 6")]
+    [TestCase("a,40,11,41", "'a' is not a finite number")]
+    [TestCase("10,40,NaN,41", "'NaN' is not a finite number")]
+    [TestCase("10,40,11,41,x,5", "'x' is not a finite number")]
+    [TestCase("10,40,0,11,41,Infinity", "'Infinity' is not a finite number")]
+    [TestCase("10,41,11,40", "minimum must be below its maximum")]
+    [TestCase("10,40,10,41", "minimum must be below its maximum")]
+    public void ParseApiBbox_Refused_NamesTheParameter(string bbox, string reason)
+    {
+        var error = Should.Throw<OgcException>(() => OgcRequestParser.ParseApiBbox(bbox));
+
+        error.Code.ShouldBe("InvalidParameterValue");
+        error.HttpStatusCode.ShouldBe(400);
+        error.Locator.ShouldBe("bbox");
+        error.Message.ShouldContain(reason);
+    }
+
+    // A box over the antimeridian is valid in the standard; one feature query selects one box, so it is refused with the
+    // two boxes that ask for it
+    [Test]
+    public void ParseApiBbox_OverTheAntimeridian_IsRefusedWithTheTwoHalves()
+    {
+        var error = Should.Throw<OgcException>(() => OgcRequestParser.ParseApiBbox("170,-10,-170,10"));
+
+        error.Code.ShouldBe("InvalidParameterValue");
+        error.Locator.ShouldBe("bbox");
+        error.Message.ShouldContain("crosses the antimeridian");
+        error.Message.ShouldContain("170,-10,180,10 and -180,-10,-170,10");
+        Should.Throw<OgcException>(() => OgcRequestParser.ParseApiBbox("170,-10,5,-170,10,7")).Message
+            .ShouldContain("170,-10,180,10 and -180,-10,-170,10");
+    }
+
     [Test]
     public void NegotiateWmsVersion()
     {

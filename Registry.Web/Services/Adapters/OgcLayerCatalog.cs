@@ -263,6 +263,16 @@ public class OgcLayerCatalog : IOgcLayerCatalog
                 }
             }
 
+            // A layer extent that is no box of degrees (a shapefile whose .prj is gone is built as WGS 84, and its
+            // projected coordinates are read as degrees) is not a WGS84 extent: each capabilities document would
+            // write metres as longitude and latitude. The layer stays, without a box, as the entry has none either.
+            if (!GeoJsonBbox.IsWithinWorld(bbox))
+            {
+                _logger.LogDebug("OgcLayerCatalog: the extent of layer {Layer} of {Path} is not in degrees; no WGS84 box",
+                    name, e.Path);
+                bbox = entryBbox;
+            }
+
             list.Add(new OgcLayerDto
             {
                 Name = $"{e.Path}:{name}",

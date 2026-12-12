@@ -11,8 +11,7 @@
       {
         "href": "http://localhost/orgs/golden-org/ds/golden-ds/ogcapi/",
         "rel": "self",
-        "type": "application/json",
-        "title": null
+        "type": "application/json"
       },
       {
         "href": "http://localhost/orgs/golden-org/ds/golden-ds/ogcapi/api",
@@ -23,14 +22,12 @@
       {
         "href": "http://localhost/orgs/golden-org/ds/golden-ds/ogcapi/conformance",
         "rel": "conformance",
-        "type": "application/json",
-        "title": null
+        "type": "application/json"
       },
       {
         "href": "http://localhost/orgs/golden-org/ds/golden-ds/ogcapi/collections",
         "rel": "data",
-        "type": "application/json",
-        "title": null
+        "type": "application/json"
       }
     ]
   }

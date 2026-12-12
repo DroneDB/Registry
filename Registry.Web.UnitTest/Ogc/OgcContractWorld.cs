@@ -49,7 +49,10 @@ internal sealed class OgcContractWorld
     /// the same degree; the index lists a folder's entries only, as the real one does.</param>
     /// <param name="vectorPaths">The built vectors of the dataset (none when not given): one inner layer each,
     /// <c>roads</c>, and the vector tile of any tile index (<see cref="Mvt"/>).</param>
-    public OgcContractWorld(IReadOnlyCollection<string>? rasterPaths = null, IReadOnlyCollection<string>? vectorPaths = null)
+    /// <param name="footprint">Whether the entries have a footprint (the degree [10, 40, 11, 41]) in the index: an entry
+    /// whose extent is not known has none.</param>
+    public OgcContractWorld(IReadOnlyCollection<string>? rasterPaths = null, IReadOnlyCollection<string>? vectorPaths = null,
+        bool footprint = true)
     {
         rasterPaths = rasterPaths is { Count: > 0 } ? rasterPaths : vectorPaths is { Count: > 0 } ? [] : [Layer];
         vectorPaths ??= [];
@@ -64,20 +67,22 @@ internal sealed class OgcContractWorld
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.RequestAccess(dataset, AccessType.Read)).ReturnsAsync(true);
 
-        var footprint = JsonDocument.Parse(
-            "{\"type\":\"Polygon\",\"coordinates\":[[[10,40],[11,40],[11,41],[10,41],[10,40]]]}").RootElement;
+        JsonElement? polygon = footprint
+            ? JsonDocument.Parse(
+                "{\"type\":\"Polygon\",\"coordinates\":[[[10,40],[11,40],[11,41],[10,41],[10,40]]]}").RootElement
+            : null;
         var entries = rasterPaths.Select(path => new Entry
         {
             Path = path,
             Hash = HashOf(path),
             Type = EntryType.GeoRaster,
-            PolygonGeometry = footprint
+            PolygonGeometry = polygon
         }).Concat(vectorPaths.Select(path => new Entry
         {
             Path = path,
             Hash = HashOf(path),
             Type = EntryType.Vector,
-            PolygonGeometry = footprint
+            PolygonGeometry = polygon
         })).ToList();
         Ddb.Setup(d => d.Find(It.IsAny<EntryQuery>())).Returns((EntryQuery q) => entries
             .Where(e => string.IsNullOrEmpty(q.Path) || e.Path.StartsWith(q.Path.TrimEnd('/') + "/", StringComparison.Ordinal))

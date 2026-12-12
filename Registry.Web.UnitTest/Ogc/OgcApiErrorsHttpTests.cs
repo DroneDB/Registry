@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json.Nodes;
@@ -108,6 +109,93 @@ public sealed class OgcApiErrorsHttpTests : IDisposable
         var problem = ShouldBeOgcApiProblem(response, body, 400, "InvalidParameterValue");
         ((string)problem["locator"]!).ShouldBe(locator);
     }
+
+    // OGC API - Features Part 1, /req/core/query-param-unknown: a parameter the operation does not take is a 400
+    [TestCase("", "limt=5", "limt")]
+    [TestCase("/api", "x=1", "x")]
+    [TestCase("/conformance", "limit=5", "limit")]
+    [TestCase("/collections", "bbox=1,2,3,4", "bbox")]
+    [TestCase("/collections/roads.fgb", "offset=1", "offset")]
+    [TestCase("/collections/roads.fgb/items", "limt=5", "limt")]
+    [TestCase("/collections/roads.fgb/items", "limit=5&filter=x", "filter")]
+    [TestCase("/collections/roads.fgb/items/1", "bbox=1,2,3,4", "bbox")]
+    [TestCase("/collections/roads.fgb/tiles", "a=b", "a")]
+    [TestCase("/collections/roads.fgb/tiles/WebMercatorQuad/0/0/0", "f=json", "f")]
+    public async Task AParameterTheOperationDoesNotTake_IsInvalidParameterValueNamingIt(string path, string query, string locator)
+    {
+        var (response, body) = await GetAsync(OgcApi + path + "?" + query);
+
+        var problem = ShouldBeOgcApiProblem(response, body, 400, "InvalidParameterValue");
+        ((string)problem["locator"]!).ShouldBe(locator);
+        ((string)problem["detail"]!).ShouldContain($"Unknown query parameter '{locator}'");
+    }
+
+    // The parameters the definition declares pass the check (the collection is the 404 that follows)
+    [TestCase("/collections/nothing.fgb/items", "bbox=1,2,3,4&limit=5&offset=0&f=json")]
+    [TestCase("/collections/nothing.fgb/items", "BBOX=1,2,3,4&F=geojson")]
+    [TestCase("/collections/nothing.fgb/items", "bbox=1,2,3,4,5,6")]
+    [TestCase("/collections/nothing.fgb/items/1", "f=json")]
+    [TestCase("/collections/nothing.fgb", "f=json")]
+    public async Task TheParametersOfTheDefinition_AreNotRefusedAsUnknown(string path, string query)
+    {
+        var (response, body) = await GetAsync(OgcApi + path + "?" + query);
+
+        ShouldBeOgcApiProblem(response, body, 404, "NotFound");
+    }
+
+    [TestCase("/collections", "f=json")]
+    [TestCase("", "f=json")]
+    [TestCase("/api", "f=json")]
+    public async Task TheFormatJson_IsServed(string path, string query)
+    {
+        var (response, _) = await GetAsync(OgcApi + path + "?" + query);
+
+        ((int)response.StatusCode).ShouldBe(200);
+    }
+
+    [TestCase("/collections", "f=xml")]
+    [TestCase("/collections/roads.fgb/items", "f=html")]
+    [TestCase("/collections/roads.fgb/items", "f=")]
+    public async Task AFormatThatIsNotServed_IsInvalidParameterValueNamingF(string path, string query)
+    {
+        var (response, body) = await GetAsync(OgcApi + path + "?" + query);
+
+        var problem = ShouldBeOgcApiProblem(response, body, 400, "InvalidParameterValue");
+        ((string)problem["locator"]!).ShouldBe("f");
+    }
+
+    // The bbox of the items: its refusals name bbox (the parameter as the API writes it)
+    [TestCase("bbox=1,2,3", "4 or 6")]
+    [TestCase("bbox=1,2,3,4,5", "4 or 6")]
+    [TestCase("bbox=a,2,3,4", "not a finite number")]
+    [TestCase("bbox=3,5,1,4,2,6", "minimum must be below its maximum")]
+    [TestCase("bbox=170,-10,-170,10", "crosses the antimeridian")]
+    [TestCase("bbox=", "empty value")]
+    public async Task ABboxThatIsRefused_NamesBbox(string query, string reason)
+    {
+        var (response, body) = await GetAsync(OgcApi + "/collections/roads.fgb/items?" + query);
+
+        var problem = ShouldBeOgcApiProblem(response, body, 400, "InvalidParameterValue");
+        ((string)problem["locator"]!).ShouldBe("bbox");
+        ((string)problem["detail"]!).ShouldContain(reason);
+    }
+
+    // A null is no string: a link without a title, a collection without a description or an extent has no member
+    [Test]
+    public async Task TheLandingPage_HasNoNullMember()
+    {
+        var (_, body) = await GetAsync(OgcApi);
+
+        Nulls(JsonNode.Parse(body)!).ShouldBeEmpty();
+    }
+
+    private static IEnumerable<string> Nulls(JsonNode? node, string path = "$") => node switch
+    {
+        null => [path],
+        JsonObject o => o.SelectMany(p => Nulls(p.Value, path + "." + p.Key)),
+        JsonArray a => a.SelectMany((item, i) => Nulls(item, $"{path}[{i}]")),
+        _ => []
+    };
 
     [TestCase("/collections/nothing.fgb")]
     [TestCase("/collections/nothing.fgb/items")]

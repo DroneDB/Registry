@@ -45,12 +45,14 @@ public class OgcApiController : ControllerBaseEx
 
     /// <summary>The landing page: the links of the API.</summary>
     [HttpGet("")]
+    [OgcApiQuery]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<OgcApiLandingDto>> Landing([FromRoute] string orgSlug, [FromRoute] string dsSlug, CancellationToken ct)
         => await _features.GetLandingAsync(orgSlug, dsSlug, BaseUrl(orgSlug, dsSlug), ct: ct);
 
     /// <summary>The definition of the API (OpenAPI 3.0), the <c>service-desc</c> of the landing page.</summary>
     [HttpGet("api")]
+    [OgcApiQuery]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, OgcApiFeaturesConformance.OpenApiMediaType)]
     public async Task<IActionResult> Api([FromRoute] string orgSlug, [FromRoute] string dsSlug, CancellationToken ct)
         => Content(await _features.GetApiDefinitionAsync(orgSlug, dsSlug, BaseUrl(orgSlug, dsSlug), ct: ct),
@@ -58,18 +60,21 @@ public class OgcApiController : ControllerBaseEx
 
     /// <summary>The conformance classes the API declares.</summary>
     [HttpGet("conformance")]
+    [OgcApiQuery]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<OgcConformanceDto>> Conformance(CancellationToken ct)
         => await _features.GetConformanceAsync();
 
     /// <summary>The collections (the vector layers of the dataset).</summary>
     [HttpGet("collections")]
+    [OgcApiQuery]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<OgcApiCollectionsDto>> Collections([FromRoute] string orgSlug, [FromRoute] string dsSlug, CancellationToken ct)
         => await _features.GetCollectionsAsync(orgSlug, dsSlug, BaseUrl(orgSlug, dsSlug), ct: ct);
 
     /// <summary>One collection.</summary>
     [HttpGet("collections/{collectionId}")]
+    [OgcApiQuery]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<OgcApiCollectionDto>> Collection([FromRoute] string orgSlug, [FromRoute] string dsSlug,
         [FromRoute] string collectionId, CancellationToken ct)
@@ -79,6 +84,7 @@ public class OgcApiController : ControllerBaseEx
     /// <remarks>A page of <c>limit</c> features (1,000 when not given, at most 10,000) from <c>offset</c>, with
     /// numberMatched, numberReturned and the links of the pages around it (<c>next</c> while features are left).</remarks>
     [HttpGet("collections/{collectionId}/items")]
+    [OgcApiQuery("bbox", "limit", "offset", Formats = ["json", "geojson"])]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, OgcApiFeaturesConformance.GeoJsonMediaType)]
     public async Task<IActionResult> Items([FromRoute] string orgSlug, [FromRoute] string dsSlug,
         [FromRoute] string collectionId,
@@ -92,18 +98,14 @@ public class OgcApiController : ControllerBaseEx
         var keys = OgcApiFeaturesConformance.Paging;
         var pageSize = OgcPaging.Count(keys.Count, limit ?? OgcRequestParser.GetValue(q, keys.Count));
         var start = OgcPaging.Start(keys.Start, offset ?? OgcRequestParser.GetValue(q, keys.Start));
-        double[]? bboxArr = null;
-        if (bbox != null)
-        {
-            var parsed = OgcRequestParser.ParseBbox(bbox, "CRS:84", null);
-            bboxArr = parsed.Bbox;
-        }
+        var bboxArr = bbox == null ? null : OgcRequestParser.ParseApiBbox(bbox);
         var json = await _features.GetItemsAsync(orgSlug, dsSlug, collectionId, bboxArr, pageSize, start, ct: ct);
         return Content(json, OgcApiFeaturesConformance.GeoJsonMediaType);
     }
 
     /// <summary>One feature of a collection, as GeoJSON.</summary>
     [HttpGet("collections/{collectionId}/items/{featureId}")]
+    [OgcApiQuery(Formats = ["json", "geojson"])]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, OgcApiFeaturesConformance.GeoJsonMediaType)]
     public async Task<IActionResult> Item([FromRoute] string orgSlug, [FromRoute] string dsSlug,
         [FromRoute] string collectionId, [FromRoute] string featureId, CancellationToken ct)
@@ -114,6 +116,7 @@ public class OgcApiController : ControllerBaseEx
 
     /// <summary>The tile sets of a collection.</summary>
     [HttpGet("collections/{collectionId}/tiles")]
+    [OgcApiQuery]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<OgcApiTileSetsDto>> TileSets([FromRoute] string orgSlug, [FromRoute] string dsSlug,
         [FromRoute] string collectionId, CancellationToken ct)
@@ -121,6 +124,7 @@ public class OgcApiController : ControllerBaseEx
 
     /// <summary>One tile of a collection: a vector tile for vector layers, a PNG for rasters.</summary>
     [HttpGet("collections/{collectionId}/tiles/{tileMatrixSet}/{z:int}/{y:int}/{x:int}")]
+    [OgcApiQuery(Formats = [])]
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK, "application/vnd.mapbox-vector-tile", "image/png")]
     public async Task<IActionResult> Tile([FromRoute] string orgSlug, [FromRoute] string dsSlug,
         [FromRoute] string collectionId, [FromRoute] string tileMatrixSet,

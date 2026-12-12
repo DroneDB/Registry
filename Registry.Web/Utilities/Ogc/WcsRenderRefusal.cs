@@ -14,6 +14,9 @@ namespace Registry.Web.Utilities.Ogc;
 /// </summary>
 public static partial class WcsRenderRefusal
 {
+    /// <summary>The locator of a refusal for the size of a render, when the version of the request names no parameter for it.</summary>
+    public const string SizeLocator = "size";
+
     // libddb (raster_region.cpp, requireWarpBudget): "renderRasterRegion: the region would need 2.75 GiB of raster data
     // (8192 x 8192 pixels, 11 bands of 4 bytes), more than the 2.00 GiB limit: ask a smaller size or fewer bands"
     [GeneratedRegex(@"the region would need (?<need>\d+(\.\d+)?) GiB of raster data \((?<width>\d+) x (?<height>\d+) " +
@@ -32,7 +35,9 @@ public static partial class WcsRenderRefusal
     /// <summary>The OGC exception (400, InvalidParameterValue) a WCS client gets for a refusal of libddb.</summary>
     /// <param name="refusal">The refusal of libddb.</param>
     /// <param name="outputCrs">The CRS the client asked the output in, null when it asked none.</param>
-    public static OgcException ToOgcException(DdbInvalidArgumentsException refusal, OgcOutputCrs? outputCrs = null)
+    /// <param name="sizeParameter">The parameter of the request that sets the size, the locator of a refusal for it.</param>
+    public static OgcException ToOgcException(DdbInvalidArgumentsException refusal, OgcOutputCrs? outputCrs = null,
+        string sizeParameter = SizeLocator)
     {
         ArgumentNullException.ThrowIfNull(refusal);
         var message = refusal.Message;
@@ -42,7 +47,7 @@ public static partial class WcsRenderRefusal
                 $"The coverage would need {Number(budget, "need")} GiB of raster data ({budget.Groups["width"].Value} x " +
                 $"{budget.Groups["height"].Value} pixels, {budget.Groups["bands"].Value} of {budget.Groups["sample"].Value}), " +
                 $"above the {Number(budget, "limit")} GiB limit of one request. Ask for a subset or a smaller size " +
-                "(SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).", 400, "size");
+                "(SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).", 400, sizeParameter);
 
         var text = FunctionPrefix().Replace(message, string.Empty);
         if (outputCrs != null && text.StartsWith(CrsRefusal, StringComparison.Ordinal))

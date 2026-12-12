@@ -41,25 +41,27 @@ public static class OgcApiDefinition
         var paths = new JsonObject
         {
             [Paths[0]] = Get("getLandingPage", "Capabilities", "The landing page: the links of the API",
-                Ok("The links to the API definition, the conformance classes and the collections", Json, Ref("landingPage"))),
+                Ok("The links to the API definition, the conformance classes and the collections", Json, Ref("landingPage")),
+                Param("f")),
             [Paths[1]] = Get("getApiDefinition", "Capabilities", "This definition of the API (OpenAPI 3.0)",
-                Ok("The definition of the API", OgcApiFeaturesConformance.OpenApiMediaType, new JsonObject { ["type"] = "object" })),
+                Ok("The definition of the API", OgcApiFeaturesConformance.OpenApiMediaType, new JsonObject { ["type"] = "object" }),
+                Param("f")),
             [Paths[2]] = Get("getConformanceDeclaration", "Capabilities", "The conformance classes the API declares",
-                Ok("The URIs of the conformance classes", Json, Ref("confClasses"))),
+                Ok("The URIs of the conformance classes", Json, Ref("confClasses")), Param("f")),
             [Paths[3]] = Get("getCollections", "Capabilities", "The collections: one per vector or raster layer of the dataset",
-                Ok("The collections", Json, Ref("collections"))),
+                Ok("The collections", Json, Ref("collections")), Param("f")),
             [Paths[4]] = Get("describeCollection", "Capabilities", "One collection",
-                Ok("The collection", Json, Ref("collectionInfo")), Param("collectionId")),
+                Ok("The collection", Json, Ref("collectionInfo")), Param("collectionId"), Param("f")),
             [Paths[5]] = Get("getFeatures", "Data",
                 "The features of a collection of features, a page at a time (the next page is the link rel=next)",
                 Ok("A page of features, with numberMatched, numberReturned and the links of the pages around it",
                     OgcApiFeaturesConformance.GeoJsonMediaType, Ref("featureCollectionGeoJSON")),
-                Param("collectionId"), Param("bbox"), Param("limit"), Param("offset")),
+                Param("collectionId"), Param("bbox"), Param("limit"), Param("offset"), Param("itemsFormat")),
             [Paths[6]] = Get("getFeature", "Data", "One feature of a collection, by its id",
                 Ok("The feature", OgcApiFeaturesConformance.GeoJsonMediaType, Ref("featureGeoJSON")),
-                Param("collectionId"), Param("featureId")),
+                Param("collectionId"), Param("featureId"), Param("itemsFormat")),
             [Paths[7]] = Get("getCollectionTileSets", "Tiles", "The tile sets of a collection",
-                Ok("The tile sets", Json, Ref("tileSets")), Param("collectionId")),
+                Ok("The tile sets", Json, Ref("tileSets")), Param("collectionId"), Param("f")),
             [Paths[8]] = Get("getCollectionTile", "Tiles",
                 "One tile of a collection: a vector tile for a vector layer, a PNG for a raster", Tile(),
                 Param("collectionId"), Param("tileMatrixSet"), Param("z"), Param("y"), Param("x"))
@@ -157,14 +159,17 @@ public static class OgcApiDefinition
             ["in"] = "query",
             ["required"] = false,
             ["description"] = "The features whose geometry intersects the box: minimum longitude, minimum latitude, " +
-                              "maximum longitude, maximum latitude, in WGS 84 (CRS84)",
+                              "maximum longitude, maximum latitude, in WGS 84 (CRS84). A box with heights (six " +
+                              "numbers) is accepted and its heights are ignored: the features have none. A box " +
+                              "that crosses the antimeridian (minimum longitude above the maximum) is refused: " +
+                              "ask for its two halves",
             ["style"] = "form",
             ["explode"] = false,
             ["schema"] = new JsonObject
             {
                 ["type"] = "array",
                 ["minItems"] = 4,
-                ["maxItems"] = 4,
+                ["maxItems"] = 6,
                 ["items"] = new JsonObject { ["type"] = "number" }
             }
         },
@@ -175,6 +180,8 @@ public static class OgcApiDefinition
             "The position of the first feature of the page, from 0, among the features the request selects " +
             "(in the order of their id)",
             minimum: 0, maximum: null, defaultValue: 0),
+        ["f"] = Format("The representation of the answer: the only one this operation serves", "json"),
+        ["itemsFormat"] = Format("The representation of the answer: GeoJSON, as json or as geojson", "json", "geojson"),
         ["tileMatrixSet"] = PathParam("tileMatrixSet", "The tile matrix set",
             new JsonObject
             {
@@ -184,6 +191,21 @@ public static class OgcApiDefinition
         ["z"] = PathParam("z", "The zoom level (the tile matrix)", Integer(0)),
         ["y"] = PathParam("y", "The row of the tile", Integer(0)),
         ["x"] = PathParam("x", "The column of the tile", Integer(0))
+    };
+
+    private static JsonObject Format(string description, params string[] values) => new()
+    {
+        ["name"] = OgcApiQueryAttribute.FormatParameter,
+        ["in"] = "query",
+        ["required"] = false,
+        ["description"] = description,
+        ["style"] = "form",
+        ["explode"] = false,
+        ["schema"] = new JsonObject
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray(values.Select(v => (JsonNode)JsonValue.Create(v)).ToArray())
+        }
     };
 
     private static JsonObject PathParam(string name, string description, JsonObject schema) => new()
@@ -233,7 +255,7 @@ public static class OgcApiDefinition
             ["href"] = String(),
             ["rel"] = String(),
             ["type"] = String(),
-            ["title"] = new JsonObject { ["type"] = "string", ["nullable"] = true }
+            ["title"] = String()
         }),
         ["landingPage"] = Object(["links"], new JsonObject
         {
@@ -251,7 +273,7 @@ public static class OgcApiDefinition
         {
             ["id"] = String(),
             ["title"] = String(),
-            ["description"] = new JsonObject { ["type"] = "string", ["nullable"] = true },
+            ["description"] = String(),
             ["itemType"] = String(),
             ["crs"] = ArrayOf(String()),
             ["extent"] = Ref("extent"),
@@ -260,7 +282,6 @@ public static class OgcApiDefinition
         ["extent"] = new JsonObject
         {
             ["type"] = "object",
-            ["nullable"] = true,
             ["properties"] = new JsonObject
             {
                 ["spatial"] = new JsonObject

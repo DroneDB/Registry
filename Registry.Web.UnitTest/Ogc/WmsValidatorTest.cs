@@ -136,4 +136,51 @@ public class WmsValidatorTest
         Should.Throw<OgcException>(() => WmsValidator.ResolveIndexStyle("NDVI", "rgb", []))
             .Code.ShouldBe("StyleNotDefined");
     }
+
+    [TestCase(null, false)]
+    [TestCase("TRUE", true)]
+    [TestCase("true", true)]
+    [TestCase("True", true)]
+    [TestCase("FALSE", false)]
+    [TestCase("false", false)]
+    public void ParseTransparent_TrueOrFalseInAnyCase(string? value, bool expected) =>
+        WmsValidator.ParseTransparent(value).ShouldBe(expected);
+
+    [TestCase("maybe")]
+    [TestCase("1")]
+    [TestCase("0")]
+    [TestCase("yes")]
+    [TestCase("TRUE ")]
+    public void ParseTransparent_AnythingElse_IsInvalidParameterValueNamingIt(string value)
+    {
+        var ex = Should.Throw<OgcException>(() => WmsValidator.ParseTransparent(value));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.HttpStatusCode.ShouldBe(400);
+        ex.Locator.ShouldBe("TRANSPARENT");
+    }
+
+    [TestCase(null)]
+    [TestCase("0xFFFFFF")]
+    [TestCase("0x00ff7f")]
+    [TestCase("0Xabcdef")]
+    public void ValidateBackground_AColourAs0xRRGGBB_IsAccepted(string? value) =>
+        Should.NotThrow(() => WmsValidator.ValidateBackground(value));
+
+    [TestCase("zz")]
+    [TestCase("FFFFFF")]
+    [TestCase("#FFFFFF")]
+    [TestCase("0xFFF")]
+    [TestCase("0xFFFFFFF")]
+    [TestCase("0xGGGGGG")]
+    [TestCase("0x-FFFFF")]
+    [TestCase("0x +FFFF")]
+    public void ValidateBackground_AnythingElse_IsInvalidParameterValueNamingIt(string value)
+    {
+        var ex = Should.Throw<OgcException>(() => WmsValidator.ValidateBackground(value));
+
+        ex.Code.ShouldBe("InvalidParameterValue");
+        ex.HttpStatusCode.ShouldBe(400);
+        ex.Locator.ShouldBe("BGCOLOR");
+    }
 }

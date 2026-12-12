@@ -191,6 +191,9 @@ after the scheme's own challenge: production's JWT scheme adds `WWW-Authenticate
   (`UsersManagerTest.GetAll_UserWithoutRole_HasNoRoles`).
 * `orgs-create` returned `owner` as the user id, now the user name like `orgs-get`/`orgs-list`
   (`OrganizationManagerTest.AddNew_AnswersTheOwnerLikeGetAndList`).
+* `ogcapi-landing` / `ogcapi-collections`: a link without a title and a collection without a description had
+  `"title": null` and `"description": null`, which are no strings; the members are left out now
+  (`OgcApiErrorsHttpTests.TheLandingPage_HasNoNullMember`).
 
 ## Additions (goldens updated on purpose)
 
