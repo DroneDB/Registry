@@ -97,7 +97,10 @@ internal sealed class NodeWorld : IDisposable
             ["AppSettings:ProcessingPlatform:NodeOdx:0:Id"] = "cfg",
             ["AppSettings:ProcessingPlatform:NodeOdx:0:Url"] = "http://config-node.local:3000",
             ["AppSettings:ProcessingPlatform:NodeOdx:0:Title"] = "Config node",
-            ["Serilog:LevelSwitches:$controlSwitch"] = "Information"
+            ["Serilog:LevelSwitches:$controlSwitch"] = "Information",
+            // A Debug build logs the parameter values of every SQL command (EF sensitive-data logging), the URL of a
+            // node among them: the tests read what Registry logs, the same in Debug and in Release
+            ["Serilog:MinimumLevel:Override:Microsoft.EntityFrameworkCore.Database.Command"] = "Warning"
         };
         if (settings != null)
             foreach (var (key, value) in settings)
