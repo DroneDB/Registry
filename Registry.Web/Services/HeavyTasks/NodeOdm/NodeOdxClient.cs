@@ -1,8 +1,9 @@
-#nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -12,6 +13,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Services.Import;
 
 namespace Registry.Web.Services.HeavyTasks.NodeOdx;
 
@@ -19,27 +21,61 @@ namespace Registry.Web.Services.HeavyTasks.NodeOdx;
 /// <see cref="INodeOdxClient"/> backed by <see cref="IHttpClientFactory"/>.
 /// Parsing is delegated to internal static helpers so the response shapes can be
 /// unit-tested without a live node.
+/// <para>
+/// The nodes the operator configured use the plain client (<see cref="PlainHttpClientName"/>). The nodes users add
+/// (<see cref="NodeOdxEndpoint.Guarded"/>) use the guarded one (<see cref="GuardedHttpClientName"/>), whose handler
+/// dials only addresses the policy of the user-defined nodes allows and never follows a redirect by itself: this client does,
+/// to the same host only, because the token travels in the URL and a redirect to another host would hand it over. A redirect
+/// of a request that is not a read is a failure. The one exception is the download of an asset, which a node may serve from
+/// object storage on another host (WebODM Lightning answers with a redirect to it): that redirect is followed to an https
+/// host, as the node gave it, without the token, and the storage host passes the same guard as the node.
+/// </para>
 /// </summary>
 public sealed class NodeOdxClient : INodeOdxClient
 {
+    /// <summary>Name of the plain client of the nodes the operator configured.</summary>
+    public const string PlainHttpClientName = "nodeodx";
+
+    /// <summary>Name of the guarded client of the nodes users add (see <see cref="NodeOdxEndpoint.Guarded"/>).</summary>
+    public const string GuardedHttpClientName = "nodeodx-user";
+
+    /// <summary>How many redirects of a node the client follows before it gives up.</summary>
+    public const int MaxRedirects = 5;
+
+    // The answer of a probe is a few hundred bytes; a node that sends more is no node worth reading
+    private const int MaxProbeBodyBytes = 64 * 1024;
+
+    /// <summary>
+    /// How much of the answer of a node that failed a request is read: the message of the failure keeps the first 512
+    /// characters of it, and the token is scrubbed from all that is read before, so a node that answers megabytes costs no
+    /// more than this.
+    /// </summary>
+    internal const int MaxErrorBodyBytes = 64 * 1024;
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly TimeSpan _requestTimeout;
     private readonly ILogger<NodeOdxClient> _log;
 
     public NodeOdxClient(
         IHttpClientFactory httpClientFactory,
-        IOptions<AppSettings> appSettings,
+        IOptions<ProcessingPlatformSettings> settings,
         ILogger<NodeOdxClient> log)
     {
         _httpClientFactory = httpClientFactory;
-        var seconds = appSettings.Value.ProcessingPlatform?.RemoteNodeRequestTimeoutSeconds ?? 30;
-        _requestTimeout = TimeSpan.FromSeconds(Math.Max(5, seconds));
+        _requestTimeout = RequestTimeoutFor(settings.Value);
         _log = log;
     }
 
-    private HttpClient NewClient()
+    /// <summary>
+    /// How long a request to a node may take: <see cref="ProcessingPlatformSettings.RemoteNodeRequestTimeoutSeconds"/>, and
+    /// at least 5 seconds.
+    /// </summary>
+    public static TimeSpan RequestTimeoutFor(ProcessingPlatformSettings settings) =>
+        TimeSpan.FromSeconds(Math.Max(5, settings.RemoteNodeRequestTimeoutSeconds));
+
+    private HttpClient NewClient(NodeOdxEndpoint node)
     {
-        var client = _httpClientFactory.CreateClient("nodeodx");
+        var client = _httpClientFactory.CreateClient(node.Guarded ? GuardedHttpClientName : PlainHttpClientName);
         client.Timeout = _requestTimeout;
         return client;
     }
@@ -64,9 +100,17 @@ public sealed class NodeOdxClient : INodeOdxClient
 
     public async Task<NodeOdxInfo> GetInfoAsync(NodeOdxEndpoint node, CancellationToken ct)
     {
-        using var client = NewClient();
-        var json = await client.GetStringAsync(BuildUrl(node, "info"), ct);
+        using var client = NewClient(node);
+        var json = await GetStringAsync(node, client, BuildUrl(node, "info"), ct);
         return ParseInfo(json);
+    }
+
+    public async Task<NodeOdxRawResponse> ProbeInfoAsync(NodeOdxEndpoint node, CancellationToken ct)
+    {
+        using var client = NewClient(node);
+        using var resp = await SendAsync(node, client, HttpMethod.Get, BuildUrl(node, "info"), null,
+            HttpCompletionOption.ResponseHeadersRead, ct);
+        return new NodeOdxRawResponse((int)resp.StatusCode, await ReadBoundedAsync(resp.Content, MaxProbeBodyBytes, ct));
     }
 
     public async Task<string> CreateTaskAsync(
@@ -79,7 +123,7 @@ public sealed class NodeOdxClient : INodeOdxClient
         if (imageFilePaths.Count == 0)
             throw new InvalidOperationException("At least one image is required to create a NodeODX task.");
 
-        using var client = NewClient();
+        using var client = NewClient(node);
         using var form = new MultipartFormDataContent();
         var streams = new List<Stream>();
         try
@@ -97,13 +141,23 @@ public sealed class NodeOdxClient : INodeOdxClient
                 form.Add(content, "images", Path.GetFileName(path));
             }
 
-            using var resp = await client.PostAsync(BuildUrl(node, "task/new"), form, ct);
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var resp = await SendAsync(node, client, HttpMethod.Post, BuildUrl(node, "task/new"), form,
+                HttpCompletionOption.ResponseContentRead, ct);
             if (!resp.IsSuccessStatusCode)
                 throw new InvalidOperationException(
-                    $"NodeODX task/new failed ({(int)resp.StatusCode}): {Truncate(body)}");
+                    $"NodeODX task/new failed ({(int)resp.StatusCode}): {await ErrorBodyAsync(resp.Content, node, ct)}");
 
-            return ParseNewTaskUuid(body);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+
+            try
+            {
+                return ParseNewTaskUuid(body);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The node's own words ("rejected the task: ...") may echo what it was sent
+                throw new InvalidOperationException(NodeTokenScrubber.Scrub(ex.Message, node.Token));
+            }
         }
         finally
         {
@@ -113,27 +167,32 @@ public sealed class NodeOdxClient : INodeOdxClient
 
     public async Task<NodeOdxTaskInfo> GetTaskInfoAsync(NodeOdxEndpoint node, string uuid, CancellationToken ct)
     {
-        using var client = NewClient();
-        var json = await client.GetStringAsync(BuildUrl(node, $"task/{uuid}/info"), ct);
-        return ParseTaskInfo(json, uuid);
+        using var client = NewClient(node);
+        var json = await GetStringAsync(node, client, BuildUrl(node, $"task/{uuid}/info"), ct);
+        var info = ParseTaskInfo(json, uuid);
+        return info.ErrorMessage == null
+            ? info
+            : info with { ErrorMessage = NodeTokenScrubber.Scrub(info.ErrorMessage, node.Token) };
     }
 
     public async Task<IReadOnlyList<string>> GetTaskOutputAsync(
         NodeOdxEndpoint node, string uuid, int sinceLine, CancellationToken ct)
     {
-        using var client = NewClient();
-        var json = await client.GetStringAsync(
-            BuildUrl(node, $"task/{uuid}/output", ("line", sinceLine.ToString())), ct);
-        return ParseOutput(json);
+        using var client = NewClient(node);
+        var json = await GetStringAsync(node, client,
+            BuildUrl(node, $"task/{uuid}/output", ("line", sinceLine.ToString(CultureInfo.InvariantCulture))), ct);
+        var scrub = NodeTokenScrubber.For(node.Token);
+        return [.. ParseOutput(json).Select(line => scrub(line)!)];
     }
 
     public async Task CancelTaskAsync(NodeOdxEndpoint node, string uuid, CancellationToken ct)
     {
-        using var client = NewClient();
+        using var client = NewClient(node);
         using var content = JsonBody(new { uuid });
         try
         {
-            using var resp = await client.PostAsync(BuildUrl(node, "task/cancel"), content, ct);
+            using var resp = await SendAsync(node, client, HttpMethod.Post, BuildUrl(node, "task/cancel"), content,
+                HttpCompletionOption.ResponseContentRead, ct);
             // best-effort: cancellation is idempotent
         }
         catch (Exception ex)
@@ -144,11 +203,12 @@ public sealed class NodeOdxClient : INodeOdxClient
 
     public async Task RemoveTaskAsync(NodeOdxEndpoint node, string uuid, CancellationToken ct)
     {
-        using var client = NewClient();
+        using var client = NewClient(node);
         using var content = JsonBody(new { uuid });
         try
         {
-            using var resp = await client.PostAsync(BuildUrl(node, "task/remove"), content, ct);
+            using var resp = await SendAsync(node, client, HttpMethod.Post, BuildUrl(node, "task/remove"), content,
+                HttpCompletionOption.ResponseContentRead, ct);
             // best-effort cleanup
         }
         catch (Exception ex)
@@ -160,16 +220,13 @@ public sealed class NodeOdxClient : INodeOdxClient
     public async Task DownloadAssetAsync(
         NodeOdxEndpoint node, string uuid, string asset, string destFilePath, CancellationToken ct)
     {
-        using var client = NewClient();
-        using var resp = await client.GetAsync(
-            BuildUrl(node, $"task/{uuid}/download/{asset}"), HttpCompletionOption.ResponseHeadersRead, ct);
+        using var client = NewClient(node);
+        using var resp = await SendAsync(node, client, HttpMethod.Get, BuildUrl(node, $"task/{uuid}/download/{asset}"),
+            null, HttpCompletionOption.ResponseHeadersRead, ct, toStorage: true);
 
         if (!resp.IsSuccessStatusCode)
-        {
-            var body = await resp.Content.ReadAsStringAsync(ct);
             throw new InvalidOperationException(
-                $"NodeODX asset download '{asset}' failed ({(int)resp.StatusCode}): {Truncate(body)}");
-        }
+                $"NodeODX asset download '{asset}' failed ({(int)resp.StatusCode}): {await ErrorBodyAsync(resp.Content, node, ct)}");
 
         await using var source = await resp.Content.ReadAsStreamAsync(ct);
         await using var dest = File.Create(destFilePath);
@@ -178,15 +235,184 @@ public sealed class NodeOdxClient : INodeOdxClient
 
     public async Task<IReadOnlyList<NodeOdxOption>> GetOptionsAsync(NodeOdxEndpoint node, CancellationToken ct)
     {
-        using var client = NewClient();
-        var json = await client.GetStringAsync(BuildUrl(node, "options"), ct);
+        using var client = NewClient(node);
+        var json = await GetStringAsync(node, client, BuildUrl(node, "options"), ct);
         return ParseOptions(json);
     }
 
     private static StringContent JsonBody(object body) =>
         new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
 
-    private static string Truncate(string s) => s.Length <= 512 ? s : s[..512];
+    // A node's body in an error message: the first MaxErrorBodyBytes of it, without the token the node may have echoed from
+    // the request URL, cut to 512 characters. The token is scrubbed before the cut, which could split a spelling of it
+    private static async Task<string> ErrorBodyAsync(HttpContent content, NodeOdxEndpoint node, CancellationToken ct)
+    {
+        var (body, _) = await ReadUpToAsync(content, MaxErrorBodyBytes, ct);
+        var scrubbed = NodeTokenScrubber.Scrub(body, node.Token)!;
+        return scrubbed.Length <= 512 ? scrubbed : scrubbed[..512];
+    }
+
+    private async Task<string> GetStringAsync(NodeOdxEndpoint node, HttpClient client, string url, CancellationToken ct)
+    {
+        using var resp = await SendAsync(node, client, HttpMethod.Get, url, null, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadAsStringAsync(ct);
+    }
+
+    // The whole body, or null when it is longer than maxBytes
+    private static async Task<string?> ReadBoundedAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        var (text, complete) = await ReadUpToAsync(content, maxBytes, ct);
+        return complete ? text : null;
+    }
+
+    // The first maxBytes bytes of a body as text, and whether they are all of it: what comes after them is never read
+    private static async Task<(string Text, bool Complete)> ReadUpToAsync(HttpContent content, int maxBytes,
+        CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        var complete = true;
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+        {
+            var room = maxBytes - (int)buffer.Length;
+            buffer.Write(chunk, 0, Math.Min(read, room));
+            if (read > room)
+            {
+                complete = false;
+                break;
+            }
+        }
+
+        return (Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length), complete);
+    }
+
+    #region Sending
+
+    /// <summary>
+    /// Sends one request. A plain node: as the client sends it, redirects included (the handler follows them, as it always
+    /// did). A guarded node: the handler follows none, and this method follows those of a read to the same host (http to
+    /// https is allowed, https to http is not), up to <see cref="MaxRedirects"/>; any other redirect, and any redirect of
+    /// a request that is not a read, is refused with <see cref="NodeOdxRefusedException"/> before the target is requested,
+    /// so the token in the URL never reaches another host. An address the guard blocks is refused the same way.
+    /// <para>
+    /// With <paramref name="toStorage"/> (the download of an asset) a read also follows a redirect to another host, the
+    /// object storage a node may serve its files from, when the target is https and the Location does not carry the token:
+    /// the target is asked exactly as the node named it, with no token added, through the same guarded handler, so its
+    /// address passes the guard of the nodes users add when its connection is opened. The hosts a node URL may have are not
+    /// applied to it: they govern the nodes that are saved, not where a node keeps its files.
+    /// </para>
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAsync(NodeOdxEndpoint node, HttpClient client, HttpMethod method,
+        string url, HttpContent? content, HttpCompletionOption completion, CancellationToken ct, bool toStorage = false)
+    {
+        if (!node.Guarded)
+        {
+            using var plain = new HttpRequestMessage(method, url) { Content = content };
+            return await client.SendAsync(plain, completion, ct);
+        }
+
+        var current = new Uri(url);
+        for (var redirects = 0; ; redirects++)
+        {
+            using var request = new HttpRequestMessage(method, current) { Content = content };
+            HttpResponseMessage response;
+            try
+            {
+                response = await client.SendAsync(request, completion, ct);
+            }
+            catch (HttpRequestException ex) when (BlockedAddress(ex) is { } blocked)
+            {
+                throw new NodeOdxRefusedException(NodeOdxRefusal.PrivateNetwork, blocked);
+            }
+
+            if (!IsRedirect(response.StatusCode) || RedirectTarget(response, current) is not { } redirect)
+                return response;
+
+            response.Dispose();
+            var (target, location) = redirect;
+            var leavesTheHost = !SameHost(current, target);
+            var allowed = method == HttpMethod.Get && (leavesTheHost
+                ? toStorage && MayFollowToStorage(target, location, node.Token)
+                : MayFollow(current, target));
+            if (!allowed)
+                throw new NodeOdxRefusedException(NodeOdxRefusal.CrossHostRedirect);
+            if (redirects >= MaxRedirects)
+                throw new NodeOdxRefusedException(NodeOdxRefusal.TooManyRedirects);
+
+            if (leavesTheHost)
+                _log.LogInformation("The download of node {NodeId} ({NodeHost}) follows a redirect to {StorageHost}",
+                    node.Id, DisplayHostOf(new Uri(url)), DisplayHostOf(target));
+
+            current = target;
+        }
+    }
+
+    // The place a redirect points to, resolved against the URL that was asked, and the Location as the node sent it: the
+    // raw header, because the parsed Location of a response takes "/path" for a file URI on Linux. Null when the answer
+    // names no usable place (it is then the answer)
+    private static (Uri Target, string Location)? RedirectTarget(HttpResponseMessage response, Uri current) =>
+        response.Headers.NonValidated.TryGetValues("Location", out var values) &&
+        values.FirstOrDefault() is { Length: > 0 } raw &&
+        Uri.TryCreate(current, raw, out var target)
+            ? (target, raw)
+            : null;
+
+    private static bool IsRedirect(HttpStatusCode status) => status is HttpStatusCode.MovedPermanently
+        or HttpStatusCode.Found or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect
+        or HttpStatusCode.PermanentRedirect;
+
+    // Letter case ignored
+    private static bool SameHost(Uri from, Uri to) =>
+        string.Equals(from.IdnHost, to.IdnHost, StringComparison.OrdinalIgnoreCase);
+
+    // The same host; http and https only; never from https to http
+    private static bool MayFollow(Uri from, Uri to) =>
+        (to.Scheme == Uri.UriSchemeHttp || to.Scheme == Uri.UriSchemeHttps) &&
+        SameHost(from, to) &&
+        !(from.Scheme == Uri.UriSchemeHttps && to.Scheme == Uri.UriSchemeHttp);
+
+    // Another host serves the file: https only (never http, so never from https to http), and never a Location that carries
+    // the token in any spelling, which would hand it to that host
+    private static bool MayFollowToStorage(Uri to, string location, string? token) =>
+        to.Scheme == Uri.UriSchemeHttps && (string.IsNullOrEmpty(token) || !CarriesToken(location, token));
+
+    // How many times a Location is decoded to find the token: a node that puts its own request URL into a parameter of the
+    // Location (the return address of a login page) encodes the escaped token once more
+    private const int MaxLocationDecodings = 4;
+
+    // The token in the Location as it is or decoded once or more, until decoding changes nothing
+    private static bool CarriesToken(string location, string token)
+    {
+        var text = location;
+        for (var i = 0; i <= MaxLocationDecodings; i++)
+        {
+            if (text.Contains(token, StringComparison.Ordinal)) return true;
+            var decoded = Uri.UnescapeDataString(text);
+            if (decoded == text) return false;
+            text = decoded;
+        }
+        return true;
+    }
+
+    // The host of a URL as a user is shown it (with the port when it is not the scheme's), without its path or query
+    private static string DisplayHostOf(Uri uri) =>
+        NodeUrl.TryParse(uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped), out var parsed)
+            ? parsed.DisplayHost
+            : uri.IdnHost;
+
+    // The guard's refusal, raised while the connection was opened, comes wrapped by the handler
+    private static SsrfBlockedException? BlockedAddress(Exception ex)
+    {
+        for (var current = ex; current != null; current = current.InnerException)
+            if (current is SsrfBlockedException blocked)
+                return blocked;
+        return null;
+    }
+
+    #endregion
 
     #region Parsing (internal for unit tests)
 
@@ -199,7 +425,8 @@ public sealed class NodeOdxClient : INodeOdxClient
             TaskQueueCount: GetInt(root, "taskQueueCount") ?? 0,
             MaxParallelTasks: GetInt(root, "maxParallelTasks") ?? 1,
             Engine: GetString(root, "engine"),
-            EngineVersion: GetString(root, "engineVersion"));
+            EngineVersion: GetString(root, "engineVersion"),
+            MaxImages: GetInt(root, "maxImages"));
     }
 
     internal static string ParseNewTaskUuid(string json)
@@ -266,7 +493,7 @@ public sealed class NodeOdxClient : INodeOdxClient
             ? d
             : null;
 
-    private static IReadOnlyList<NodeOdxOption> ParseOptions(string json)
+    private static List<NodeOdxOption> ParseOptions(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;

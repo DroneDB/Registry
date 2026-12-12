@@ -1,0 +1,33 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Registry.Web.Data.Models;
+
+namespace Registry.Web.Data;
+
+/// <summary>
+/// The facets of the model that depend on the provider, which an <see cref="IEntityTypeConfiguration{TEntity}"/> cannot tell
+/// (it does not know the provider): applied once, after every entity is configured.
+/// </summary>
+internal static class ProviderModelFacets
+{
+    /// <summary>The binary collation of the MySQL and MariaDB character set the Registry uses.</summary>
+    internal const string MySqlBinaryCollation = "utf8mb4_bin";
+
+    /// <summary>
+    /// MySQL and MariaDB compare text without regard to letter case unless the column says otherwise, and SQLite compares it
+    /// binary. The title key of a processing node is lowercased by the application, which is what tells two titles apart:
+    /// its column compares binary on MySQL, so the unique index calls two keys the same only when the application does.
+    /// </summary>
+    /// <param name="model">The model being built.</param>
+    /// <param name="database">The database of the context, which says the provider.</param>
+    internal static void Apply(IMutableModel model, DatabaseFacade database)
+    {
+        if (!database.IsMySql())
+            return;
+
+        model.FindEntityType(typeof(OrganizationProcessingNode))!
+            .FindProperty(nameof(OrganizationProcessingNode.TitleKey))!
+            .SetCollation(MySqlBinaryCollation);
+    }
+}

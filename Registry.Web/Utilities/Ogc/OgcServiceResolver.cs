@@ -1,4 +1,3 @@
-#nullable enable
 using System;
 using Microsoft.AspNetCore.Http;
 
@@ -20,22 +19,32 @@ public static class OgcServiceResolver
         Wmts,
         Wfs,
         Wcs,
+
+        /// <summary>OGC API – Features and Tiles (<c>/ogcapi</c>): its errors are JSON problems.</summary>
+        OgcApi,
         Other
     }
 
     /// <summary>
     /// Detect the OGC service from the request path using whole path segments. Matching segments
     /// (rather than raw substrings) avoids misclassifying requests when an organization or dataset
-    /// slug contains a service token, e.g. <c>/orgs/acme/ds/mywmsdata/wfs</c> must resolve to WFS.
+    /// slug contains a service token, e.g. <c>/orgs/acme/ds/mywmsdata/wfs</c> must resolve to WFS. Below a dataset
+    /// (<c>/orgs/{org}/ds/{ds}/{service}</c>) the service is the segment after the dataset, so a slug that is a
+    /// service name (<c>/orgs/acme/ds/wms/wfs</c>, <c>/orgs/acme/ds/wfs/ogcapi</c>) is not taken for one.
     /// </summary>
     public static Service DetectService(string? path)
     {
         path ??= string.Empty;
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length >= 5 && segments[0].Equals("orgs", StringComparison.OrdinalIgnoreCase) &&
+            segments[2].Equals("ds", StringComparison.OrdinalIgnoreCase))
+            path = "/" + segments[4];
         // /wmts must be matched BEFORE /wms to avoid prefix collision.
         if (HasSegment(path, "wmts")) return Service.Wmts;
         if (HasSegment(path, "wms")) return Service.Wms;
         if (HasSegment(path, "wfs")) return Service.Wfs;
         if (HasSegment(path, "wcs")) return Service.Wcs;
+        if (HasSegment(path, "ogcapi")) return Service.OgcApi;
         return Service.Other;
     }
 
@@ -66,6 +75,26 @@ public static class OgcServiceResolver
     }
 
     /// <summary>
+    /// The exception report of a refusal of <paramref name="request"/>, in the format of the service and version it asks
+    /// for (a 401 on /wfs must not be reported as a WMS 1.3.0 ServiceExceptionReport, an error of OGC API is JSON): the
+    /// one writer of the error bodies of the OGC services, for the exceptions of their actions
+    /// (<see cref="OgcExceptionFilter"/>) and the refusals of their access (<see cref="OgcAuthorizationFilter"/> and the
+    /// authorization middleware).
+    /// </summary>
+    public static OgcExceptionReport Report(HttpRequest request, int status, string code, string message,
+        string? locator = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var service = DetectService(request.Path.Value);
+        if (service == Service.OgcApi)
+            return new OgcExceptionReport(OgcApiFeaturesConformance.Problem(status, code, message, locator),
+                OgcApiFeaturesConformance.ProblemMediaType);
+        var version = NegotiateVersion(service, request.Query);
+        return new OgcExceptionReport(FormatException(service, version, code, message, locator),
+            OgcExceptionFormatter.ContentType);
+    }
+
+    /// <summary>
     /// Render the exception envelope matching the service and negotiated version:
     /// WMS 1.1.1 → ServiceExceptionReport 1.1.1; WMS 1.3.0 → ServiceExceptionReport (ogc ns);
     /// WCS 1.0 → ServiceExceptionReport 1.2.0; WCS 2.0 → ows/2.0 ExceptionReport;
@@ -77,11 +106,11 @@ public static class OgcServiceResolver
         if (service == Service.Wms && version == "1.1.1")
             return OgcExceptionFormatter.FormatWms111(code, message);
         if (service == Service.Wms)
-            return OgcExceptionFormatter.FormatWms130(code, message);
+            return OgcExceptionFormatter.FormatWms130(code, message, locator);
         if (service == Service.Wcs && version.StartsWith("1.0", StringComparison.Ordinal))
             // WCS 1.0.0 predates OWS Common: errors are wrapped in <ServiceExceptionReport>
             // (namespace http://www.opengis.net/ogc, version 1.2.0) - see OGC 03-065r6 §A.4.1.
-            return OgcExceptionFormatter.FormatWcs10(code, message);
+            return OgcExceptionFormatter.FormatWcs10(code, message, locator);
 
         // WCS 1.1 → ows/1.1; WCS 2.0 → ows/2.0; WFS 2.0 / WMTS 1.0 → ows/1.1.
         var owsNs = (service == Service.Wcs && version.StartsWith("2.", StringComparison.Ordinal))
@@ -105,3 +134,6 @@ public static class OgcServiceResolver
         }
     }
 }
+
+/// <summary>The body of an OGC error and its media type.</summary>
+public readonly record struct OgcExceptionReport(string Content, string ContentType);

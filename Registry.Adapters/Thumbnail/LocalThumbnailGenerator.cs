@@ -1,10 +1,10 @@
-﻿using System;
-using System.Diagnostics;
+using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Registry.Adapters.DroneDB;
 using Registry.Ports;
+using Registry.Ports.DroneDB;
 
 namespace Registry.Adapters.Thumbnail;
 
@@ -22,7 +22,7 @@ public class LocalThumbnailGenerator : IThumbnailGenerator
         _ddbWrapper = ddbWrapper;
     }
 
-    public async Task GenerateThumbnailAsync(string filePath, int size, Stream output)
+    public async Task GenerateThumbnailAsync(string filePath, int size, Stream output, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(filePath);
         ArgumentNullException.ThrowIfNull(output);
@@ -40,13 +40,20 @@ public class LocalThumbnailGenerator : IThumbnailGenerator
 
         try
         {
+            // The native render stops with the current DdbCancellation (the gate's token)
             var data = _ddbWrapper.GenerateThumbnail(filePath, size);
-            await output.WriteAsync(data);
+            await output.WriteAsync(data, ct);
 
             _logger.LogInformation("Successfully generated local thumbnail for '{FilePath}', size: {Size}, data: {DataSize} bytes",
                 filePath, size, data.Length);
         }
-        catch (Exception ex)
+        catch (DdbInvalidContentException ex)
+        {
+            // The file's content, which the caller answers as the client error it is: passed on as it is, no error
+            _logger.LogDebug("No thumbnail of '{FilePath}': {Reason}", filePath, ex.Message);
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Failed to generate local thumbnail for '{FilePath}', size: {Size}. Error: {ErrorMessage}",
                 filePath, size, ex.Message);

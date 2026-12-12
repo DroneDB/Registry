@@ -1,14 +1,18 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Logging;
-using Registry.Adapters.DroneDB;
+using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 
 namespace Registry.Web.Utilities.Ogc;
 
 /// <summary>
-/// Translates exceptions thrown by OGC controllers into the appropriate XML response
-/// (ExceptionReport / ServiceExceptionReport) following the OGC version negotiated by the request.
+/// Translates exceptions thrown by OGC controllers into the exception report of the service
+/// (ExceptionReport / ServiceExceptionReport, following the OGC version negotiated by the request; a JSON problem for
+/// OGC API, <see cref="OgcServiceResolver.Report"/>).
+/// OGC and DDB exceptions keep their OGC-specific codes and messages; every other exception takes its
+/// status, message and log level from <see cref="ApiExceptionClassifier"/>, like the JSON API.
 /// Always marks the exception handled so the global
 /// <see cref="ApiExceptionFilter"/> never double-writes the response with its JSON envelope.
 /// </summary>
@@ -25,11 +29,6 @@ public class OgcExceptionFilter : IExceptionFilter
     {
         var path = context.HttpContext.Request.Path.Value ?? string.Empty;
 
-        // Detect service + negotiate version via the shared resolver so this filter and
-        // OgcAuthorizationFilter always agree on the envelope flavor for the same request.
-        var service = OgcServiceResolver.DetectService(path);
-        var version = OgcServiceResolver.NegotiateVersion(service, context.HttpContext.Request.Query);
-
         string code;
         string message;
         int status;
@@ -42,26 +41,6 @@ public class OgcExceptionFilter : IExceptionFilter
                 message = oex.Message;
                 status = oex.HttpStatusCode;
                 locator = oex.Locator;
-                break;
-            case BadRequestException bex:
-                code = "InvalidParameterValue";
-                message = bex.Message;
-                status = 400;
-                break;
-            case NotFoundException nex:
-                code = "NotFound";
-                message = nex.Message;
-                status = 404;
-                break;
-            case UnauthorizedException uex:
-                code = "AuthenticationFailed";
-                message = uex.Message;
-                status = 401;
-                break;
-            case ConflictException cex:
-                code = "Conflict";
-                message = cex.Message;
-                status = 409;
                 break;
             case DdbBusyException:
                 // Transient DB write contention: 503 + Retry-After, matching the API pipeline's
@@ -78,7 +57,9 @@ public class OgcExceptionFilter : IExceptionFilter
                 status = 503;
                 context.HttpContext.Response.Headers.RetryAfter = "2";
                 break;
-            case DdbException dex:
+            // The generic native failure; the typed ones (retryable, shutdown, invalid arguments, not
+            // found) take the API's mapping in the default arm
+            case DdbException dex when dex.GetType() == typeof(DdbException):
                 // DroneDB native errors surface here. Map missing-dependency / build-in-progress
                 // patterns from the message; otherwise return 500 with the original message
                 // (avoids leaking implementation details while preserving diagnostic info).
@@ -107,21 +88,48 @@ public class OgcExceptionFilter : IExceptionFilter
 
                 break;
             default:
-                _logger.LogError(context.Exception, "Unhandled exception in OGC pipeline: {Path}", path);
-                code = "NoApplicableCode";
-                message = "Internal server error";
-                status = 500;
+                // Every other exception: the API's status, message and log level (one mapping),
+                // in the OGC envelope
+                var d = ApiExceptionClassifier.Classify(context.Exception, context.HttpContext);
+                ApiExceptionClassifier.Log(_logger, d, context.Exception, context.HttpContext.Request);
+                if (ApiExceptionClassifier.IsClientGone(d))
+                {
+                    // Nobody reads an exception report any more
+                    context.Result = new StatusCodeResult(d.StatusCode);
+                    context.ExceptionHandled = true;
+                    return;
+                }
+
+                status = d.StatusCode;
+                message = d.Message;
+                code = OgcCodeFor(status);
+                if (d.RetryAfterSeconds is { } retryAfter)
+                    context.HttpContext.Response.Headers.RetryAfter =
+                        retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 break;
         }
 
-        var xml = OgcServiceResolver.FormatException(service, version, code, message, locator);
+        // The shared writer, so this filter and OgcAuthorizationFilter always agree on the format for the same request
+        var report = OgcServiceResolver.Report(context.HttpContext.Request, status, code, message, locator);
 
         context.Result = new ContentResult
         {
-            Content = xml,
-            ContentType = OgcExceptionFormatter.ContentType,
+            Content = report.Content,
+            ContentType = report.ContentType,
             StatusCode = status
         };
         context.ExceptionHandled = true;
     }
+
+    /// <summary>The OGC exception code of an HTTP status (the codes this filter has always used).</summary>
+    internal static string OgcCodeFor(int status) => status switch
+    {
+        StatusCodes.Status400BadRequest => "InvalidParameterValue",
+        StatusCodes.Status401Unauthorized => "AuthenticationFailed",
+        StatusCodes.Status403Forbidden => "AccessDenied",
+        StatusCodes.Status404NotFound => "NotFound",
+        StatusCodes.Status409Conflict => "Conflict",
+        StatusCodes.Status503ServiceUnavailable => "ServiceUnavailable",
+        _ => "NoApplicableCode"
+    };
 }

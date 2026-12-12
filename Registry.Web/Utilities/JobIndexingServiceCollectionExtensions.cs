@@ -1,6 +1,7 @@
-﻿#nullable enable
 using Microsoft.Extensions.DependencyInjection;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.HeavyTasks.Adapters;
+using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Utilities;
@@ -15,6 +16,7 @@ public static class JobIndexingServiceCollectionExtensions
     {
         services.AddScoped<IJobIndexWriter, JobIndexWriter>();
         services.AddScoped<IJobIndexQuery, JobIndexQuery>();
+        services.AddSingleton<IUserTaskSlots, UserTaskSlots>();
         services.AddSingleton<IIndexedJobEnqueuer, IndexedJobEnqueuer>();
 
         // The filter depends on the DI provider, we register it for injection
