@@ -60,8 +60,13 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-08): the DroneDB v2.16.1 release (ABI 2.16; the handshake requires ABI 2.13:
-        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.1 draws the tile of a GeoImage with the formula,
+        Pinned now (2026-12-12): the DroneDB v2.16.2 release (ABI 2.16; the handshake requires ABI 2.13:
+        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.2 lets exports of one raster started at the same
+        time all finish and keeps the pixels a raster hides hidden in a band export; region renders (WMS, WCS) take up
+        to 32768 pixels a side within a 2 GiB warp budget; a file indexed before its sidecars is parsed again and its
+        build dropped when they arrive, change or go, and an add lists those entries in its array "changed"; a build
+        publishes only an output made from the files there when it publishes; the pages of a vector query are exact,
+        in feature id order; an alignment the rasters cannot support is DDBERR_INVALIDARGS. 2.16.1 draws the tile of a GeoImage with the formula,
         bands, colormap and rescale of the request, from one COG of the photo shared by its tilers (they were dropped,
         and a photo gave the plain tile of its first three bands); its packages ship sensor-profiles.json, which the
         earlier ones left out, so a raster of a known sensor now reports its sensor, band names and presets; and a
@@ -125,9 +130,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.16.1</DdbVersion>
-        <DdbDebSha256>37634aff9cb89b7b9866b8c24d3bd6839a2bb9e9e211433907697c8051671281</DdbDebSha256>
-        <DdbWindowsZipSha256>4a51fa0afb8e12bf5ff5ed5f2a818c23e70b02753de00077546a81ff2161715d</DdbWindowsZipSha256>
+        <DdbVersion>2.16.2</DdbVersion>
+        <DdbDebSha256>9e6273a2380f4f4b7b36344186d12cbe344a6e3f3cdeeaf470b877e4875d33ec</DdbDebSha256>
+        <DdbWindowsZipSha256>babfaf302fb4ad2252fa76b6b442291de94cdc68a4b0b9106828ebe4cc892fa7</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
