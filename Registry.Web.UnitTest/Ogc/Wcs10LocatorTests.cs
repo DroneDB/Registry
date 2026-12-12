@@ -13,8 +13,11 @@ namespace Registry.Web.Test.Ogc;
 /// <summary>
 /// Every refusal of a WCS 1.0 request names the parameter of the request in its locator, in the case WCS 1.0 spells it
 /// (COVERAGE, FORMAT, WIDTH, ...): the unknown coverage of a GetCoverage had none, the unknown format was <c>format</c>,
-/// the refusal of a size above the limit was <c>size</c>, which is no parameter. WCS 1.1 names its coverage Identifier
-/// and WCS 2.0 CoverageId, in the same refusals.
+/// the refusal of a size above the limit was <c>size</c>, which is no parameter. A side above the limit is refused for
+/// the parameter of that side, the width's when both are (a height of 40000 by a width of 100 was refused for WIDTH, a
+/// RESY that alone made the size too large for RESX); a size above the pixel budget that no side makes alone names the
+/// first size parameter of the request. WCS 1.1 names its coverage Identifier and WCS 2.0 CoverageId, in the same
+/// refusals.
 /// </summary>
 [TestFixture]
 public class Wcs10LocatorTests
@@ -74,6 +77,11 @@ public class Wcs10LocatorTests
     [TestCase("WIDTH", "9000", "HEIGHT", "9000", "WIDTH")]
     [TestCase("HEIGHT", "20000", "HEIGHT", "20000", "HEIGHT")]
     [TestCase("RESX", "0.00000001", "RESY", "0.00000001", "RESX")]
+    [TestCase("WIDTH", "40000", "HEIGHT", "100", "WIDTH")]
+    [TestCase("WIDTH", "100", "HEIGHT", "40000", "HEIGHT")]
+    [TestCase("WIDTH", "40000", "HEIGHT", "40000", "WIDTH")]
+    [TestCase("RESX", "0.001", "RESY", "0.000000001", "RESY")]
+    [TestCase("RESX", "0.000000001", "RESY", "0.001", "RESX")]
     public async Task ASizeAboveTheLimit_NamesTheParameterThatSetsIt(string a, string av, string b, string bv, string locator)
     {
         var world = new OgcContractWorld();

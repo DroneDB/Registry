@@ -299,7 +299,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
             : OgcCrs.ParseOutput(responseCrs, "RESPONSE_CRS");
 
         // The limit of the size is WcsCoverageService's (FR-SHR-02): above it the answer is an exception, never a clamp
-        var (width, height, sizeParameter) = GridSize(query, bbox, boxCrs, outputCrs);
+        var (width, height, sizeParameters) = GridSize(query, bbox, boxCrs, outputCrs);
 
         var (ddb, layer) = await _svc.ResolveCoverageAsync(orgSlug, dsSlug, coverageId, CoverageParameter, ct);
 
@@ -311,7 +311,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
             WcsCoverageBands.From(info));
 
         var bytes = await _svc.RenderRegionAsync(ddb, layer, bbox, width, height, mime, bands, outputCrs, boxCrs,
-            sizeParameter, ct);
+            sizeParameters, ct);
         return new WcsCoverageResult(bytes, mime);
     }
 
@@ -321,12 +321,14 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     /// span of the BBOX over the resolution, rounded, at least 1. A size that is not given is 0: the native size of the
     /// area (WcsCoverageService). The two ways cannot be mixed, RESX and RESY go together, a size is at least 1 pixel
     /// and a resolution a positive number; a RESPONSE_CRS whose extent of the box this service cannot compute (not
-    /// WGS 84 nor Web Mercator) takes WIDTH and HEIGHT. The third element is the parameter that sets the size, the
-    /// locator of a refusal for it: WIDTH or HEIGHT, RESX, or BBOX when the size is the native one of that area.
+    /// WGS 84 nor Web Mercator) takes WIDTH and HEIGHT. The third element names the parameters that set the size, the
+    /// locators of a refusal for it: WIDTH and HEIGHT, RESX and RESY, or BBOX for a side whose size is the native one of
+    /// that area; a size above the pixel budget, which no side makes alone, names the first of them the request gave
+    /// (WIDTH, else HEIGHT, else BBOX; RESX for a resolution).
     /// </summary>
     /// <exception cref="OgcException">400 InvalidParameterValue or MissingParameterValue, with the parameter as
     /// locator.</exception>
-    private static (int Width, int Height, string Parameter) GridSize(IQueryCollection query, double[] bbox,
+    private static (int Width, int Height, WcsSizeParameters Parameters) GridSize(IQueryCollection query, double[] bbox,
         OgcCrs boxCrs, OgcOutputCrs? outputCrs)
     {
         var width = OgcRequestParser.GetInt(query, "WIDTH", 0, 1, int.MaxValue);
@@ -334,7 +336,12 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
         var resX = OgcRequestParser.GetValue(query, "RESX");
         var resY = OgcRequestParser.GetValue(query, "RESY");
         if (resX == null && resY == null)
-            return (width, height, width > 0 ? "WIDTH" : height > 0 ? "HEIGHT" : "BBOX");
+        {
+            var widthParameter = width > 0 ? "WIDTH" : "BBOX";
+            var heightParameter = height > 0 ? "HEIGHT" : "BBOX";
+            return (width, height,
+                new WcsSizeParameters(widthParameter, heightParameter, width > 0 ? widthParameter : heightParameter));
+        }
 
         if (width > 0 || height > 0)
             throw new OgcException("InvalidParameterValue",
@@ -352,7 +359,8 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
                 $"{string.Join(", ", OgcCrs.SupportedNames)} for them; ask for {outputCrs!.Reference} with WIDTH and HEIGHT",
                 400, "RESX");
         var box = boxCrs.Project(bbox, replyCrs);
-        return (Cells(box[2] - box[0], resX, "RESX"), Cells(box[3] - box[1], resY, "RESY"), "RESX");
+        return (Cells(box[2] - box[0], resX, "RESX"), Cells(box[3] - box[1], resY, "RESY"),
+            new WcsSizeParameters("RESX", "RESY", "RESX"));
     }
 
     // The pixels of a span at a resolution: rounded, at least 1; a size above the largest integer is that integer, which

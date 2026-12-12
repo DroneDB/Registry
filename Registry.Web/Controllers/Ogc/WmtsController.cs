@@ -75,7 +75,10 @@ public class WmtsController : ControllerBaseEx
                 WmtsConformance.ValidateStyle(style);
                 WmtsConformance.ValidateTileMatrixSet(tms);
 
+                // The matrix first: the row and the column of a matrix the set does not have (a row of 2^98 for a
+                // TileMatrix of 99, which is no integer here) are refused for the matrix
                 var z = ParseIntOrThrow(zRaw, "tileMatrix");
+                WmtsConformance.ValidateTileMatrix(z);
                 var row = ParseIntOrThrow(rowRaw, "tileRow");
                 var col = ParseIntOrThrow(colRaw, "tileCol");
 

@@ -39,16 +39,27 @@ public static class WmtsConformance
     /// <exception cref="OgcException">400 InvalidParameterValue or TileOutOfRange.</exception>
     public static void ValidateTile(int tileMatrix, int tileRow, int tileCol)
     {
-        if (tileMatrix < 0 || tileMatrix > MaxTileMatrix)
-            throw new OgcException("InvalidParameterValue",
-                FormattableString.Invariant(
-                    $"TileMatrix '{tileMatrix}' is not in the tile matrix set '{DefaultTileMatrixSet}' (0 to {MaxTileMatrix})"),
-                400, "tileMatrix");
+        ValidateTileMatrix(tileMatrix);
         var size = 1L << tileMatrix;
         if (tileRow < 0 || tileRow >= size)
             throw TileOutOfRange("tileRow", tileRow, tileMatrix, size);
         if (tileCol < 0 || tileCol >= size)
             throw TileOutOfRange("tileCol", tileCol, tileMatrix, size);
+    }
+
+    /// <summary>
+    /// Refuses a TileMatrix that is not one of <see cref="DefaultTileMatrixSet"/> (0 to <see cref="MaxTileMatrix"/>):
+    /// InvalidParameterValue with the locator tileMatrix. A request checks it before it reads TileRow and TileCol, whose
+    /// range is that of the matrix: a row of a matrix that does not exist is refused for the matrix, not for the row.
+    /// </summary>
+    /// <exception cref="OgcException">400 InvalidParameterValue.</exception>
+    public static void ValidateTileMatrix(int tileMatrix)
+    {
+        if (tileMatrix < 0 || tileMatrix > MaxTileMatrix)
+            throw new OgcException("InvalidParameterValue",
+                FormattableString.Invariant(
+                    $"TileMatrix '{tileMatrix}' is not in the tile matrix set '{DefaultTileMatrixSet}' (0 to {MaxTileMatrix})"),
+                400, "tileMatrix");
     }
 
     private static OgcException TileOutOfRange(string locator, int value, int tileMatrix, long size) =>

@@ -79,16 +79,19 @@ public class WcsCoverageService : OgcManagerBase
     /// </summary>
     /// <param name="width">The width of the output, in pixels.</param>
     /// <param name="height">The height of the output, in pixels.</param>
-    /// <param name="sizeParameter">The parameter of the request that sets the size, the locator of the refusal.</param>
+    /// <param name="sizeParameters">The parameters of the request that set the size, the locators of the refusal: the
+    /// one of the side above the limit, the width's when both are, or the one of the pixels above the budget. None: the
+    /// request names no parameter for the size (<see cref="WcsSizeParameters.Unnamed"/>).</param>
     /// <exception cref="OgcException">The output is above the pixel budget or a side above what libddb renders.</exception>
-    public void EnsureWithinLimit(int width, int height, string sizeParameter = WcsRenderRefusal.SizeLocator)
+    public void EnsureWithinLimit(int width, int height, WcsSizeParameters? sizeParameters = null)
     {
         const string askLess = "Ask for a subset or a smaller size (SCALESIZE, SCALEFACTOR, WIDTH, HEIGHT).";
         const int side = DownloadOptions.WcsCoverageSizePixelsLimit;
+        var parameters = sizeParameters ?? WcsSizeParameters.Unnamed;
         if (width > side || height > side)
             throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
                 $"The coverage would be {width} x {height} pixels, above the WCS limit of {side} pixels a side. {askLess}"),
-                400, sizeParameter);
+                400, width > side ? parameters.Width : parameters.Height);
 
         // Exact counts, the budget with its side: a size one pixel above the limit does not read as the limit itself
         var budget = MaxCoveragePixels;
@@ -96,7 +99,7 @@ public class WcsCoverageService : OgcManagerBase
         if (pixels > budget)
             throw new OgcException("InvalidParameterValue", string.Create(CultureInfo.InvariantCulture,
                 $"The coverage would be {width} x {height} pixels ({pixels:N0}), above the WCS limit of {budget:N0} pixels " +
-                $"({MaxCoverageSizePixels} x {MaxCoverageSizePixels}) per request. {askLess}"), 400, sizeParameter);
+                $"({MaxCoverageSizePixels} x {MaxCoverageSizePixels}) per request. {askLess}"), 400, parameters.Pixels);
     }
 
     /// <summary>List all raster coverages exposed by the dataset (already filtered to
@@ -244,14 +247,15 @@ public class WcsCoverageService : OgcManagerBase
     /// <param name="outputCrs">Optional CRS of the output (WCS 2.0 OUTPUTCRS / WCS 1.0 RESPONSE_CRS,
     /// <see cref="OgcCrs.ParseOutput"/>). Null = the CRS of the bbox.</param>
     /// <param name="bboxCrs">The CRS of <paramref name="bbox"/>; null for WGS 84.</param>
-    /// <param name="sizeParameter">The parameter of the request that sets the size, the locator of a refusal for its size.</param>
+    /// <param name="sizeParameters">The parameters of the request that set the size, the locators of a refusal for its
+    /// size (<see cref="EnsureWithinLimit"/>); none when the request names no parameter for it.</param>
     /// <param name="ct">Cancels waiting for a native render slot (not a running render).</param>
     /// <exception cref="OgcException">The bbox is invalid, the output is above <see cref="MaxCoveragePixels"/>, or
     /// libddb refuses the render (<see cref="WcsRenderRefusal"/>).</exception>
     public async Task<byte[]> RenderRegionAsync(IDDB ddb, OgcLayerDto layer, double[] bbox,
         int width, int height, string mime,
         int[]? bands = null, OgcOutputCrs? outputCrs = null, OgcCrs? bboxCrs = null,
-        string sizeParameter = WcsRenderRefusal.SizeLocator, CancellationToken ct = default)
+        WcsSizeParameters? sizeParameters = null, CancellationToken ct = default)
     {
         if (bbox == null || bbox.Length < 4)
             throw new OgcException("InvalidParameterValue", "Invalid bbox", 400);
@@ -267,7 +271,7 @@ public class WcsCoverageService : OgcManagerBase
             if (height <= 0) height = nativeHeight;
         }
 
-        EnsureWithinLimit(width, height, sizeParameter);
+        EnsureWithinLimit(width, height, sizeParameters);
         var src = ResolveRasterArtifact(ddb, layer);
         var mimeNorm = string.IsNullOrWhiteSpace(mime) ? "image/tiff" : mime;
         // Coverages can be large: they share the Heavy lane with thumbnails. A render libddb refuses (above the raster
@@ -279,7 +283,7 @@ public class WcsCoverageService : OgcManagerBase
         }
         catch (DdbInvalidArgumentsException ex)
         {
-            throw WcsRenderRefusal.ToOgcException(ex, outputCrs, sizeParameter);
+            throw WcsRenderRefusal.ToOgcException(ex, outputCrs, (sizeParameters ?? WcsSizeParameters.Unnamed).Pixels);
         }
     }
 
