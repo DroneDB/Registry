@@ -1,5 +1,7 @@
 using System;
+using System.Security.Cryptography;
 using NUnit.Framework;
+using Registry.Web.Exceptions;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Import;
 using Registry.Web.Test.Support;
@@ -52,6 +54,20 @@ public sealed class NodeCredentialProtectorTests
         var protectedByTheWebHost = new NodeCredentialProtector(_database.Process()).Protect(Token);
 
         new NodeCredentialProtector(_database.Process()).Unprotect(protectedByTheWebHost).ShouldBe(Token);
+    }
+
+    [Test]
+    public void ATokenWhoseKeyIsGone_IsRefusedWithWhatToDo_NotAsAServerError()
+    {
+        // The key ring was lost, or the database is the copy of another deployment: the token cannot be read, and the one
+        // who uses the node is told to enter it again
+        using var otherDeployment = new KeyRingDatabase();
+        var ciphertext = new NodeCredentialProtector(_database.Process()).Protect(Token);
+
+        var refusal = Should.Throw<BadRequestException>(() => new NodeCredentialProtector(otherDeployment.Process()).Unprotect(ciphertext));
+
+        refusal.Message.ShouldBe(NodeSentences.TokenUnreadable);
+        refusal.InnerException.ShouldBeOfType<CryptographicException>();
     }
 
     [Test]

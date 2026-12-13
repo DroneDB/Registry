@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.HeavyTasks.NodeOdx;
 
@@ -41,5 +42,5 @@ public sealed class NodeCredentialProtector : INodeCredentialProtector
     public string Protect(string plaintext) => _protector.Protect(plaintext);
 
     /// <inheritdoc />
-    public string Unprotect(string ciphertext) => _protector.Unprotect(ciphertext);
+    public string Unprotect(string ciphertext) => _protector.UnprotectStored(ciphertext, NodeSentences.TokenUnreadable);
 }

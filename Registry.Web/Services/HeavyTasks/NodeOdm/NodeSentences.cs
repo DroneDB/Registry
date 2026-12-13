@@ -17,6 +17,9 @@ public static class NodeSentences
     /// <summary>The node answered 401 or 403 to the token.</summary>
     public const string TokenRejected = "The node rejected the token.";
 
+    /// <summary>The stored token cannot be decrypted: the key it was encrypted with is gone.</summary>
+    public const string TokenUnreadable = "The stored token can no longer be read. Enter it again.";
+
     /// <summary>The node redirected somewhere this Hub does not follow.</summary>
     public const string Redirect = "The node redirected to another host, which this Hub does not follow.";
 

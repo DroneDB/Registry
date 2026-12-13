@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Registry.Web.Utilities;
 using Registry.Ports.Import;
 
 namespace Registry.Web.Services.Import;
@@ -13,6 +14,9 @@ namespace Registry.Web.Services.Import;
 public sealed class ImportCredentialProtector : IImportCredentialProtector
 {
     private const string Purpose = "Registry.Import.Credentials.v1";
+
+    /// <summary>The stored credential cannot be decrypted: the key it was encrypted with is gone.</summary>
+    public const string Unreadable = "The stored password of the import can no longer be read. Start the import again with the password.";
 
     private readonly IDataProtector _protector;
 
@@ -29,5 +33,5 @@ public sealed class ImportCredentialProtector : IImportCredentialProtector
     public string Protect(string plaintext) => _protector.Protect(plaintext);
 
     /// <inheritdoc />
-    public string Unprotect(string ciphertext) => _protector.Unprotect(ciphertext);
+    public string Unprotect(string ciphertext) => _protector.UnprotectStored(ciphertext, Unreadable);
 }

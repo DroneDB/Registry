@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Registry.Web.Exceptions;
 using Registry.Web.Services.Import;
 using Registry.Web.Test.Support;
 using Shouldly;
@@ -56,6 +57,18 @@ public sealed class SharedKeyRingTests
         restarted.Unprotect(restarted.Protect(Credentials)).ShouldBe(Credentials);
         using var context = database.NewContext();
         context.DataProtectionKeys.Count().ShouldBe(1);
+    }
+
+    [Test]
+    public void AnImportPasswordWhoseKeyIsGone_IsRefusedWithWhatToDo()
+    {
+        // What a remote import queued by a release that kept its keys elsewhere meets on the worker
+        using var database = new KeyRingDatabase();
+        using var other = new KeyRingDatabase();
+        var ciphertext = new ImportCredentialProtector(other.Process()).Protect(Credentials);
+
+        Should.Throw<BadRequestException>(() => new ImportCredentialProtector(database.Process()).Unprotect(ciphertext))
+            .Message.ShouldBe(ImportCredentialProtector.Unreadable);
     }
 
     [Test]

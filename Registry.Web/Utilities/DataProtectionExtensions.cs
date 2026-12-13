@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Registry.Web.Data;
+using Registry.Web.Exceptions;
 
 namespace Registry.Web.Utilities;
 
@@ -29,5 +31,26 @@ public static class DataProtectionExtensions
             .PersistKeysToDbContext<RegistryContext>();
 
         return services;
+    }
+
+    /// <summary>
+    /// The plaintext of a stored secret. One that cannot be decrypted (its key is gone: the key ring was lost, the row comes
+    /// from another database) is no fault of the server that a retry would pass: it is refused with
+    /// <paramref name="unreadable"/>, the sentence that tells the user what to enter again.
+    /// </summary>
+    /// <param name="protector">The protector of the purpose the secret was stored with.</param>
+    /// <param name="ciphertext">The stored secret.</param>
+    /// <param name="unreadable">What the user reads when it cannot be decrypted.</param>
+    /// <exception cref="BadRequestException">The secret cannot be decrypted.</exception>
+    public static string UnprotectStored(this IDataProtector protector, string ciphertext, string unreadable)
+    {
+        try
+        {
+            return protector.Unprotect(ciphertext);
+        }
+        catch (CryptographicException ex)
+        {
+            throw new BadRequestException(unreadable, noRetry: true, ex);
+        }
     }
 }
