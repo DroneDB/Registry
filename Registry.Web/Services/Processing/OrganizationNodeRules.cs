@@ -37,10 +37,10 @@ public sealed class OrganizationNodeRules
     {
         var trimmed = title?.Trim();
         if (string.IsNullOrEmpty(trimmed))
-            throw new InvalidFieldException("title", "Enter a title for the node.");
+            throw new InvalidFieldException("title", "Enter a name for the node.");
         if (trimmed.Length > OrganizationProcessingNode.TitleMaxLength)
             throw new InvalidFieldException("title",
-                $"The title is at most {OrganizationProcessingNode.TitleMaxLength} characters.");
+                $"The name is at most {OrganizationProcessingNode.TitleMaxLength} characters.");
         return trimmed;
     }
 

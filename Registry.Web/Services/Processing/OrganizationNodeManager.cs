@@ -272,9 +272,9 @@ public sealed class OrganizationNodeManager
             throw new ConflictException($"This organization has reached the limit of {_rules.MaxNodes} processing nodes.");
     }
 
-    private static ConflictException DuplicateTitle() => new("A node with this title already exists in this organization.")
+    private static ConflictException DuplicateTitle() => new("A node with this name already exists in this organization.")
     {
-        FieldErrors = new Dictionary<string, string[]> { ["title"] = ["A node with this title already exists in this organization."] }
+        FieldErrors = new Dictionary<string, string[]> { ["title"] = ["A node with this name already exists in this organization."] }
     };
 
     private static ConflictException StaleVersion() =>

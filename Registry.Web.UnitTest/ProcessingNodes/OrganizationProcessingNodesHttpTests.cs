@@ -162,7 +162,7 @@ public sealed class OrganizationProcessingNodesHttpTests
             $$"""{"nodeId":"o_aaaaaaaaaaaaaaaa","title":"   ","url":"https://user:pw@x.example","token":"{{new string('t', 3000)}}","provider":"mystery"}""");
 
         reply.Status.ShouldBe(400, reply.Text);
-        reply.Error("title").ShouldBe("Enter a title for the node.");
+        reply.Error("title").ShouldBe("Enter a name for the node.");
         reply.Error("url").ShouldBe(NodeSentences.BadUrl);
         reply.Error("token").ShouldBe("The token is too long.");
         reply.Error("provider").ShouldBe("Unknown provider.");
@@ -180,7 +180,7 @@ public sealed class OrganizationProcessingNodesHttpTests
         var kept = await _world.CreateAsync(org, new string('t', 100), _world.NewHost());
 
         refused.Status.ShouldBe(400);
-        refused.Error("title").ShouldBe("The title is at most 100 characters.");
+        refused.Error("title").ShouldBe("The name is at most 100 characters.");
         kept.Status.ShouldBe(201);
     }
 
@@ -281,7 +281,7 @@ public sealed class OrganizationProcessingNodesHttpTests
         var duplicate = await _world.CreateAsync(org, "  STUDIO ", _world.NewHost());
 
         duplicate.Status.ShouldBe(409);
-        duplicate.Error("title").ShouldBe("A node with this title already exists in this organization.");
+        duplicate.Error("title").ShouldBe("A node with this name already exists in this organization.");
         (await _world.RowsAsync(org)).Count.ShouldBe(1);
         (await _world.CreateAsync(other, "Studio", _world.NewHost())).Status.ShouldBe(201);
     }
@@ -563,7 +563,7 @@ public sealed class OrganizationProcessingNodesHttpTests
         noVersion.Status.ShouldBe(400);
         noVersion.Error("version").ShouldNotBeNull();
         taken.Status.ShouldBe(409);
-        taken.Error("title").ShouldBe("A node with this title already exists in this organization.");
+        taken.Error("title").ShouldBe("A node with this name already exists in this organization.");
         same.Status.ShouldBe(200, "a node does not clash with itself");
     }
 
