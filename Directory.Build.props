@@ -60,8 +60,9 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-14): the DroneDB v2.16.3 release (ABI 2.16; the handshake requires ABI 2.13:
-        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.3 builds the 3D Tiles of a georeferenced model
+        Pinned now (2026-12-14): the DroneDB v2.16.4 release (ABI 2.16; the handshake requires ABI 2.13:
+        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.4 keeps the build folder of a removed file while an
+        identical file still uses it (it was deleted with the first of them). 2.16.3 builds the 3D Tiles of a georeferenced model
         upright (they lay on their side, with north along the vertical); the build key of the model does not change, so
         the tiles built before need a forced build (a rescan of the model queues one). 2.16.2 lets exports of one raster
         started at the same time all finish and keeps the pixels a raster hides hidden in a band export; region renders (WMS, WCS) take up
@@ -132,9 +133,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.16.3</DdbVersion>
-        <DdbDebSha256>3aef7e7b15234c24454f8907ca963ba577ec04a51600af6275403d8f465b66d4</DdbDebSha256>
-        <DdbWindowsZipSha256>552bc9fbbd6f6ace698dc0d72b073fbc96d0ff162882d0f79068b3f30202e9e9</DdbWindowsZipSha256>
+        <DdbVersion>2.16.4</DdbVersion>
+        <DdbDebSha256>bcea6cf8a1ca48cd8d4c0317a1645c3889c6acf7da8c800529640223f7705068</DdbDebSha256>
+        <DdbWindowsZipSha256>7e0dfa697aeb96471e5107a8e51d7afce296ae33ab62e670e5b919441ef07352</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
