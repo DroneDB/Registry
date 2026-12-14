@@ -15,7 +15,10 @@ namespace Registry.Web.Services.Processing;
 /// <param name="Title">The name of the service.</param>
 /// <param name="Url">The address the preset gives its nodes.</param>
 /// <param name="LockUrl">Whether the address is fixed: a node made from the preset gets it, whatever address a client sends.</param>
-/// <param name="TokenHelpUrl">The page where a user gets a token for the service.</param>
+/// <param name="TokenHelpUrl">
+/// The page where a user gets a token for the service. Its utm parameters tell the service that the visit comes from a Hub:
+/// the Hub opens the link without a referrer. They are the same for every Hub and name neither the server nor the user.
+/// </param>
 public sealed record NodePreset(string Id, string Title, string Url, bool LockUrl, string? TokenHelpUrl);
 
 /// <summary>
@@ -31,7 +34,7 @@ public sealed class NodePresetCatalog
 
     private static readonly NodePreset[] BuiltIn =
     [
-        new(WebodmLightningId, "WebODM Lightning", "https://spark1.webodm.net", LockUrl: true, "https://webodm.net/register")
+        new(WebodmLightningId, "WebODM Lightning", "https://spark1.webodm.net", LockUrl: true, "https://webodm.net/register?utm_source=dronedb-hub&utm_medium=referral&utm_campaign=webodm-lightning")
     ];
 
     private readonly bool _disabled;

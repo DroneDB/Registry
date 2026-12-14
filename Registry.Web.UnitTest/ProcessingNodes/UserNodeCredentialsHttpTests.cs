@@ -110,7 +110,7 @@ public sealed class UserNodeCredentialsHttpTests
         rows[0]!["hasToken"]!.GetValue<bool>().ShouldBeFalse();
         rows[0]!["verified"]!.GetValue<bool>().ShouldBeFalse();
         rows[0]!["lastVerifyError"].ShouldBeNull();
-        rows[0]!["tokenHelpUrl"]!.GetValue<string>().ShouldBe("https://webodm.net/register");
+        rows[0]!["tokenHelpUrl"]!.GetValue<string>().ShouldBe("https://webodm.net/register?utm_source=dronedb-hub&utm_medium=referral&utm_campaign=webodm-lightning");
         rows[1]!["title"]!.GetValue<string>().ShouldBe("Second");
         rows[1]!["tokenHelpUrl"].ShouldBeNull();
         reply.Text.ShouldNotContain("https://lightning.example");

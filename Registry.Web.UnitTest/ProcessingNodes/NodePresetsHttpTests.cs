@@ -72,7 +72,7 @@ public sealed class NodePresetsHttpTests
             preset["title"]!.GetValue<string>().ShouldBe("WebODM Lightning");
             preset["url"]!.GetValue<string>().ShouldBe("https://spark1.webodm.net");
             preset["lockUrl"]!.GetValue<bool>().ShouldBeTrue();
-            preset["tokenHelpUrl"]!.GetValue<string>().ShouldBe("https://webodm.net/register");
+            preset["tokenHelpUrl"]!.GetValue<string>().ShouldBe("https://webodm.net/register?utm_source=dronedb-hub&utm_medium=referral&utm_campaign=webodm-lightning");
         }
     }
 
