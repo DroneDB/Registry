@@ -60,9 +60,11 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-12): the DroneDB v2.16.2 release (ABI 2.16; the handshake requires ABI 2.13:
-        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.2 lets exports of one raster started at the same
-        time all finish and keeps the pixels a raster hides hidden in a band export; region renders (WMS, WCS) take up
+        Pinned now (2026-12-14): the DroneDB v2.16.3 release (ABI 2.16; the handshake requires ABI 2.13:
+        DdbAbi.Minor 13, as 2.14, 2.15 and 2.16 add no export). 2.16.3 builds the 3D Tiles of a georeferenced model
+        upright (they lay on their side, with north along the vertical); the build key of the model does not change, so
+        the tiles built before need a forced build (a rescan of the model queues one). 2.16.2 lets exports of one raster
+        started at the same time all finish and keeps the pixels a raster hides hidden in a band export; region renders (WMS, WCS) take up
         to 32768 pixels a side within a 2 GiB warp budget; a file indexed before its sidecars is parsed again and its
         build dropped when they arrive, change or go, and an add lists those entries in its array "changed"; a build
         publishes only an output made from the files there when it publishes; the pages of a vector query are exact,
@@ -130,9 +132,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.16.2</DdbVersion>
-        <DdbDebSha256>9e6273a2380f4f4b7b36344186d12cbe344a6e3f3cdeeaf470b877e4875d33ec</DdbDebSha256>
-        <DdbWindowsZipSha256>babfaf302fb4ad2252fa76b6b442291de94cdc68a4b0b9106828ebe4cc892fa7</DdbWindowsZipSha256>
+        <DdbVersion>2.16.3</DdbVersion>
+        <DdbDebSha256>3aef7e7b15234c24454f8907ca963ba577ec04a51600af6275403d8f465b66d4</DdbDebSha256>
+        <DdbWindowsZipSha256>552bc9fbbd6f6ace698dc0d72b073fbc96d0ff162882d0f79068b3f30202e9e9</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
