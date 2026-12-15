@@ -64,6 +64,12 @@ public interface IAuthManager
     public Task<bool> CanListDataset(Dataset dataset);
 
     /// <summary>
+    /// <see cref="CanListDataset(Dataset)"/> for the user <paramref name="userId"/> (null: an anonymous caller), the id
+    /// of the current user taken before (<see cref="GetCurrentUserId"/>), for work that outlives the request.
+    /// </summary>
+    public Task<bool> CanListDataset(Dataset dataset, string? userId);
+
+    /// <summary>
     /// Whether anyone, signed in or not, may read <paramref name="dataset"/> (the rule of an anonymous caller: it is
     /// public or unlisted and its owner is active), whoever the current user is: a response about it may then be
     /// stored by a shared cache.

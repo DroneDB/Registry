@@ -155,10 +155,12 @@ public sealed class DatasetVisibilityWorld : IDisposable
         var auth = Auth(caller);
         var urls = new Mock<IUrlBuilder>();
         urls.Setup(o => o.GetLocalHost(It.IsAny<bool>())).Returns(host);
-        var catalog = new StacCatalog(Context, auth, Cache.Object, DdbManager.Object, TestCaches.Records(_store),
+        // The listings are built by the manager of the cache's own scope: this one
+        var scopes = new TestScopes();
+        var catalog = new StacCatalog(Context, auth, Cache.Object, DdbManager.Object, TestCaches.Records(_store, scopes),
             TestCaches.Generations(_store), urls.Object);
-        return new StacManager(Access(auth), DdbManager.Object, catalog, new StacUrls(urls.Object),
-            NullLogger<StacManager>.Instance);
+        return scopes.Add(new StacManager(Access(auth), DdbManager.Object, catalog, new StacUrls(urls.Object),
+            NullLogger<StacManager>.Instance));
     }
 
     public void Dispose() => Context.Dispose();

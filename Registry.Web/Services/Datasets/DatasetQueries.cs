@@ -54,9 +54,10 @@ public sealed class DatasetQueries
     public sealed record ListedDataset(Dataset Dataset, DatasetPermissionsDto Permissions);
 
     /// <summary>
-    /// The datasets of <paramref name="orgSlug"/> listed to the current user (<see cref="IAuthManager.CanListDataset"/>:
-    /// those they can read, without the unlisted ones of an organization they are not part of): the one rule of every
-    /// listing of an organization's datasets. No native index is opened (the visibility comes from its cache).
+    /// The datasets of <paramref name="orgSlug"/> listed to the current user
+    /// (<see cref="IAuthManager.CanListDataset(Dataset)"/>: those they can read, without the unlisted ones of an
+    /// organization they are not part of): the one rule of every listing of an organization's datasets. No native index
+    /// is opened (the visibility comes from its cache).
     /// </summary>
     public async Task<IReadOnlyList<ListedDataset>> ListedDatasetsAsync(string orgSlug, CancellationToken ct = default)
     {

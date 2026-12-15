@@ -56,8 +56,14 @@ public class UrlBuilder : IUrlBuilder
     {
         return useDdbScheme ?
             $"{GetLocalHost(true)}/{dataset.Organization.Slug}/{dataset.Slug}" :
-            $"{GetLocalHost(false)}/orgs/{dataset.Organization.Slug}/ds/{dataset.Slug}";
+            DatasetUrl(GetLocalHost(false), dataset);
     }
+
+    /// <summary>
+    /// The API address of <paramref name="dataset"/> under <paramref name="host"/> (<see cref="GetLocalHost"/>).
+    /// </summary>
+    public static string DatasetUrl(string host, Dataset dataset) =>
+        $"{host}/orgs/{dataset.Organization.Slug}/ds/{dataset.Slug}";
 
     public string GetLocalHost(bool useDdbScheme = false)
     {

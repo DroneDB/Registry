@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using System.Text.Json.Nodes;
@@ -17,6 +18,7 @@ using Registry.Test.Common;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
@@ -130,11 +132,101 @@ public class StacManagerTest : TestBase
             .ShouldBe(["Name ds-a", "Name ds-b", "Name ds-c"]);
     }
 
+    /// <summary>
+    /// A listing is built once for the callers of its key that ask together. The caller that started it goes away (its
+    /// request ends, and its scope with its database context) while another caller of the same key waits: that caller
+    /// gets the listing, which is built with the services of the cache's own scope and the caller's id and host taken
+    /// before. Before, it was built with the first caller's context, disposed by then, and failed every caller waiting.
+    /// </summary>
+    [Test]
+    public async Task GetLandingPage_ReachesTheCallerStillWaiting_AfterTheCallerThatStartedItLeft()
+    {
+        await using var context = GetContextWithDatasets("ds-a", "ds-b");
+        var (utils, urls) = SetUpDatasets(context);
+        var guard = TimeSpan.FromSeconds(30);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Each scope (a request, or the cache's own) has its database context on the test's database
+        var connection = context.Database.GetDbConnection();
+        var services = new ServiceCollection().AddLogging()
+            .AddSingleton<IDistributedCache>(new HeldLandingRead(started, release.Task)).AddRecordCache()
+            .AddSingleton(_authManagerMock.Object).AddSingleton(_ddbManagerMock.Object).AddSingleton(urls.Object)
+            .AddSingleton(TestCaches.WithDatasetVisibility(TestCaches.MemoryStore()))
+            .AddScoped(_ => new RegistryContext(new DbContextOptionsBuilder<RegistryContext>().UseSqlite(connection).Options))
+            .AddScoped<IDatasetAccessResolver>(_ => new DatasetAccessResolver(utils.Object, _authManagerMock.Object,
+                _ddbManagerMock.Object, TestPaths.Policy))
+            .AddScoped<StacCatalog>().AddScoped<StacUrls>().AddScoped<StacManager>();
+        await using var provider = services.BuildServiceProvider();
+
+        using var leaves = new CancellationTokenSource();
+        var leaving = provider.CreateAsyncScope();
+        var first = leaving.ServiceProvider.GetRequiredService<StacManager>().GetLandingPage(leaves.Token);
+        await started.Task.WaitAsync(guard);
+        // Its miss is synchronous up to the point where it joins the listing in progress
+        await using var staying = provider.CreateAsyncScope();
+        var second = staying.ServiceProvider.GetRequiredService<StacManager>().GetLandingPage();
+
+        await leaves.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => first);
+        await leaving.DisposeAsync();
+        release.SetResult();
+
+        (await second.WaitAsync(guard)).Links.ShouldNotBeNull().Where(l => l.Relationship == "child")
+            .Select(l => l.Href).ShouldBe(["http://localhost/stac/collections/public/ds-a",
+                "http://localhost/stac/collections/public/ds-b"]);
+    }
+
+    // A memory cache whose second read of a landing page waits until the test releases it: the read the shared
+    // computation makes before it lists the datasets (the first one is the miss of the caller that starts it)
+    private sealed class HeldLandingRead(TaskCompletionSource started, Task release) : IDistributedCache
+    {
+        private readonly MemoryDistributedCache _inner = TestCaches.MemoryStore();
+        private int _landingReads;
+
+        public async Task<byte[]?> GetAsync(string key, CancellationToken token = default)
+        {
+            if (key.StartsWith("stac-landing", StringComparison.Ordinal) && Interlocked.Increment(ref _landingReads) == 2)
+            {
+                started.TrySetResult();
+                await release;
+            }
+
+            return await _inner.GetAsync(key, token);
+        }
+
+        public byte[]? Get(string key) => _inner.Get(key);
+        public void Set(string key, byte[] value, DistributedCacheEntryOptions options) => _inner.Set(key, value, options);
+        public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions options,
+            CancellationToken token = default) => _inner.SetAsync(key, value, options, token);
+        public void Refresh(string key) => _inner.Refresh(key);
+        public Task RefreshAsync(string key, CancellationToken token = default) => _inner.RefreshAsync(key, token);
+        public void Remove(string key) => _inner.Remove(key);
+        public Task RemoveAsync(string key, CancellationToken token = default) => _inner.RemoveAsync(key, token);
+    }
+
     private (StacManager manager, Mock<IDatasetResolver> utils, MemoryDistributedCache cache) CreateCollectionsManager(
         RegistryContext context, string? brokenSlug = null, Func<string, string>? names = null)
     {
+        var (utilsMock, urlsMock) = SetUpDatasets(context, brokenSlug, names);
+        var cache = new MemoryDistributedCache(
+            Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
+        // The listings are built by the manager of the cache's own scope: this one
+        var scopes = new TestScopes();
+        var catalog = new StacCatalog(context, _authManagerMock.Object, TestCaches.WithDatasetVisibility(cache),
+            _ddbManagerMock.Object, TestCaches.Records(cache, scopes), TestCaches.Generations(cache), urlsMock.Object);
+
+        return (scopes.Add(new StacManager(
+            new DatasetAccessResolver(utilsMock.Object, _authManagerMock.Object, _ddbManagerMock.Object, TestPaths.Policy),
+            _ddbManagerMock.Object, catalog, new StacUrls(urlsMock.Object), _stacManagerLogger)), utilsMock, cache);
+    }
+
+    // Every dataset of the context is listed to the caller, with a readable index (but brokenSlug's) named by names
+    private (Mock<IDatasetResolver> Utils, Mock<IUrlBuilder> Urls) SetUpDatasets(RegistryContext context,
+        string? brokenSlug = null, Func<string, string>? names = null)
+    {
         _authManagerMock.Setup(o => o.RequestAccess(It.IsAny<Dataset>(), AccessType.Read)).ReturnsAsync(true);
         _authManagerMock.Setup(o => o.CanListDataset(It.IsAny<Dataset>())).ReturnsAsync(true);
+        _authManagerMock.Setup(o => o.CanListDataset(It.IsAny<Dataset>(), It.IsAny<string?>())).ReturnsAsync(true);
         _authManagerMock.Setup(o => o.SafeGetCurrentUserName()).ReturnsAsync("user");
         names ??= slug => "Name " + slug;
 
@@ -163,14 +255,7 @@ public class StacManagerTest : TestBase
             _ddbManagerMock.Setup(o => o.Get(ds.Organization.Slug, ds.InternalRef)).Returns(ddbMock.Object);
         }
 
-        var cache = new MemoryDistributedCache(
-            Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
-        var catalog = new StacCatalog(context, _authManagerMock.Object, TestCaches.WithDatasetVisibility(cache),
-            _ddbManagerMock.Object, TestCaches.Records(cache), TestCaches.Generations(cache), urlsMock.Object);
-
-        return (new StacManager(
-            new DatasetAccessResolver(utilsMock.Object, _authManagerMock.Object, _ddbManagerMock.Object, TestPaths.Policy),
-            _ddbManagerMock.Object, catalog, new StacUrls(urlsMock.Object), _stacManagerLogger), utilsMock, cache);
+        return (utilsMock, urlsMock);
     }
 
     private static RegistryContext GetContextWithDatasets(params string[] slugs)

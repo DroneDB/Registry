@@ -1,23 +1,32 @@
 using System;
 using Registry.Web.Data.Models;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Stac;
 
 /// <summary>
 /// Every URL of Registry's STAC documents (Registry owns them, libddb writes none): the STAC API routes,
-/// the legacy per-dataset documents and the asset links. One instance per request (the host is the request's).
+/// the legacy per-dataset documents and the asset links. One instance per request (the host is the request's), or one
+/// per host for work that outlives the request (<see cref="At"/>).
 /// </summary>
 public sealed class StacUrls
 {
-    private readonly IUrlBuilder _urls;
     private readonly Lazy<string> _host;
 
-    public StacUrls(IUrlBuilder urls)
+    public StacUrls(IUrlBuilder urls) : this(new Lazy<string>(() => urls.GetLocalHost()))
     {
-        _urls = urls;
-        _host = new Lazy<string>(() => urls.GetLocalHost());
     }
+
+    private StacUrls(Lazy<string> host)
+    {
+        _host = host;
+    }
+
+    /// <summary>
+    /// The URLs under <paramref name="host"/>, the scheme and authority <see cref="IUrlBuilder.GetLocalHost"/> gave.
+    /// </summary>
+    public static StacUrls At(string host) => new(new Lazy<string>(host));
 
     /// <summary>The STAC API landing page (also the root of every document).</summary>
     public string Root => _host.Value + "/stac";
@@ -47,5 +56,5 @@ public sealed class StacUrls
     public string Thumbnail(Dataset ds, string path) =>
         DatasetApi(ds) + "/thumb?path=" + Uri.EscapeDataString(path) + "&size=512";
 
-    private string DatasetApi(Dataset ds) => _urls.GenerateDatasetUrl(ds);
+    private string DatasetApi(Dataset ds) => UrlBuilder.DatasetUrl(_host.Value, ds);
 }

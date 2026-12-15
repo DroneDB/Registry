@@ -177,7 +177,10 @@ public class AuthManager : IAuthManager
     }
 
     public async Task<bool> CanListDataset(Dataset dataset) =>
-        await _datasetAccess.CanListDataset(dataset, await _currentUserIdLazy.Value);
+        await CanListDataset(dataset, await _currentUserIdLazy.Value);
+
+    public Task<bool> CanListDataset(Dataset dataset, string? userId) =>
+        _datasetAccess.CanListDataset(dataset, userId);
 
     public Task<bool> IsReadableAnonymously(Dataset dataset) =>
         _datasetAccess.CanAccessDataset(dataset, Capability.Read, userId: null);

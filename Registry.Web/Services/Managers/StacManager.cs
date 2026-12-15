@@ -89,27 +89,30 @@ public class StacManager
     #region STAC API 1.0.0
 
     public Task<StacCatalogDto> GetLandingPage(CancellationToken ct = default) =>
-        _catalog.ListingAsync(CacheCategories.StacLanding, BuildLandingPage, ct);
+        _catalog.ListingAsync<StacManager, StacCatalogDto>(CacheCategories.StacLanding,
+            (stac, caller, token) => stac.BuildLandingPage(caller, token), ct);
 
-    private async Task<StacCatalogDto> BuildLandingPage(CancellationToken ct)
+    // The landing page of a caller, built by the manager of the record cache's own scope
+    private async Task<StacCatalogDto> BuildLandingPage(StacListingCaller caller, CancellationToken ct)
     {
+        var urls = caller.Urls;
         var links = new List<StacLinkDto>
         {
-            new() { Href = _urls.Root, Relationship = "self", Type = Json, Title = CatalogTitle },
-            new() { Href = _urls.Root, Relationship = "root", Type = Json, Title = CatalogTitle },
-            new() { Href = _urls.Conformance, Relationship = "conformance", Type = Json },
-            new() { Href = _urls.Collections, Relationship = "data", Type = Json },
-            new() { Href = _urls.Search, Relationship = "search", Type = GeoJson, Method = "GET" },
-            new() { Href = _urls.Search, Relationship = "search", Type = GeoJson, Method = "POST" },
-            new() { Href = _urls.ServiceDescription, Relationship = "service-desc", Type = Json },
-            new() { Href = _urls.ServiceDocumentation, Relationship = "service-doc", Type = "text/html" }
+            new() { Href = urls.Root, Relationship = "self", Type = Json, Title = CatalogTitle },
+            new() { Href = urls.Root, Relationship = "root", Type = Json, Title = CatalogTitle },
+            new() { Href = urls.Conformance, Relationship = "conformance", Type = Json },
+            new() { Href = urls.Collections, Relationship = "data", Type = Json },
+            new() { Href = urls.Search, Relationship = "search", Type = GeoJson, Method = "GET" },
+            new() { Href = urls.Search, Relationship = "search", Type = GeoJson, Method = "POST" },
+            new() { Href = urls.ServiceDescription, Relationship = "service-desc", Type = Json },
+            new() { Href = urls.ServiceDocumentation, Relationship = "service-doc", Type = "text/html" }
         };
 
-        foreach (var ds in await _catalog.ListedDatasetsAsync(ct))
+        foreach (var ds in await _catalog.ListedDatasetsAsync(caller.UserId, ct))
         {
             links.Add(new StacLinkDto
             {
-                Href = _urls.Collection(ds.Organization.Slug, ds.Slug),
+                Href = urls.Collection(ds.Organization.Slug, ds.Slug),
                 Relationship = "child",
                 Type = Json,
                 Title = await _catalog.NameAsync(ds, ct)
@@ -139,14 +142,17 @@ public class StacManager
         var lim = Math.Clamp(limit ?? DefaultCollectionsLimit, 1, MaxCollectionsLimit);
         var off = Math.Max(offset ?? 0, 0);
 
-        return _catalog.ListingAsync((generation, user) => CacheCategories.StacCollections(generation, user, lim, off),
-            token => BuildCollections(limit, offset, lim, off, token), ct);
+        return _catalog.ListingAsync<StacManager, StacCollectionsDto>(
+            (generation, user) => CacheCategories.StacCollections(generation, user, lim, off),
+            (stac, caller, token) => stac.BuildCollections(caller, limit, offset, lim, off, token), ct);
     }
 
-    private async Task<StacCollectionsDto> BuildCollections(int? limit, int? offset, int lim, int off,
-        CancellationToken ct)
+    // A page of the collections of a caller, built by the manager of the record cache's own scope
+    private async Task<StacCollectionsDto> BuildCollections(StacListingCaller caller, int? limit, int? offset, int lim,
+        int off, CancellationToken ct)
     {
-        var datasets = await _catalog.ListedDatasetsAsync(ct);
+        var urls = caller.Urls;
+        var datasets = await _catalog.ListedDatasetsAsync(caller.UserId, ct);
 
         var collections = new List<JsonNode>();
         foreach (var ds in datasets.Skip(off).Take(lim))
@@ -157,7 +163,7 @@ public class StacManager
             // One unreadable dataset index must not take the whole listing down
             try
             {
-                collections.Add(Collection(ds, _ddbManager.Get(ds.Organization.Slug, ds.InternalRef)));
+                collections.Add(Collection(ds, _ddbManager.Get(ds.Organization.Slug, ds.InternalRef), urls));
             }
             catch (Exception ex) when (!DdbErrors.IsTransient(ex))
             {
@@ -168,22 +174,22 @@ public class StacManager
 
         var links = new List<StacLinkDto>
         {
-            new() { Href = _urls.Collections + StacQueries.BuildItemsSelfQuery(null, null, limit, offset), Relationship = "self", Type = Json },
-            new() { Href = _urls.Root, Relationship = "root", Type = Json },
-            new() { Href = _urls.Root, Relationship = "parent", Type = Json }
+            new() { Href = urls.Collections + StacQueries.BuildItemsSelfQuery(null, null, limit, offset), Relationship = "self", Type = Json },
+            new() { Href = urls.Root, Relationship = "root", Type = Json },
+            new() { Href = urls.Root, Relationship = "parent", Type = Json }
         };
 
         if (off + lim < datasets.Count)
             links.Add(new StacLinkDto
             {
-                Href = _urls.Collections + StacQueries.BuildItemsQuery(null, null, lim, off + lim),
+                Href = urls.Collections + StacQueries.BuildItemsQuery(null, null, lim, off + lim),
                 Relationship = "next", Type = Json
             });
 
         if (off > 0)
             links.Add(new StacLinkDto
             {
-                Href = _urls.Collections + StacQueries.BuildItemsQuery(null, null, lim, Math.Max(off - lim, 0)),
+                Href = urls.Collections + StacQueries.BuildItemsQuery(null, null, lim, Math.Max(off - lim, 0)),
                 Relationship = "prev", Type = Json
             });
 
@@ -199,7 +205,7 @@ public class StacManager
     public async Task<JsonNode> GetCollection(string orgSlug, string dsSlug, CancellationToken ct = default)
     {
         var access = await _access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
-        return Collection(access.Dataset, access.Ddb);
+        return Collection(access.Dataset, access.Ddb, _urls);
     }
 
     public async Task<JsonNode> GetCollectionItems(string orgSlug, string dsSlug, double[]? bbox = null,
@@ -362,8 +368,8 @@ public class StacManager
 
     private IDDB Ddb(Dataset ds) => _ddbManager.Get(ds.Organization.Slug, ds.InternalRef);
 
-    private JsonObject Collection(Dataset ds, IDDB ddb) =>
-        StacDocuments.ApiCollection(CollectionData(ddb), ds, StacDocuments.FolderOf(ddb), _urls);
+    private static JsonObject Collection(Dataset ds, IDDB ddb, StacUrls urls) =>
+        StacDocuments.ApiCollection(CollectionData(ddb), ds, StacDocuments.FolderOf(ddb), urls);
 
     private static JsonObject CollectionData(IDDB ddb) =>
         StacDocuments.Mutable(ddb.GetStacData(), "STAC collection");
