@@ -36,7 +36,7 @@ public class WmtsManager : OgcManagerBase
         _rasterTiles = rasterTiles;
     }
 
-    public async Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug,
+    public Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug,
         IReadOnlyCollection<string>? sections = null, string? folderPath = null, CancellationToken ct = default)
     {
         // Normalize the sections key: null = all; otherwise sort+dedupe so order doesn't fragment the cache.
@@ -52,133 +52,137 @@ public class WmtsManager : OgcManagerBase
             sectionsKey = string.Join("+", sectionsSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase));
         }
 
-        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, "caps-wmts-v7-1.0.0", $"{folderPath}-{sectionsKey}", ct);
-        return await Records.GetOrCreateRecordAsync(key, async token =>
+        return CapabilitiesAsync<WmtsManager>(orgSlug, dsSlug, "caps-wmts-v7-1.0.0", $"{folderPath}-{sectionsKey}",
+            (wmts, _, root, token) => wmts.WriteCapabilitiesAsync(orgSlug, dsSlug, sectionsSet, folderPath, root, token), ct);
+    }
+
+    // The document of GetCapabilitiesAsync, written by the manager of the record cache's own scope: the sections it
+    // includes (null: all of them)
+    private async Task<string> WriteCapabilitiesAsync(string orgSlug, string dsSlug, HashSet<string>? sectionsSet,
+        string? folderPath, string root, CancellationToken token)
+    {
+        bool Include(string section) => sectionsSet == null || sectionsSet.Contains(section);
+
+        var layers = await LayerCatalog.GetLayersAsync(orgSlug, dsSlug, folderPath, ct: token);
+        var baseUrl = ServiceUrl(root, orgSlug, dsSlug, "wmts", folderPath);
+        // The RESTful route has no folder variant: the template names the layer of the whole dataset, by its
+        // real path (escaped, as the route unescapes it) and not by the NCName of the Identifier: a sanitised
+        // name is not unique ("a/b.tif" and "a_b.tif" are both "a_b.tif") and a root file of that name would win
+        var restBaseUrl = ServiceUrl(root, orgSlug, dsSlug, "wmts", null);
+
+        var sb = new StringBuilder();
+        await using (var w = CreateXmlWriter(sb))
         {
-            bool Include(string section) => sectionsSet == null || sectionsSet.Contains(section);
+            w.WriteStartElement("Capabilities", NsWmts);
+            await w.WriteAttributeStringAsync("xmlns", "ows", null, NsOws);
+            await w.WriteAttributeStringAsync("xmlns", "xlink", null, NsXlink);
+            await w.WriteAttributeStringAsync("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
+            await w.WriteAttributeStringAsync("xsi", "schemaLocation", "http://www.w3.org/2001/XMLSchema-instance",
+                "http://www.opengis.net/wmts/1.0 http://schemas.opengis.net/wmts/1.0/wmtsGetCapabilities_response.xsd");
+            w.WriteAttributeString("version", "1.0.0");
 
-            await ResolveAsync(orgSlug, dsSlug, token);
-            var layers = await LayerCatalog.GetLayersAsync(orgSlug, dsSlug, folderPath, ct: token);
-            var baseUrl = GetServiceUrl(orgSlug, dsSlug, "wmts", folderPath);
-            // The RESTful route has no folder variant: the template names the layer of the whole dataset, by its
-            // real path (escaped, as the route unescapes it) and not by the NCName of the Identifier: a sanitised
-            // name is not unique ("a/b.tif" and "a_b.tif" are both "a_b.tif") and a root file of that name would win
-            var restBaseUrl = GetServiceUrl(orgSlug, dsSlug, "wmts");
-
-            var sb = new StringBuilder();
-            await using (var w = CreateXmlWriter(sb))
+            if (Include("ServiceIdentification"))
             {
-                w.WriteStartElement("Capabilities", NsWmts);
-                await w.WriteAttributeStringAsync("xmlns", "ows", null, NsOws);
-                await w.WriteAttributeStringAsync("xmlns", "xlink", null, NsXlink);
-                await w.WriteAttributeStringAsync("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
-                await w.WriteAttributeStringAsync("xsi", "schemaLocation", "http://www.w3.org/2001/XMLSchema-instance",
-                    "http://www.opengis.net/wmts/1.0 http://schemas.opengis.net/wmts/1.0/wmtsGetCapabilities_response.xsd");
-                w.WriteAttributeString("version", "1.0.0");
-
-                if (Include("ServiceIdentification"))
-                {
-                    await w.WriteStartElementAsync("ows", "ServiceIdentification", null);
-                    await w.WriteElementStringAsync("ows", "Title", null, $"DroneDB WMTS - {orgSlug}/{dsSlug}");
-                    await w.WriteElementStringAsync("ows", "ServiceType", null, "OGC WMTS");
-                    await w.WriteElementStringAsync("ows", "ServiceTypeVersion", null, "1.0.0");
-                    await w.WriteEndElementAsync();
-                }
-
-                if (Include("ServiceProvider"))
-                {
-                    await w.WriteStartElementAsync("ows", "ServiceProvider", null);
-                    await w.WriteElementStringAsync("ows", "ProviderName", null, "DroneDB");
-                    await w.WriteStartElementAsync("ows", "ProviderSite", null);
-                    await w.WriteAttributeStringAsync("xlink", "href", NsXlink, "https://dronedb.app");
-                    await w.WriteEndElementAsync();
-                    await w.WriteStartElementAsync("ows", "ServiceContact", null);
-                    await w.WriteElementStringAsync("ows", "IndividualName", null, "DroneDB Team");
-                    await w.WriteEndElementAsync();
-                    await w.WriteEndElementAsync();
-                }
-
-                if (Include("OperationsMetadata"))
-                {
-                    await w.WriteStartElementAsync("ows", "OperationsMetadata", null);
-                    foreach (var op in Operations)
-                        await WriteOwsOperationAsync(w, op, baseUrl, addGetEncodingKvpConstraint: true);
-                    await w.WriteEndElementAsync();
-                }
-
-                if (Include("Contents"))
-                {
-                    w.WriteStartElement("Contents");
-                    foreach (var layer in layers)
-                    {
-                        // WMTS 1.0.0 core only standardizes raster image tiles. Vector layers
-                        // (served as Mapbox Vector Tiles) belong to a separate WMTS extension
-                        // (OGC 17-083r2) not supported by CITE - and TeamEngine has no MVT
-                        // parser, so advertising MVT here causes the "each-layer" suite to fail
-                        // regardless of response. Vector layers remain available via the
-                        // dedicated MVT endpoint; skip them in WMTS GetCapabilities.
-                        if (layer.EntryType == EntryType.Vector) continue;
-                        if (!layer.HasBuiltArtifact) continue;
-                        var isVector = false;
-                        w.WriteStartElement("Layer");
-                        await w.WriteElementStringAsync("ows", "Title", null, layer.Title);
-                        await w.WriteElementStringAsync("ows", "Identifier", null, OgcNames.ToNcName(layer.Name));
-                        if (layer.BboxWgs84 != null)
-                        {
-                            await w.WriteStartElementAsync("ows", "WGS84BoundingBox", null);
-                            await w.WriteElementStringAsync("ows", "LowerCorner", null,
-                                FormattableString.Invariant($"{layer.BboxWgs84[0]} {layer.BboxWgs84[1]}"));
-                            await w.WriteElementStringAsync("ows", "UpperCorner", null,
-                                FormattableString.Invariant($"{layer.BboxWgs84[2]} {layer.BboxWgs84[3]}"));
-                            await w.WriteEndElementAsync();
-                        }
-                        w.WriteStartElement("Style");
-                        w.WriteAttributeString("isDefault", "true");
-                        await w.WriteElementStringAsync("ows", "Identifier", null, WmtsConformance.DefaultStyle);
-                        await w.WriteEndElementAsync();
-                        if (isVector)
-                        {
-                            w.WriteElementString("Format", WmtsConformance.VectorFormat);
-                        }
-                        else
-                        {
-                            foreach (var f in WmtsConformance.SupportedRasterFormats)
-                                w.WriteElementString("Format", f);
-                        }
-                        w.WriteStartElement("TileMatrixSetLink");
-                        w.WriteElementString("TileMatrixSet", WmtsConformance.DefaultTileMatrixSet);
-                        await w.WriteEndElementAsync();
-
-                        // The RESTful template of each format (WMTS 1.0.0 §10.2): the route accepts it as written
-                        var formats = isVector ? [WmtsConformance.VectorFormat] : WmtsConformance.SupportedRasterFormats;
-                        foreach (var format in formats)
-                        {
-                            w.WriteStartElement("ResourceURL");
-                            w.WriteAttributeString("format", format);
-                            w.WriteAttributeString("resourceType", "tile");
-                            w.WriteAttributeString("template",
-                                WmtsConformance.RestfulTemplate(restBaseUrl, layer.Name, format));
-                            await w.WriteEndElementAsync();
-                        }
-                        await w.WriteEndElementAsync(); // Layer
-                    }
-
-                    WriteGoogleMapsCompatible(w);
-                    await w.WriteEndElementAsync(); // Contents
-                }
-
-                // ServiceMetadataURL - required by some WMTS clients/tests
-                w.WriteStartElement("ServiceMetadataURL");
-                await w.WriteAttributeStringAsync("xlink", "href", NsXlink, baseUrl + "?service=WMTS&request=GetCapabilities&version=1.0.0");
+                await w.WriteStartElementAsync("ows", "ServiceIdentification", null);
+                await w.WriteElementStringAsync("ows", "Title", null, $"DroneDB WMTS - {orgSlug}/{dsSlug}");
+                await w.WriteElementStringAsync("ows", "ServiceType", null, "OGC WMTS");
+                await w.WriteElementStringAsync("ows", "ServiceTypeVersion", null, "1.0.0");
                 await w.WriteEndElementAsync();
-
-                await w.WriteEndElementAsync(); // Capabilities
-                await w.WriteEndDocumentAsync();
             }
 
-            var xml = Utf8XmlDecl + Regex.Replace(sb.ToString(), @"^\s*<\?xml[^?]*\?>\s*", "");
-            return xml;
-        }, CapabilitiesCache, ct);
+            if (Include("ServiceProvider"))
+            {
+                await w.WriteStartElementAsync("ows", "ServiceProvider", null);
+                await w.WriteElementStringAsync("ows", "ProviderName", null, "DroneDB");
+                await w.WriteStartElementAsync("ows", "ProviderSite", null);
+                await w.WriteAttributeStringAsync("xlink", "href", NsXlink, "https://dronedb.app");
+                await w.WriteEndElementAsync();
+                await w.WriteStartElementAsync("ows", "ServiceContact", null);
+                await w.WriteElementStringAsync("ows", "IndividualName", null, "DroneDB Team");
+                await w.WriteEndElementAsync();
+                await w.WriteEndElementAsync();
+            }
+
+            if (Include("OperationsMetadata"))
+            {
+                await w.WriteStartElementAsync("ows", "OperationsMetadata", null);
+                foreach (var op in Operations)
+                    await WriteOwsOperationAsync(w, op, baseUrl, addGetEncodingKvpConstraint: true);
+                await w.WriteEndElementAsync();
+            }
+
+            if (Include("Contents"))
+            {
+                w.WriteStartElement("Contents");
+                foreach (var layer in layers)
+                {
+                    // WMTS 1.0.0 core only standardizes raster image tiles. Vector layers
+                    // (served as Mapbox Vector Tiles) belong to a separate WMTS extension
+                    // (OGC 17-083r2) not supported by CITE - and TeamEngine has no MVT
+                    // parser, so advertising MVT here causes the "each-layer" suite to fail
+                    // regardless of response. Vector layers remain available via the
+                    // dedicated MVT endpoint; skip them in WMTS GetCapabilities.
+                    if (layer.EntryType == EntryType.Vector) continue;
+                    if (!layer.HasBuiltArtifact) continue;
+                    var isVector = false;
+                    w.WriteStartElement("Layer");
+                    await w.WriteElementStringAsync("ows", "Title", null, layer.Title);
+                    await w.WriteElementStringAsync("ows", "Identifier", null, OgcNames.ToNcName(layer.Name));
+                    if (layer.BboxWgs84 != null)
+                    {
+                        await w.WriteStartElementAsync("ows", "WGS84BoundingBox", null);
+                        await w.WriteElementStringAsync("ows", "LowerCorner", null,
+                            FormattableString.Invariant($"{layer.BboxWgs84[0]} {layer.BboxWgs84[1]}"));
+                        await w.WriteElementStringAsync("ows", "UpperCorner", null,
+                            FormattableString.Invariant($"{layer.BboxWgs84[2]} {layer.BboxWgs84[3]}"));
+                        await w.WriteEndElementAsync();
+                    }
+                    w.WriteStartElement("Style");
+                    w.WriteAttributeString("isDefault", "true");
+                    await w.WriteElementStringAsync("ows", "Identifier", null, WmtsConformance.DefaultStyle);
+                    await w.WriteEndElementAsync();
+                    if (isVector)
+                    {
+                        w.WriteElementString("Format", WmtsConformance.VectorFormat);
+                    }
+                    else
+                    {
+                        foreach (var f in WmtsConformance.SupportedRasterFormats)
+                            w.WriteElementString("Format", f);
+                    }
+                    w.WriteStartElement("TileMatrixSetLink");
+                    w.WriteElementString("TileMatrixSet", WmtsConformance.DefaultTileMatrixSet);
+                    await w.WriteEndElementAsync();
+
+                    // The RESTful template of each format (WMTS 1.0.0 §10.2): the route accepts it as written
+                    var formats = isVector ? [WmtsConformance.VectorFormat] : WmtsConformance.SupportedRasterFormats;
+                    foreach (var format in formats)
+                    {
+                        w.WriteStartElement("ResourceURL");
+                        w.WriteAttributeString("format", format);
+                        w.WriteAttributeString("resourceType", "tile");
+                        w.WriteAttributeString("template",
+                            WmtsConformance.RestfulTemplate(restBaseUrl, layer.Name, format));
+                        await w.WriteEndElementAsync();
+                    }
+                    await w.WriteEndElementAsync(); // Layer
+                }
+
+                WriteGoogleMapsCompatible(w);
+                await w.WriteEndElementAsync(); // Contents
+            }
+
+            // ServiceMetadataURL - required by some WMTS clients/tests
+            w.WriteStartElement("ServiceMetadataURL");
+            await w.WriteAttributeStringAsync("xlink", "href", NsXlink, baseUrl + "?service=WMTS&request=GetCapabilities&version=1.0.0");
+            await w.WriteEndElementAsync();
+
+            await w.WriteEndElementAsync(); // Capabilities
+            await w.WriteEndDocumentAsync();
+        }
+
+        var xml = Utf8XmlDecl + Regex.Replace(sb.ToString(), @"^\s*<\?xml[^?]*\?>\s*", "");
+        return xml;
     }
 
     private static void WriteGoogleMapsCompatible(XmlWriter w)

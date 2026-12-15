@@ -32,7 +32,7 @@ public class OgcLayerWithoutDegreesTests
 
     private static XDocument WfsCapabilities(OgcContractWorld world)
     {
-        var wfs = new WfsManager(new WfsCapabilities(world.Dependencies), null!, null!);
+        var wfs = new WfsManager(world.Scopes.Add(new WfsCapabilities(world.Dependencies)), null!, null!);
         return XDocument.Parse(wfs.GetCapabilitiesAsync(OgcContractWorld.Org, OgcContractWorld.Ds).GetAwaiter().GetResult());
     }
 

@@ -11,7 +11,6 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO.Ogc;
 using Registry.Web.Utilities.Ogc;
-using Registry.Web.Services.Caching;
 
 namespace Registry.Web.Services.Managers.Wcs;
 
@@ -26,7 +25,6 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
     public string Version => "2.0.1";
 
     private readonly WcsCoverageService _svc;
-    private readonly IRecordCache _records;
 
     private const string NsWcs = "http://www.opengis.net/wcs/2.0";
     private const string NsOws = "http://www.opengis.net/ows/2.0";
@@ -35,23 +33,16 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
     private const string NsSwe = "http://www.opengis.net/swe/2.0";
     private const string NsXlink = "http://www.w3.org/1999/xlink";
     private const string Utf8XmlDecl = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
-    private static readonly RecordCacheOptions CapabilitiesCache = RecordCacheOptions.For(TimeSpan.FromMinutes(5));
 
-    public WcsProtocol20Handler(WcsCoverageService svc, IRecordCache records)
+    public WcsProtocol20Handler(WcsCoverageService svc)
     {
         _svc = svc;
-        _records = records;
     }
 
-    public async Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string? folderPath,
-        CancellationToken ct = default)
-    {
-        var key = await _svc.CacheKeyAsync(orgSlug, dsSlug, "caps-wcs20-v2", folderPath, ct);
-        return await _records.GetOrCreateRecordAsync(key, async token =>
+    public Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string? folderPath,
+        CancellationToken ct = default) =>
+        _svc.CapabilitiesDocumentAsync(orgSlug, dsSlug, folderPath, "caps-wcs20-v2", async (layers, baseUrl) =>
         {
-            var (_, layers) = await _svc.GetCoveragesAsync(orgSlug, dsSlug, folderPath, token);
-            var baseUrl = _svc.GetBaseUrl(orgSlug, dsSlug, folderPath);
-
             var sb = new StringBuilder();
             await using (var w = XmlWriter.Create(sb,
                 new XmlWriterSettings { Indent = true, Async = true, OmitXmlDeclaration = true }))
@@ -115,8 +106,7 @@ public sealed class WcsProtocol20Handler : IWcsProtocolHandler
             }
             var xml = Utf8XmlDecl + Regex.Replace(sb.ToString(), @"^\s*<\?xml[^?]*\?>\s*", "");
             return xml;
-        }, CapabilitiesCache, ct);
-    }
+        }, ct);
 
     public async Task<string> DescribeCoverageAsync(string orgSlug, string dsSlug, string coverageIds,
         CancellationToken ct = default)

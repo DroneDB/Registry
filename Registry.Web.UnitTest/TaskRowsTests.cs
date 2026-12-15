@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
@@ -129,8 +130,18 @@ public class TaskRowsTests
 
     // ---- The task list ----
 
+    // The canonical page is cached, for every reader of the dataset (the actions are the caller's all the same), and
+    // computed by the history of the cache's own scope: here the same one
     private TaskHistory History(User? user, bool ownsDataset, bool canWrite, TaskUserNames? names = null,
         ILiveJobServers? servers = null)
+    {
+        var scopes = new TestScopes();
+        return scopes.Add(NewHistory(new JobIndexQuery(_db), TestCaches.Records(scopes: scopes), user, ownsDataset,
+            canWrite, names, servers));
+    }
+
+    private TaskHistory NewHistory(IJobIndexQuery query, IRecordCache cache, User? user, bool ownsDataset,
+        bool canWrite, TaskUserNames? names = null, ILiveJobServers? servers = null)
     {
         var ddb = new Mock<IDDB>();
         ddb.Setup(d => d.GetPendingBuildInfo()).Returns([]);
@@ -140,16 +151,13 @@ public class TaskRowsTests
             .ReturnsAsync(() => new DatasetAccess(dataset, () => ddb.Object));
         access.Setup(a => a.ResolveAsync(Org, Ds, It.IsAny<PermissionAction>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(dataset, () => ddb.Object));
+        var indexes = Mock.Of<IDdbManager>(m => m.Open(Org, It.IsAny<Guid>()) == ddb.Object);
         var auth = new Mock<IAuthManager>();
         auth.Setup(a => a.GetCurrentUser()).ReturnsAsync(user!);
         auth.Setup(a => a.IsOwnerOrAdmin(It.IsAny<Dataset>())).ReturnsAsync(ownsDataset);
         auth.Setup(a => a.RequestAccess(It.IsAny<Dataset>(), AccessType.Write)).ReturnsAsync(canWrite);
-        // The canonical page is cached, for every reader of the dataset: the actions are the caller's all the same
-        var cache = new ServiceCollection().AddLogging().AddDistributedMemoryCache().AddRecordCache()
-            .BuildServiceProvider().GetRequiredService<IRecordCache>();
-        return new TaskHistory(new JobIndexQuery(_db), cache,
-            new TaskAuthorizer(access.Object, new JobIndexQuery(_db), auth.Object), null!,
-            new TaskListWaits(TestJobs.BuildTaskWaits(_db), TestJobs.BuildTurns(servers)),
+        return new TaskHistory(query, cache, new TaskAuthorizer(access.Object, query, auth.Object), null!,
+            new TaskListWaits(TestJobs.BuildTaskWaits(_db, ddbManager: indexes), TestJobs.BuildTurns(servers)),
             TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()), names);
     }
 
@@ -160,6 +168,59 @@ public class TaskRowsTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new System.Collections.Generic.Dictionary<string, string> { ["u-admin"] = "admin" });
         return names;
+    }
+
+    /// <summary>
+    /// The page is computed once for the readers that ask for it together. The reader that started the computation
+    /// goes away (its request ends, and its scope with its database context) while another reader still waits: that
+    /// reader gets the page, which the computation reads with the services of the cache's own scope. Before, it read
+    /// with the first reader's context, disposed by then, and failed every reader still waiting.
+    /// </summary>
+    [Test]
+    public async Task ThePage_ReachesTheReaderStillWaiting_AfterTheReaderThatStartedItLeft()
+    {
+        Add("running", "Processing", userId: "owner");
+        var guard = TimeSpan.FromSeconds(30);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Each scope (a request, or the cache's own) has its database context on the test's database, and its query of
+        // the page waits until the test lets it run
+        var connection = _db.Database.GetDbConnection();
+        var services = new ServiceCollection().AddLogging().AddDistributedMemoryCache().AddRecordCache();
+        services.AddScoped(_ =>
+            new RegistryContext(new DbContextOptionsBuilder<RegistryContext>().UseSqlite(connection).Options));
+        services.AddScoped<IJobIndexQuery>(sp =>
+        {
+            var query = new JobIndexQuery(sp.GetRequiredService<RegistryContext>());
+            var gated = new Mock<IJobIndexQuery>();
+            gated.Setup(q => q.QueryAsync(It.IsAny<JobIndexQueryFilter>(), It.IsAny<CancellationToken>()))
+                .Returns(async (JobIndexQueryFilter filter, CancellationToken token) =>
+                {
+                    started.TrySetResult();
+                    await release.Task;
+                    return await query.QueryAsync(filter, token);
+                });
+            return gated.Object;
+        });
+        services.AddScoped(sp => NewHistory(sp.GetRequiredService<IJobIndexQuery>(),
+            sp.GetRequiredService<IRecordCache>(), null, ownsDataset: false, canWrite: false));
+        await using var provider = services.BuildServiceProvider();
+
+        using var leaves = new CancellationTokenSource();
+        var leaving = provider.CreateAsyncScope();
+        var first = leaving.ServiceProvider.GetRequiredService<TaskHistory>()
+            .ListPageAsync(Org, Ds, null, null, 0, 50, leaves.Token);
+        await started.Task.WaitAsync(guard);
+        // Its miss is synchronous up to the point where it joins the computation in progress
+        await using var staying = provider.CreateAsyncScope();
+        var second = staying.ServiceProvider.GetRequiredService<TaskHistory>().ListPageAsync(Org, Ds, null, null, 0, 50);
+
+        await leaves.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => first);
+        await leaving.DisposeAsync();
+        release.SetResult();
+
+        (await second.WaitAsync(guard)).Items.ShouldHaveSingleItem().TaskId.ShouldBe("running");
     }
 
     [Test]

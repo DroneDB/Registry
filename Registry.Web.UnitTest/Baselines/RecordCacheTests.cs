@@ -14,6 +14,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Caching;
 using Registry.Web.Services.Ports;
+using Registry.Web.Test.Support;
 using Shouldly;
 using Entry = Registry.Ports.DroneDB.Entry;
 
@@ -58,7 +59,7 @@ public sealed class RecordCacheTests
     [Test]
     public async Task CacheReadFails_ComputesAndReturns()
     {
-        var cache = new RecordCache(new FailingCache(failReads: true), NullLogger<RecordCache>.Instance);
+        var cache = TestCaches.Records(new FailingCache(failReads: true));
 
         (await cache.GetOrCreateRecordAsync("k", _ => Task.FromResult(42), FiveMinutes)).ShouldBe(42);
     }
@@ -66,7 +67,7 @@ public sealed class RecordCacheTests
     [Test]
     public async Task CacheWriteFails_ReturnsTheComputedValue()
     {
-        var cache = new RecordCache(new FailingCache(failWrites: true), NullLogger<RecordCache>.Instance);
+        var cache = TestCaches.Records(new FailingCache(failWrites: true));
 
         (await cache.GetOrCreateRecordAsync("k", _ => Task.FromResult("v"), FiveMinutes)).ShouldBe("v");
     }
@@ -169,11 +170,13 @@ public sealed class RecordCacheTests
         var ddbManager = new Mock<IDdbManager>();
         ddbManager.Setup(m => m.Get("org", dataset.InternalRef)).Returns(ddb.Object);
 
-        var catalog = new OgcLayerCatalog(ddbManager.Object, utils.Object,
-            new RecordCache(store, NullLogger<RecordCache>.Instance), Mock.Of<IBuildArtifactResolver>(),
+        // The listing runs on the catalog of the cache's own scope: this one
+        var scopes = new TestScopes();
+        var catalog = scopes.Add(new OgcLayerCatalog(ddbManager.Object, utils.Object, TestCaches.Records(store, scopes),
+            Mock.Of<IBuildArtifactResolver>(),
             Mock.Of<IDdbWrapper>(), Mock.Of<IOgcCacheKeys>(k => k.ForAsync(It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string?>()) == Task.FromResult("layers-key")),
-            NullLogger<OgcLayerCatalog>.Instance);
+            NullLogger<OgcLayerCatalog>.Instance));
         return (catalog, ddb);
     }
 

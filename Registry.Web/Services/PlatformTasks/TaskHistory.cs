@@ -72,26 +72,33 @@ public sealed class TaskHistory
         {
             var filter = new JobIndexQueryFilter(orgSlug, dsSlug, toolId, state,
                 Skip: Math.Max(0, skip), Take: clampedTake);
-            var page = ForCaller(await ListedAsync(await _query.QueryAsync(filter, ct), dataset, ct), caller);
+            var rows = await _query.QueryAsync(filter, ct);
+            var page = ForCaller(await ListedAsync(rows, _waits.Find(rows, () => dataset.Ddb), ct), caller);
             return new TaskListPage(page, ETagOf(JsonSerializer.SerializeToUtf8Bytes(page), clampedTake));
         }
 
         // The cached payload is always the canonical page (first MaxTake rows) so that a
         // request with a small take cannot poison later requests asking for more rows. The builds that wait for files
         // are in it: an entry stops waiting when a file it waits for is added, which queues its build, a change of the
-        // dataset's tasks that removes the page.
-        var cachedBytes = await _cache.GetOrCreateBytesAsync(CacheCategories.TasksList(orgSlug, dsSlug),
-            async token =>
-            {
-                var filter = new JobIndexQueryFilter(orgSlug, dsSlug, toolId, state, Skip: 0, Take: MaxTake);
-                return JsonSerializer.SerializeToUtf8Bytes(
-                    await ListedAsync(await _query.QueryAsync(filter, token), dataset, token));
-            }, TasksListCacheOptions, ct);
+        // dataset's tasks that removes the page. The page is computed once for the concurrent readers, by the history of
+        // the cache's own scope: a reader that goes away first takes its scope (its database context) with it
+        var key = dataset.Key;
+        var cachedBytes = await _cache.GetOrCreateBytesAsync<TaskHistory>(CacheCategories.TasksList(orgSlug, dsSlug),
+            (history, token) => history.CanonicalPageAsync(orgSlug, dsSlug, key, token), TasksListCacheOptions, ct);
         var canonical = JsonSerializer.Deserialize<ListedTask[]>(cachedBytes) ?? [];
 
         // The tag of the page the caller gets: its actions are part of it
         var cachedPage = ForCaller(canonical.Length > clampedTake ? canonical[..clampedTake] : canonical, caller);
         return new TaskListPage(cachedPage, ETagOf(JsonSerializer.SerializeToUtf8Bytes(cachedPage), clampedTake));
+    }
+
+    // The canonical page (the first MaxTake rows, without filters) of the dataset, as every reader shares it: the rows
+    // without the caller's actions, serialized
+    private async Task<byte[]> CanonicalPageAsync(string orgSlug, string dsSlug, DatasetKey dataset, CancellationToken ct)
+    {
+        var rows = await _query.QueryAsync(new JobIndexQueryFilter(orgSlug, dsSlug, null, null, Skip: 0, Take: MaxTake),
+            ct);
+        return JsonSerializer.SerializeToUtf8Bytes(await ListedAsync(rows, _waits.Find(rows, dataset), ct));
     }
 
     /// <summary>
@@ -243,9 +250,8 @@ public sealed class TaskHistory
             MimeMapping.MimeUtility.GetMimeMapping(file), etag);
     }
 
-    private async Task<ListedTask[]> ListedAsync(JobIndex[] rows, DatasetAccess dataset, CancellationToken ct)
+    private async Task<ListedTask[]> ListedAsync(JobIndex[] rows, TasksWaitingForFiles waits, CancellationToken ct)
     {
-        var waits = _waits.Find(rows, () => dataset.Ddb);
         var names = await NamesOfAsync(rows.Select(j => j.CancelledBy), ct);
         // A build that waits its turn says which build of the dataset it waits behind, only while every worker of its
         // queue runs a job (BuildTurns); the Hub shows the text and does not compute the position

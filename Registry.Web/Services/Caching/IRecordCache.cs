@@ -30,6 +30,26 @@ public interface IRecordCache
     Task<byte[]> GetOrCreateBytesAsync(string key, Func<CancellationToken, Task<byte[]>> create,
         RecordCacheOptions options, CancellationToken ct = default);
 
+    /// <summary>
+    /// <see cref="GetOrCreateRecordAsync{T}(string, Func{CancellationToken, Task{T}}, RecordCacheOptions, CancellationToken)"/>
+    /// for a computation that needs scoped services (a database context, a dataset resolver, a layer catalog). The
+    /// computation is shared by the concurrent callers of the key and outlives the request of the caller that started it
+    /// when that caller goes away first: <paramref name="create"/> runs on the <typeparamref name="TService"/> of a scope
+    /// of its own, created for it and ended with it, and without the ambient context of that request (no user, no host).
+    /// It captures plain values only (slugs, ids, a resolved dataset record, a URL); whatever depends on the caller (its
+    /// access, its actions) is decided outside the computation.
+    /// </summary>
+    Task<T> GetOrCreateRecordAsync<TService, T>(string key, Func<TService, CancellationToken, Task<T>> create,
+        RecordCacheOptions options, CancellationToken ct = default) where TService : notnull;
+
+    /// <summary>
+    /// <see cref="GetOrCreateBytesAsync(string, Func{CancellationToken, Task{byte[]}}, RecordCacheOptions, CancellationToken)"/>
+    /// for a computation that needs scoped services: the rules of
+    /// <see cref="GetOrCreateRecordAsync{TService, T}(string, Func{TService, CancellationToken, Task{T}}, RecordCacheOptions, CancellationToken)"/>.
+    /// </summary>
+    Task<byte[]> GetOrCreateBytesAsync<TService>(string key, Func<TService, CancellationToken, Task<byte[]>> create,
+        RecordCacheOptions options, CancellationToken ct = default) where TService : notnull;
+
     /// <summary>Removes the record; a computation of it in progress is not stored.</summary>
     Task RemoveAsync(string key, CancellationToken ct = default);
 }

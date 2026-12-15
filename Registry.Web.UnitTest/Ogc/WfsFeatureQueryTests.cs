@@ -100,12 +100,13 @@ public class WfsFeatureQueryTests
     private WfsManager CreateWfs(HttpContext? http = null)
     {
         var access = new DatasetAccessResolver(_utils.Object, _auth.Object, _ddbManager.Object, TestPaths.Policy);
-        var records = Cache();
+        var scopes = new TestScopes();
+        var records = TestCaches.Records(scopes: scopes);
         var context = new HttpContextAccessor { HttpContext = http ?? new DefaultHttpContext() };
         var dependencies = new OgcManagerDependencies(access, _artifacts.Object, _wrapper.Object, _catalog.Object,
             records, context);
         return new WfsManager(
-            new WfsCapabilities(dependencies),
+            scopes.Add(new WfsCapabilities(dependencies)),
             new WfsSchema(dependencies, NullLogger<WfsSchema>.Instance),
             new WfsFeatureQuery(dependencies, NullLogger<WfsFeatureQuery>.Instance));
     }

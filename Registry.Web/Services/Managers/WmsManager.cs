@@ -41,117 +41,119 @@ public class WmsManager : OgcManagerBase
         _gate = gate ?? Services.Adapters.NativeWorkGate.Default;
     }
 
-    public async Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string version,
-        string? folderPath = null, CancellationToken ct = default)
+    public Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string version,
+        string? folderPath = null, CancellationToken ct = default) =>
+        CapabilitiesAsync<WmsManager>(orgSlug, dsSlug, $"caps-wms-v3-{version}", folderPath,
+            (wms, ddb, root, token) => wms.WriteCapabilitiesAsync(orgSlug, dsSlug, version, folderPath, ddb, root, token),
+            ct);
+
+    // The document of GetCapabilitiesAsync, written by the manager of the record cache's own scope
+    private async Task<string> WriteCapabilitiesAsync(string orgSlug, string dsSlug, string version, string? folderPath,
+        IDDB ddb, string root, CancellationToken token)
     {
-        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, $"caps-wms-v3-{version}", folderPath, ct);
-        return await Records.GetOrCreateRecordAsync(key, async token =>
+        var layers = await LayerCatalog.GetLayersAsync(orgSlug, dsSlug, folderPath, ct: token);
+        // A raster whose COG is gone since the layer list was cached is left out, like one never built: it must
+        // not fail the document of the other layers
+        var rasterLayers = layers.Where(l => l.EntryType == EntryType.GeoRaster && l.HasBuiltArtifact)
+            .Select(l => (Layer: l, Source: TryResolveRasterSource(ddb, l)))
+            .Where(r => r.Source != null)
+            .Select(r => (r.Layer, Source: r.Source!))
+            .ToList();
+        var totalBbox = AggregateBbox(rasterLayers.Select(r => r.Layer).ToList());
+        var baseUrl = ServiceUrl(root, orgSlug, dsSlug, "wms", folderPath);
+
+        var sb = new StringBuilder();
+        await using (var w = CreateXmlWriter(sb))
         {
-            var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, token);
-            var layers = await LayerCatalog.GetLayersAsync(orgSlug, dsSlug, folderPath, ct: token);
-            // A raster whose COG is gone since the layer list was cached is left out, like one never built: it must
-            // not fail the document of the other layers
-            var rasterLayers = layers.Where(l => l.EntryType == EntryType.GeoRaster && l.HasBuiltArtifact)
-                .Select(l => (Layer: l, Source: TryResolveRasterSource(ddb, l)))
-                .Where(r => r.Source != null)
-                .Select(r => (r.Layer, Source: r.Source!))
-                .ToList();
-            var totalBbox = AggregateBbox(rasterLayers.Select(r => r.Layer).ToList());
-            var baseUrl = GetServiceUrl(orgSlug, dsSlug, "wms", folderPath);
+            await w.WriteStartElementAsync(null, "WMS_Capabilities", NsWms);
+            w.WriteAttributeString("version", version);
+            await w.WriteAttributeStringAsync("xmlns", "xlink", null, NsXlink);
+            await w.WriteAttributeStringAsync("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
+            await w.WriteAttributeStringAsync("xsi", "schemaLocation", "http://www.w3.org/2001/XMLSchema-instance",
+                version == "1.3.0"
+                    ? "http://www.opengis.net/wms http://schemas.opengis.net/wms/1.3.0/capabilities_1_3_0.xsd"
+                    : "http://www.opengis.net/wms http://schemas.opengis.net/wms/1.1.1/capabilities_1_1_1.xsd");
 
-            var sb = new StringBuilder();
-            await using (var w = CreateXmlWriter(sb))
+            w.WriteStartElement("Service");
+            w.WriteElementString("Name", "WMS");
+            w.WriteElementString("Title", $"DroneDB WMS - {orgSlug}/{dsSlug}");
+            w.WriteElementString("Abstract", $"OGC Web Map Service for dataset {orgSlug}/{dsSlug}");
+            w.WriteStartElement("OnlineResource");
+            await w.WriteAttributeStringAsync("xlink", "type", NsXlink, "simple");
+            await w.WriteAttributeStringAsync("xlink", "href", NsXlink, baseUrl + "?");
+            await w.WriteEndElementAsync(); // OnlineResource
+            if (version == "1.3.0")
             {
-                await w.WriteStartElementAsync(null, "WMS_Capabilities", NsWms);
-                w.WriteAttributeString("version", version);
-                await w.WriteAttributeStringAsync("xmlns", "xlink", null, NsXlink);
-                await w.WriteAttributeStringAsync("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
-                await w.WriteAttributeStringAsync("xsi", "schemaLocation", "http://www.w3.org/2001/XMLSchema-instance",
-                    version == "1.3.0"
-                        ? "http://www.opengis.net/wms http://schemas.opengis.net/wms/1.3.0/capabilities_1_3_0.xsd"
-                        : "http://www.opengis.net/wms http://schemas.opengis.net/wms/1.1.1/capabilities_1_1_1.xsd");
+                // The largest image GetMap draws; WmsValidator refuses a larger WIDTH or HEIGHT (1.1.1 has no
+                // element for it)
+                var max = WmsValidator.MaxDim.ToString(CultureInfo.InvariantCulture);
+                w.WriteElementString("MaxWidth", max);
+                w.WriteElementString("MaxHeight", max);
+            }
+            await w.WriteEndElementAsync(); // Service
 
-                w.WriteStartElement("Service");
-                w.WriteElementString("Name", "WMS");
-                w.WriteElementString("Title", $"DroneDB WMS - {orgSlug}/{dsSlug}");
-                w.WriteElementString("Abstract", $"OGC Web Map Service for dataset {orgSlug}/{dsSlug}");
-                w.WriteStartElement("OnlineResource");
-                await w.WriteAttributeStringAsync("xlink", "type", NsXlink, "simple");
-                await w.WriteAttributeStringAsync("xlink", "href", NsXlink, baseUrl + "?");
-                await w.WriteEndElementAsync(); // OnlineResource
-                if (version == "1.3.0")
-                {
-                    // The largest image GetMap draws; WmsValidator refuses a larger WIDTH or HEIGHT (1.1.1 has no
-                    // element for it)
-                    var max = WmsValidator.MaxDim.ToString(CultureInfo.InvariantCulture);
-                    w.WriteElementString("MaxWidth", max);
-                    w.WriteElementString("MaxHeight", max);
-                }
-                await w.WriteEndElementAsync(); // Service
-
-                w.WriteStartElement("Capability");
-                w.WriteStartElement("Request");
-                foreach (var req in Requests)
-                {
-                    w.WriteStartElement(req);
-                    foreach (var format in FormatsOf(req))
-                        w.WriteElementString("Format", format);
-                    WriteWmsDcp(w, baseUrl);
-                    await w.WriteEndElementAsync();
-                }
-                await w.WriteEndElementAsync(); // Request
-
-                w.WriteStartElement("Exception");
-                w.WriteElementString("Format", "XML");
+            w.WriteStartElement("Capability");
+            w.WriteStartElement("Request");
+            foreach (var req in Requests)
+            {
+                w.WriteStartElement(req);
+                foreach (var format in FormatsOf(req))
+                    w.WriteElementString("Format", format);
+                WriteWmsDcp(w, baseUrl);
                 await w.WriteEndElementAsync();
+            }
+            await w.WriteEndElementAsync(); // Request
 
-                // Aggregated root layer
+            w.WriteStartElement("Exception");
+            w.WriteElementString("Format", "XML");
+            await w.WriteEndElementAsync();
+
+            // Aggregated root layer
+            w.WriteStartElement("Layer");
+            w.WriteAttributeString("queryable", "1");
+            w.WriteElementString("Title", $"{orgSlug}/{dsSlug}");
+            // The CRSs GetMap renders, from the list it validates against
+            foreach (var crs in WmsValidator.SupportedCrs)
+                w.WriteElementString(version == "1.3.0" ? "CRS" : "SRS", crs);
+
+            if (totalBbox != null)
+                WriteBbox(w, version, totalBbox);
+
+            foreach (var (layer, source) in rasterLayers)
+            {
                 w.WriteStartElement("Layer");
                 w.WriteAttributeString("queryable", "1");
-                w.WriteElementString("Title", $"{orgSlug}/{dsSlug}");
-                // The CRSs GetMap renders, from the list it validates against
-                foreach (var crs in WmsValidator.SupportedCrs)
-                    w.WriteElementString(version == "1.3.0" ? "CRS" : "SRS", crs);
+                w.WriteElementString("Name", layer.Name);
+                w.WriteElementString("Title", layer.Title);
+                if (layer.BboxWgs84 != null)
+                    WriteBbox(w, version, layer.BboxWgs84);
 
-                if (totalBbox != null)
-                    WriteBbox(w, version, totalBbox);
+                // Always advertise the default style. A spectral-index style is advertised per layer only when
+                // libddb lists it for the raster (IRasterIndexCatalog: the same list GetMap enforces), so the
+                // advertised contract matches what the server accepts (CITE "each-style" tests would
+                // otherwise fail on RGB orthophotos).
+                w.WriteStartElement("Style");
+                w.WriteElementString("Name", "default");
+                w.WriteElementString("Title", "Default natural color");
+                await w.WriteEndElementAsync();
 
-                foreach (var (layer, source) in rasterLayers)
+                foreach (var idx in await GetIndexesAsync(layer, source, token))
                 {
-                    w.WriteStartElement("Layer");
-                    w.WriteAttributeString("queryable", "1");
-                    w.WriteElementString("Name", layer.Name);
-                    w.WriteElementString("Title", layer.Title);
-                    if (layer.BboxWgs84 != null)
-                        WriteBbox(w, version, layer.BboxWgs84);
-
-                    // Always advertise the default style. A spectral-index style is advertised per layer only when
-                    // libddb lists it for the raster (IRasterIndexCatalog: the same list GetMap enforces), so the
-                    // advertised contract matches what the server accepts (CITE "each-style" tests would
-                    // otherwise fail on RGB orthophotos).
                     w.WriteStartElement("Style");
-                    w.WriteElementString("Name", "default");
-                    w.WriteElementString("Title", "Default natural color");
-                    await w.WriteEndElementAsync();
-
-                    foreach (var idx in await GetIndexesAsync(layer, source, token))
-                    {
-                        w.WriteStartElement("Style");
-                        w.WriteElementString("Name", idx);
-                        w.WriteElementString("Title", $"{idx} spectral index");
-                        await w.WriteEndElementAsync();
-                    }
+                    w.WriteElementString("Name", idx);
+                    w.WriteElementString("Title", $"{idx} spectral index");
                     await w.WriteEndElementAsync();
                 }
-                await w.WriteEndElementAsync(); // root Layer
-                await w.WriteEndElementAsync(); // Capability
-                await w.WriteEndElementAsync(); // WMS_Capabilities
-                await w.WriteEndDocumentAsync();
+                await w.WriteEndElementAsync();
             }
+            await w.WriteEndElementAsync(); // root Layer
+            await w.WriteEndElementAsync(); // Capability
+            await w.WriteEndElementAsync(); // WMS_Capabilities
+            await w.WriteEndDocumentAsync();
+        }
 
-            var xml = Utf8XmlDecl + Regex.Replace(sb.ToString(), @"^\s*<\?xml[^?]*\?>\s*", "");
-            return xml;
-        }, CapabilitiesCache, ct);
+        var xml = Utf8XmlDecl + Regex.Replace(sb.ToString(), @"^\s*<\?xml[^?]*\?>\s*", "");
+        return xml;
     }
 
     /// <summary>The formats GetCapabilities lists for a request; for GetFeatureInfo every format it answers, the list

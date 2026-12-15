@@ -43,6 +43,13 @@ internal sealed class OgcContractWorld
     public OgcManagerDependencies Dependencies { get; }
     public RasterInfoCache RasterInfo { get; }
     public IRecordCache Records { get; }
+
+    /// <summary>
+    /// What the shared computations of <see cref="Records"/> run on in their own scope: the layer catalog and the managers
+    /// the world builds (the last one of each type); add a manager built otherwise.
+    /// </summary>
+    public TestScopes Scopes { get; } = new();
+
     public DefaultHttpContext Http { get; } = new();
 
     /// <param name="rasterPaths">The built rasters of the dataset (<see cref="Layer"/> when none is given), each over
@@ -120,9 +127,9 @@ internal sealed class OgcContractWorld
             It.IsAny<int[]?>(), It.IsAny<string?>(), It.IsAny<uint?>())).Returns(Tiff);
 
         IDistributedCache store = TestCaches.MemoryStore();
-        Records = TestCaches.Records(store);
-        var catalog = new OgcLayerCatalog(ddbManager.Object, utils.Object, Records, artifacts.Object, Wrapper.Object,
-            TestCaches.OgcKeys(store), NullLogger<OgcLayerCatalog>.Instance);
+        Records = TestCaches.Records(store, Scopes);
+        var catalog = Scopes.Add(new OgcLayerCatalog(ddbManager.Object, utils.Object, Records, artifacts.Object,
+            Wrapper.Object, TestCaches.OgcKeys(store), NullLogger<OgcLayerCatalog>.Instance));
         Dependencies = new OgcManagerDependencies(
             new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
             artifacts.Object, Wrapper.Object, catalog, Records, new HttpContextAccessor { HttpContext = Http });
@@ -163,28 +170,28 @@ internal sealed class OgcContractWorld
 
     private static string HashOf(string path) => path == Layer ? "hash-ortho" : $"hash-{path}";
 
-    public WmtsManager Wmts() => new(Dependencies, NullLogger<WmtsManager>.Instance,
-        new OgcRasterTileSource(NewCacheManager()));
+    public WmtsManager Wmts() => Scopes.Add(new WmtsManager(Dependencies, NullLogger<WmtsManager>.Instance,
+        new OgcRasterTileSource(NewCacheManager())));
 
     /// <param name="logger">What the manager logs (none when not given).</param>
     /// <param name="cacheLogger">What its render cache logs (none when not given).</param>
     public WmsManager Wms(Microsoft.Extensions.Logging.ILogger<WmsManager>? logger = null,
         Microsoft.Extensions.Logging.ILogger<CacheManager>? cacheLogger = null) =>
-        new(Dependencies, logger ?? NullLogger<WmsManager>.Instance, NewCacheManager(cacheLogger),
-            new RasterIndexCatalog(RasterInfo, NullLogger<RasterIndexCatalog>.Instance));
+        Scopes.Add(new WmsManager(Dependencies, logger ?? NullLogger<WmsManager>.Instance, NewCacheManager(cacheLogger),
+            new RasterIndexCatalog(RasterInfo, NullLogger<RasterIndexCatalog>.Instance)));
 
-    public WcsCoverageService WcsService(int? maxPixels = null) => new(Dependencies, RasterInfo,
-        Microsoft.Extensions.Options.Options.Create(maxPixels is { } max
+    public WcsCoverageService WcsService(int? maxPixels = null) => Scopes.Add(new WcsCoverageService(Dependencies,
+        RasterInfo, Microsoft.Extensions.Options.Options.Create(maxPixels is { } max
             ? new DownloadOptions { MaxWcsCoverageSizePixels = max }
-            : new DownloadOptions()), NullLogger<WcsCoverageService>.Instance);
+            : new DownloadOptions()), NullLogger<WcsCoverageService>.Instance));
 
     public WcsManager Wcs(int? maxPixels = null)
     {
         var service = WcsService(maxPixels);
         return new WcsManager([
-            new WcsProtocol10Handler(service, Records),
-            new WcsProtocol11Handler(service, Records),
-            new WcsProtocol20Handler(service, Records)
+            new WcsProtocol10Handler(service),
+            new WcsProtocol11Handler(service),
+            new WcsProtocol20Handler(service)
         ]);
     }
 

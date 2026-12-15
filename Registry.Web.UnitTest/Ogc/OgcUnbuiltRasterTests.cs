@@ -51,6 +51,7 @@ public class OgcUnbuiltRasterTests
     private Mock<IDDB> _ddb = null!;
     private OgcRasterTileSource _tiles = null!;
     private OgcManagerDependencies _dependencies = null!;
+    private TestScopes _scopes = null!;
     private CacheManager _cacheManager = null!;
 
     private static Entry RasterEntry(string path, string hash) => new()
@@ -93,11 +94,14 @@ public class OgcUnbuiltRasterTests
             It.IsAny<int[]?>(), It.IsAny<string?>(), It.IsAny<uint?>())).Returns(RenderedPng);
 
         IDistributedCache store = TestCaches.MemoryStore();
-        var catalog = new OgcLayerCatalog(ddbManager.Object, utils.Object, TestCaches.Records(store), _artifacts.Object,
-            _wrapper.Object, TestCaches.OgcKeys(store), NullLogger<OgcLayerCatalog>.Instance);
+        // The shared computations run on the catalog and the manager under test
+        _scopes = new TestScopes();
+        var records = TestCaches.Records(store, _scopes);
+        var catalog = _scopes.Add(new OgcLayerCatalog(ddbManager.Object, utils.Object, records, _artifacts.Object,
+            _wrapper.Object, TestCaches.OgcKeys(store), NullLogger<OgcLayerCatalog>.Instance));
         _dependencies = new OgcManagerDependencies(
             new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
-            _artifacts.Object, _wrapper.Object, catalog, TestCaches.Records(store),
+            _artifacts.Object, _wrapper.Object, catalog, records,
             new HttpContextAccessor { HttpContext = new DefaultHttpContext() });
 
         _cacheManager = new CacheManager(store, NullLogger<CacheManager>.Instance,
@@ -114,16 +118,17 @@ public class OgcUnbuiltRasterTests
         var indexes = new Mock<IRasterIndexCatalog>();
         indexes.Setup(i => i.GetAsync(It.IsAny<string>(), It.IsAny<RasterSource>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        return new WmsManager(_dependencies, NullLogger<WmsManager>.Instance, _cacheManager, indexes.Object);
+        return _scopes.Add(new WmsManager(_dependencies, NullLogger<WmsManager>.Instance, _cacheManager, indexes.Object));
     }
 
-    private WmtsManager CreateWmts() => new(_dependencies, NullLogger<WmtsManager>.Instance, _tiles);
+    private WmtsManager CreateWmts() => _scopes.Add(new WmtsManager(_dependencies, NullLogger<WmtsManager>.Instance, _tiles));
 
     private OgcApiTilesManager CreateOgcApiTiles() => new(_dependencies, _tiles);
 
-    private WcsCoverageService CreateWcs() => new(_dependencies, new RasterInfoCache(_wrapper.Object, TestCaches.Records()),
+    private WcsCoverageService CreateWcs() => _scopes.Add(new WcsCoverageService(_dependencies,
+        new RasterInfoCache(_wrapper.Object, TestCaches.Records()),
         Microsoft.Extensions.Options.Options.Create(new Registry.Web.Models.Configuration.DownloadOptions()),
-        NullLogger<WcsCoverageService>.Instance);
+        NullLogger<WcsCoverageService>.Instance));
 
     private static IEnumerable<string> Values(string xml, string localName) =>
         XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == localName).Select(e => e.Value);

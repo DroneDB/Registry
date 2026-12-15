@@ -50,14 +50,7 @@ public class OgcLayerCatalogTests
         _utils.Setup(u => u.GetDatasetAsync(Org, Ds, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(dataset);
         _ddbManager.Setup(m => m.Get(Org, dataset.InternalRef)).Returns(_ddb.Object);
 
-        _catalog = new OgcLayerCatalog(
-            _ddbManager.Object,
-            _utils.Object,
-            TestCaches.Records(_cache),
-            _artifacts.Object,
-            _wrapper.Object,
-            TestCaches.OgcKeys(_cache),
-            NullLogger<OgcLayerCatalog>.Instance);
+        _catalog = CatalogWith(TestCaches.OgcKeys(_cache));
     }
 
     private const string EntryHash = "h1";
@@ -332,8 +325,13 @@ public class OgcLayerCatalogTests
         await Should.NotThrowAsync(() => CatalogWith(_keys.Object).InvalidateAsync(Org, Ds));
     }
 
-    private OgcLayerCatalog CatalogWith(IOgcCacheKeys keys) => new(_ddbManager.Object, _utils.Object, TestCaches.Records(_cache),
-        _artifacts.Object, _wrapper.Object, keys, NullLogger<OgcLayerCatalog>.Instance);
+    // The listings run on the catalog of the cache's own scope: the one built here
+    private OgcLayerCatalog CatalogWith(IOgcCacheKeys keys)
+    {
+        var scopes = new TestScopes();
+        return scopes.Add(new OgcLayerCatalog(_ddbManager.Object, _utils.Object, TestCaches.Records(_cache, scopes),
+            _artifacts.Object, _wrapper.Object, keys, NullLogger<OgcLayerCatalog>.Instance));
+    }
 
     [Test]
     public async Task ResolveAsync_ExactMatch_ReturnsInnerLayer()

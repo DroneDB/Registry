@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -87,32 +86,32 @@ public class TaskWaitingForFilesTests
     private BuildTaskWaits Waits(IDdbManager? ddbManager = null) =>
         TestJobs.BuildTaskWaits(_db, _builds.Object, ddbManager);
 
-    private TaskHistory History(IRecordCache? cache = null)
+    // The canonical page is the one every reader of the dataset shares: cached, and computed by the history of the
+    // cache's own scope, which opens the index by the dataset's key; a filtered page is read with the request's dataset
+    private TaskHistory History(bool canonical = false)
     {
+        Func<IDDB> open = () =>
+        {
+            _opened++;
+            return _ddb.Object;
+        };
         var access = new Mock<IDatasetAccessResolver>();
         access.Setup(a => a.ResolveAsync("org", "ds", PermissionMatrix.DatasetRead, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new DatasetAccess(
-                new Dataset { Slug = "ds", Organization = new Organization { Slug = "org" } },
-                () =>
-                {
-                    _opened++;
-                    return _ddb.Object;
-                }));
+                new Dataset { Slug = "ds", Organization = new Organization { Slug = "org" } }, open));
+        var indexes = new Mock<IDdbManager>();
+        indexes.Setup(m => m.Open("org", It.IsAny<Guid>())).Returns(open);
         var auth = new Mock<IAuthManager>();
-        return new TaskHistory(new JobIndexQuery(_db), cache ?? Mock.Of<IRecordCache>(),
+        var scopes = new TestScopes();
+        return scopes.Add(new TaskHistory(new JobIndexQuery(_db),
+            canonical ? TestCaches.Records(scopes: scopes) : Mock.Of<IRecordCache>(),
             new TaskAuthorizer(access.Object, new JobIndexQuery(_db), auth.Object), null!,
-            new TaskListWaits(Waits(), TestJobs.BuildTurns()),
-            TestSettings.Options<ProcessingPlatformSettings>(new AppSettings()));
+            new TaskListWaits(Waits(indexes.Object), TestJobs.BuildTurns()),
+            TestSettings.Options<ProcessingPlatformSettings>(new AppSettings())));
     }
 
-    private static IRecordCache RecordCache() =>
-        new ServiceCollection().AddLogging().AddDistributedMemoryCache().AddRecordCache().BuildServiceProvider()
-            .GetRequiredService<IRecordCache>();
-
-    // The canonical page (no filter: what the dataset's Tasks tab asks for) is cached; a filtered one is not
     private async Task<Models.DTO.TaskSummaryDto[]> ListAsync(bool canonical) =>
-        (await (canonical ? History(RecordCache()) : History())
-            .ListPageAsync("org", "ds", canonical ? null : "build", null, 0, 50)).Items;
+        (await History(canonical).ListPageAsync("org", "ds", canonical ? null : "build", null, 0, 50)).Items;
 
     [TestCase(true)]
     [TestCase(false)]

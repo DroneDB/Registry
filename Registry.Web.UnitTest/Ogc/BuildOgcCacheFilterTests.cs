@@ -21,6 +21,7 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Test.Support;
 using Shouldly;
 using Entry = Registry.Ports.DroneDB.Entry;
 
@@ -68,8 +69,9 @@ public class BuildOgcCacheFilterTests
         // The catalog and the filter share the cache, as the web host and the processing node do
         IDistributedCache store = TestCaches.MemoryStore();
         var keys = TestCaches.OgcKeys(store);
-        _catalog = new OgcLayerCatalog(ddbManager.Object, datasets.Object, TestCaches.Records(store), _artifacts.Object,
-            Mock.Of<IDdbWrapper>(), keys, NullLogger<OgcLayerCatalog>.Instance);
+        var scopes = new TestScopes();
+        _catalog = scopes.Add(new OgcLayerCatalog(ddbManager.Object, datasets.Object, TestCaches.Records(store, scopes),
+            _artifacts.Object, Mock.Of<IDdbWrapper>(), keys, NullLogger<OgcLayerCatalog>.Instance));
 
         _filter = new BuildOgcCacheFilter(keys, NullLogger<BuildOgcCacheFilter>.Instance);
     }

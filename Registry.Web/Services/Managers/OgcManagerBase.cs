@@ -67,24 +67,47 @@ public abstract class OgcManagerBase
     /// localhost URL if there is no ambient HTTP context (e.g. unit tests).
     /// The returned string never ends with '?' - callers append their own query string.
     /// </summary>
-    protected string GetServiceUrl(string orgSlug, string dsSlug, string service, string? folderPath = null)
+    protected string GetServiceUrl(string orgSlug, string dsSlug, string service, string? folderPath = null) =>
+        ServiceUrl(ServiceRoot(), orgSlug, dsSlug, service, folderPath);
+
+    /// <summary>The scheme, host and path base of the current request ("http://localhost" without one).</summary>
+    protected string ServiceRoot()
     {
         var ctx = HttpContext?.HttpContext;
-        string baseUrl;
-        if (ctx != null)
-        {
-            var req = ctx.Request;
-            var pathBase = req.PathBase.HasValue ? req.PathBase.Value : string.Empty;
-            baseUrl = $"{req.Scheme}://{req.Host}{pathBase}";
-        }
-        else
-        {
-            baseUrl = "http://localhost";
-        }
+        if (ctx == null)
+            return "http://localhost";
+
+        var req = ctx.Request;
+        var pathBase = req.PathBase.HasValue ? req.PathBase.Value : string.Empty;
+        return $"{req.Scheme}://{req.Host}{pathBase}";
+    }
+
+    /// <summary>The URL of the OGC <paramref name="service"/> of a dataset under <paramref name="root"/> (<see cref="ServiceRoot"/>).</summary>
+    protected static string ServiceUrl(string root, string orgSlug, string dsSlug, string service, string? folderPath)
+    {
         var path = $"/orgs/{orgSlug}/ds/{dsSlug}/{service}";
         if (!string.IsNullOrEmpty(folderPath))
             path += "/p/" + folderPath.TrimStart('/');
-        return baseUrl + path;
+        return root + path;
+    }
+
+    /// <summary>
+    /// A capabilities document of the dataset (<paramref name="kind"/>, <paramref name="detail"/>), cached for every
+    /// reader of the dataset (<see cref="CapabilitiesCache"/>). The caller's access is checked first, outside the
+    /// cache. The document is written once for the concurrent readers by <paramref name="write"/>, with the
+    /// <typeparamref name="TManager"/> of the cache's own scope (a reader that goes away first takes its scope with it),
+    /// the index of the dataset and the <see cref="ServiceRoot"/> of this request, taken before; <paramref name="write"/>
+    /// captures plain values only.
+    /// </summary>
+    protected async Task<string> CapabilitiesAsync<TManager>(string orgSlug, string dsSlug, string kind, string? detail,
+        Func<TManager, IDDB, string, CancellationToken, Task<string>> write, CancellationToken ct)
+        where TManager : OgcManagerBase
+    {
+        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, kind, detail, ct);
+        var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
+        var root = ServiceRoot();
+        return await Records.GetOrCreateRecordAsync<TManager, string>(key,
+            (manager, token) => write(manager, ddb, root, token), CapabilitiesCache, ct);
     }
 
     protected async Task<(Registry.Web.Data.Models.Dataset ds, IDDB ddb)> ResolveAsync(string orgSlug, string dsSlug,

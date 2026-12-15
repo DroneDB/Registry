@@ -19,7 +19,8 @@ namespace Registry.Web.Services.Adapters;
 
 /// <summary>
 /// Enumerates entries via <see cref="IDdbManager"/> and projects them to OGC layer descriptors.
-/// Cached 5 minutes under a generation-scoped key (<see cref="IOgcCacheKeys"/>).
+/// Cached 5 minutes under a generation-scoped key (<see cref="IOgcCacheKeys"/>). The list is computed once for the
+/// concurrent readers of a dataset, by the catalog of the record cache's own scope.
 /// </summary>
 public class OgcLayerCatalog : IOgcLayerCatalog
 {
@@ -75,8 +76,8 @@ public class OgcLayerCatalog : IOgcLayerCatalog
         CancellationToken ct)
     {
         var key = await _keys.ForAsync(orgSlug, dsSlug, "layers", folderPath, ct);
-        return await _records.GetOrCreateRecordAsync(key, token => ListLayersAsync(orgSlug, dsSlug, folderPath, token),
-            LayersCache, ct);
+        return await _records.GetOrCreateRecordAsync<OgcLayerCatalog, List<OgcLayerDto>>(key,
+            (catalog, token) => catalog.ListLayersAsync(orgSlug, dsSlug, folderPath, token), LayersCache, ct);
     }
 
     private async Task<List<OgcLayerDto>> ListLayersAsync(string orgSlug, string dsSlug, string? folderPath,

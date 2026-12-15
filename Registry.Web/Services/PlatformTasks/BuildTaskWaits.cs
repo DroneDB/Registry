@@ -82,6 +82,13 @@ public sealed class BuildTaskWaits
     }
 
     /// <summary>
+    /// The tasks of <paramref name="tasks"/>, all of <paramref name="dataset"/>, that wait for files. Its index is opened
+    /// only when one of them can wait, and never created: a dataset whose folder is gone leaves its tasks as they are.
+    /// </summary>
+    public TasksWaitingForFiles Find(IReadOnlyCollection<JobIndex> tasks, DatasetKey dataset) =>
+        Find(tasks, () => _ddbManager.Open(dataset.OrgSlug, dataset.InternalRef));
+
+    /// <summary>
     /// The tasks of <paramref name="tasks"/>, of any datasets, that wait for files: one query for the datasets of the
     /// tasks that can wait, and each of their indexes opened once.
     /// </summary>

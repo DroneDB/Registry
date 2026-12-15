@@ -85,7 +85,8 @@ public class OgcContractFixtureTests
         var indexes = new Mock<IRasterIndexCatalog>();
         indexes.Setup(i => i.GetAsync(It.IsAny<string>(), It.IsAny<RasterSource>(), It.IsAny<System.Threading.CancellationToken>()))
             .ReturnsAsync([]);
-        var wms = new WmsManager(d, NullLogger<WmsManager>.Instance, Mock.Of<Registry.Ports.ICacheManager>(), indexes.Object);
+        var wms = world.Scopes.Add(new WmsManager(d, NullLogger<WmsManager>.Instance, Mock.Of<Registry.Ports.ICacheManager>(),
+            indexes.Object));
         if (XDocument.Parse(await wms.GetCapabilitiesAsync("org", "ds", "1.3.0")).Descendants()
             .Any(e => e.Name.LocalName == "Name" && e.Value == path)) served.Add("wms");
 
@@ -94,7 +95,7 @@ public class OgcContractFixtureTests
             raster ? "image/png" : WmtsConformance.VectorFormat);
         if (tile.SequenceEqual(raster ? OgcContractWorld.Png : OgcContractWorld.Mvt)) served.Add("wmts");
 
-        var wfs = new WfsManager(new WfsCapabilities(d), null!, null!);
+        var wfs = new WfsManager(world.Scopes.Add(new WfsCapabilities(d)), null!, null!);
         if (XDocument.Parse(await wfs.GetCapabilitiesAsync("org", "ds")).Descendants()
             .Any(e => e.Name.LocalName == "FeatureType")) served.Add("wfs");
 

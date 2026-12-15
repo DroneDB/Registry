@@ -10,7 +10,6 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO.Ogc;
 using Registry.Web.Utilities.Ogc;
-using Registry.Web.Services.Caching;
 
 namespace Registry.Web.Services.Managers.Wcs;
 
@@ -24,7 +23,6 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     public string Version => "1.0.0";
 
     private readonly WcsCoverageService _svc;
-    private readonly IRecordCache _records;
 
     // The parameter that names the coverage in WCS 1.0, the locator of every refusal about it
     private const string CoverageParameter = "COVERAGE";
@@ -34,23 +32,16 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
     private const string NsXlink = "http://www.w3.org/1999/xlink";
     private const string NsXsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Utf8XmlDecl = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
-    private static readonly RecordCacheOptions CapabilitiesCache = RecordCacheOptions.For(TimeSpan.FromMinutes(5));
 
-    public WcsProtocol10Handler(WcsCoverageService svc, IRecordCache records)
+    public WcsProtocol10Handler(WcsCoverageService svc)
     {
         _svc = svc;
-        _records = records;
     }
 
-    public async Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string? folderPath,
-        CancellationToken ct = default)
-    {
-        var key = await _svc.CacheKeyAsync(orgSlug, dsSlug, "caps-wcs10-v1", folderPath, ct);
-        return await _records.GetOrCreateRecordAsync(key, async token =>
+    public Task<string> GetCapabilitiesAsync(string orgSlug, string dsSlug, string? folderPath,
+        CancellationToken ct = default) =>
+        _svc.CapabilitiesDocumentAsync(orgSlug, dsSlug, folderPath, "caps-wcs10-v1", async (layers, baseUrl) =>
         {
-            var (_, layers) = await _svc.GetCoveragesAsync(orgSlug, dsSlug, folderPath, token);
-            var baseUrl = _svc.GetBaseUrl(orgSlug, dsSlug, folderPath);
-
             var sb = new StringBuilder();
             await using (var w = XmlWriter.Create(sb,
                 new XmlWriterSettings { Indent = true, Async = true, OmitXmlDeclaration = true }))
@@ -116,8 +107,7 @@ public sealed class WcsProtocol10Handler : IWcsProtocolHandler
             }
             var xml = Utf8XmlDecl + StripDeclaration(sb.ToString());
             return xml;
-        }, CapabilitiesCache, ct);
-    }
+        }, ct);
 
     public async Task<string> DescribeCoverageAsync(string orgSlug, string dsSlug, string coverageIds,
         CancellationToken ct = default)

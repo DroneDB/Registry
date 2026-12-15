@@ -5,9 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Registry.Web.Services.Adapters;
 
 /// <summary>
-/// The one place a singleton (a Hangfire filter, the enqueuer, a startup tool) asks the container for a scoped service
-/// for the length of one piece of work: the scope is made and ended here, so the callers neither hold a scope nor ask the
-/// provider themselves.
+/// The one place a singleton (a Hangfire filter, the enqueuer, a startup tool, the record cache's shared computations)
+/// asks the container for a scoped service for the length of one piece of work: the scope is made and ended here, so the
+/// callers neither hold a scope nor ask the provider themselves.
 /// </summary>
 internal static class ScopedServices
 {

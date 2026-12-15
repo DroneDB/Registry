@@ -3,8 +3,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Caching;
@@ -14,14 +16,16 @@ public sealed class RecordCache : IRecordCache
 {
     private readonly IDistributedCache _cache;
     private readonly ILogger<RecordCache> _logger;
+    private readonly IServiceScopeFactory _scopes;
 
     // What a flight hands to every caller of the key: the value as computed or read
     private readonly SingleFlight<object?> _flights = new();
 
-    public RecordCache(IDistributedCache cache, ILogger<RecordCache> logger)
+    public RecordCache(IDistributedCache cache, ILogger<RecordCache> logger, IServiceScopeFactory scopes)
     {
         _cache = cache;
         _logger = logger;
+        _scopes = scopes;
     }
 
     public async Task<T> GetOrCreateRecordAsync<T>(string key, Func<CancellationToken, Task<T>> create,
@@ -54,6 +58,21 @@ public sealed class RecordCache : IRecordCache
             }, ct);
 
         return (byte[])value!;
+    }
+
+    public Task<T> GetOrCreateRecordAsync<TService, T>(string key, Func<TService, CancellationToken, Task<T>> create,
+        RecordCacheOptions options, CancellationToken ct = default) where TService : notnull
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        return GetOrCreateRecordAsync(key, token => InOwnScopeAsync(create, token), options, ct);
+    }
+
+    public Task<byte[]> GetOrCreateBytesAsync<TService>(string key,
+        Func<TService, CancellationToken, Task<byte[]>> create, RecordCacheOptions options,
+        CancellationToken ct = default) where TService : notnull
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        return GetOrCreateBytesAsync(key, token => InOwnScopeAsync(create, token), options, ct);
     }
 
     public async Task RemoveAsync(string key, CancellationToken ct = default)
@@ -94,6 +113,23 @@ public sealed class RecordCache : IRecordCache
 
             return value;
         }, ct);
+    }
+
+    // A shared computation outlives the request of the caller that started it when that caller leaves first (the flight
+    // goes on for the callers still waiting), and that request's scope is disposed then. So the computation runs in a
+    // scope of its own, disposed when it ends, and without the execution context of that request: no ambient request
+    // (HttpContext, the user), no ambient token of a native call, so nothing it does depends on which caller started it
+    private Task<T> InOwnScopeAsync<TService, T>(Func<TService, CancellationToken, Task<T>> create,
+        CancellationToken ct) where TService : notnull
+    {
+        Task<T> Start() => Task.Run(() => _scopes.RunAsync<TService, T>(service => create(service, ct)),
+            CancellationToken.None);
+
+        // A flow suppressed already (a caller that suppressed it) cannot be suppressed again
+        if (ExecutionContext.IsFlowSuppressed())
+            return Start();
+        using (ExecutionContext.SuppressFlow())
+            return Start();
     }
 
     private async Task<(bool Ok, object? Value)> TryReadAsync(string key, Func<byte[], (bool Ok, object? Value)> read,

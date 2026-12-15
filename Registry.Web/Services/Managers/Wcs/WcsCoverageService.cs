@@ -108,11 +108,27 @@ public class WcsCoverageService : OgcManagerBase
         string orgSlug, string dsSlug, string? folderPath, CancellationToken ct = default)
     {
         var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
-        var layers = (await LayerCatalog.GetLayersAsync(orgSlug, dsSlug, folderPath, ct: ct))
-            .Where(l => l.EntryType == EntryType.GeoRaster && l.HasBuiltArtifact && l.BboxWgs84 != null)
-            .ToList();
-        return (ddb, layers);
+        return (ddb, await CoverageLayersAsync(orgSlug, dsSlug, folderPath, ct));
     }
+
+    // The coverages of GetCoveragesAsync: the built rasters with a WGS84 box
+    private async Task<IReadOnlyList<OgcLayerDto>> CoverageLayersAsync(string orgSlug, string dsSlug, string? folderPath,
+        CancellationToken ct) =>
+        (await LayerCatalog.GetLayersAsync(orgSlug, dsSlug, folderPath, ct: ct))
+        .Where(l => l.EntryType == EntryType.GeoRaster && l.HasBuiltArtifact && l.BboxWgs84 != null)
+        .ToList();
+
+    /// <summary>
+    /// The capabilities document of a WCS version (<paramref name="kind"/>), cached for every reader of the dataset:
+    /// <paramref name="write"/> writes it from the coverages, listed by the service of the record cache's own scope, and
+    /// the base URL of this request (<see cref="OgcManagerBase"/>'s capabilities rules). <paramref name="write"/>
+    /// captures plain values only.
+    /// </summary>
+    public Task<string> CapabilitiesDocumentAsync(string orgSlug, string dsSlug, string? folderPath, string kind,
+        Func<IReadOnlyList<OgcLayerDto>, string, Task<string>> write, CancellationToken ct = default) =>
+        CapabilitiesAsync<WcsCoverageService>(orgSlug, dsSlug, kind, folderPath,
+            async (wcs, _, root, token) => await write(await wcs.CoverageLayersAsync(orgSlug, dsSlug, folderPath, token),
+                ServiceUrl(root, orgSlug, dsSlug, "wcs", folderPath)), ct);
 
     /// <summary>Resolve a single coverage by id. Throws <see cref="Registry.Web.Exceptions.OgcException"/>
     /// with code <c>NoSuchCoverage</c> when the id is unknown.</summary>

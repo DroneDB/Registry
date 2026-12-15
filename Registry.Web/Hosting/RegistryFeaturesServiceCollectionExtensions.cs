@@ -224,6 +224,8 @@ public static class RegistryFeaturesServiceCollectionExtensions
     {
         services.AddScoped<OgcManagerDependencies>();
         services.AddScoped<IOgcLayerCatalog, OgcLayerCatalog>();
+        // The catalog the record cache's own scope lists the layers with (the catalog keeps no state of its own)
+        services.AddScoped<OgcLayerCatalog>();
         services.AddScoped<IOgcRasterTileSource, OgcRasterTileSource>();
         services.AddScoped<RasterInfoCache>();
         services.AddScoped<IRasterIndexCatalog, RasterIndexCatalog>();
