@@ -1,7 +1,7 @@
 # libddb contract fixtures vendored from DroneDB. Do not edit the vendored files:
 # run Registry.Adapters.Testing/update-contract.sh <DroneDB clone> <commit> instead.
 repository: https://github.com/DroneDB/DroneDB
-commit: cc0892c4cc8e1bd84f84ca3ec07f44dff6dc145c
+commit: acefb8a15ed3fb697cd2ec45b4c3afc345411f66
 path: tests/contract
 # sha256 and path relative to Contract/ (sha256sum format), one line per vendored file
 b682f3b0fdec6bd39a58cf03d34f3acc1278c777c1449075f9681a7dc5a27517  README.md
