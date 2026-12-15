@@ -1,20 +1,20 @@
 # libddb contract fixtures vendored from DroneDB. Do not edit the vendored files:
 # run Registry.Adapters.Testing/update-contract.sh <DroneDB clone> <commit> instead.
 repository: https://github.com/DroneDB/DroneDB
-commit: acefb8a15ed3fb697cd2ec45b4c3afc345411f66
+commit: e84157afcec09ba5b641deb9183e6e4963eb9c54
 path: tests/contract
 # sha256 and path relative to Contract/ (sha256sum format), one line per vendored file
-b682f3b0fdec6bd39a58cf03d34f3acc1278c777c1449075f9681a7dc5a27517  README.md
+85a3ee984a473e2487087dfafc82ba4edce40f5ba60fc38fae67598fa64fdb7e  README.md
 f90c6b91994f9cb0c4b1fd3c4245a98f353d8fb3b7aff025ebccb94f425a6164  fixtures/add.json
 0abcbb343032b20d02a3f15ba0a93d80cc73b83c29478eea26865c1834758772  fixtures/build-artifacts-pending.json
 fb06cf05210fd83ba38373144884fe1accb1d09d3d4ff3f46c42c84a929d3b53  fixtures/build-artifacts-pointcloud.json
 d85ffa40a509ade4ace2f1d2da616990d40491eb55a7b6fd310bf911c42fd035  fixtures/build-artifacts.json
 d2c21f116f1007b33f66fa1f12001f51acb46a16913e0f97a329740f409c130e  fixtures/build-status.json
 572fcd3beac9377d675f22fb23d206d9cef301ec602d236f630f3731da7d962e  fixtures/cache-cleanup.json
-5eac34e41d02c9664ba5103fe26aea2bf1893202a39a68a7968dfca6a4691667  fixtures/capabilities.json
+29dda71b1aa8ead409c2ec144102d5149700b4183499e3a933fa94ce17f41b00  fixtures/capabilities.json
 d0e723bb79a56b4eefa553a88bd903c3e0de24349c0873e441441d5d65d2e003  fixtures/copy-build-artifacts.json
 a11b2d0592c2eae3789683dee65d24f81f4d5a6a89616938235d6b75beb62313  fixtures/effective-config.json
-2722245995c8925b259c6d4a8ac6c98bcc3baaeef0b0dda8d91dfc689e59d80c  fixtures/entry-types.json
+c0ee68dc574963bdc179d6e0a0977c1589c46c62b25d2147695035063cd5608e  fixtures/entry-types.json
 e6233828b36d0ffca184f06ddcffdb289a2b8f58e47c74e7179a980bf1b8eef1  fixtures/gdal-util-probe.json
 28b97f6c5cd5117348217faa7b20c3250e4052a750a14770c5a52044d462a8fa  fixtures/get-drone-image.json
 224400d9bf0459d10c07884a3f4065dea8a6410ac0f008b312b9dd110d371055  fixtures/get-folder.json

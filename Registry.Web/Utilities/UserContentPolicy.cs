@@ -68,6 +68,7 @@ public static class UserContentPolicy
         new(".laz", LazMediaType),
         new(".gpkg", "application/geopackage+sqlite3"),
         new(".bm3d", "application/vnd.dronedb.bm3d"),
+        new(".dxf", "image/vnd.dxf"),
     ];
 
     // What the Hub shows in place in a tab, a lightbox or a viewer: images, PDF, audio and video, text. Every

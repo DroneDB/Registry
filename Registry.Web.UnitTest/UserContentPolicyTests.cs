@@ -98,6 +98,7 @@ public class UserContentPolicyTests
     [TestCase("copc/cloud.copc.laz", "application/vnd.laszip+copc")]
     [TestCase("vec/source.gpkg", "application/geopackage+sqlite3")]
     [TestCase("bm3d/model.bm3d", "application/vnd.dronedb.bm3d")]
+    [TestCase("vec/drawing.dxf", "image/vnd.dxf")]
     [TestCase("cog/cog.tif", "image/tiff; application=geotiff; profile=cloud-optimized")]
     [TestCase("nxs/model.nexus", "application/octet-stream")]
     [TestCase("gsplat/model.rad", "application/octet-stream")]
@@ -115,7 +116,8 @@ public class UserContentPolicyTests
     [TestCase("copc/cloud.copc.laz", "application/vnd.laszip+copc")]
     [TestCase("vec/source.gpkg", "application/geopackage+sqlite3")]
     [TestCase("bm3d/model.bm3d", "application/vnd.dronedb.bm3d")]
-    public void BuildFile_OfCopcGpkgOrBm3d_HasTheTypeOfItsExtension_WithoutADeclaredType(string path, string mediaType)
+    [TestCase("vec/drawing.dxf", "image/vnd.dxf")]
+    public void BuildFile_OfCopcGpkgBm3dOrDxf_HasTheTypeOfItsExtension_WithoutADeclaredType(string path, string mediaType)
     {
         var served = UserContentPolicy.ForBuildFile(path);
 
@@ -126,6 +128,7 @@ public class UserContentPolicyTests
     [TestCase("copc/cloud.copc.laz")]
     [TestCase("vec/source.gpkg")]
     [TestCase("bm3d/model.bm3d")]
+    [TestCase("vec/drawing.dxf")]
     public void BuildFile_OfThoseTypes_WhoseDeclaredTypeIsOfAnotherKind_KeepsTheTypeOfItsExtension(string path)
     {
         // The declared type never changes the kind of the file: a document type is not taken
@@ -159,10 +162,11 @@ public class UserContentPolicyTests
         UserContentPolicy.ForBuildFile("ept/ept-data/0-0-0-0.laz", "application/vnd.laszip+copc").MediaType
             .ShouldBe("application/vnd.laszip");
 
-    // A raw file is not an artifact: a .laz or a .gpkg a user uploaded is not COPC or a build
+    // A raw file is not an artifact: a .laz, a .gpkg or a .dxf a user uploaded is not COPC or a build
     [TestCase("data/scan.laz")]
     [TestCase("data/roads.gpkg")]
     [TestCase("data/model.bm3d")]
+    [TestCase("data/plan.dxf")]
     public void Entry_WithTheExtensionOfAnArtifact_IsStillAnAttachmentOfOctetStream(string path)
     {
         var served = UserContentPolicy.ForEntry(path);

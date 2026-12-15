@@ -14,6 +14,10 @@ public static class ArtifactRoles
     public const string VectorGpkg = "vector.gpkg";
     public const string VectorMvt = "vector.mvt";
     public const string VectorLocal = "vector.local";
+
+    /// <summary>The DXF a DWG was converted to for the build: the drawing a viewer reads, as libddb keeps it next to the GeoPackage. A DXF has none, it is its own drawing.</summary>
+    public const string VectorDxf = "vector.dxf";
+
     public const string PointCloudCopc = "pointcloud.copc";
     public const string PointCloudEpt = "pointcloud.ept";
     public const string ModelBm3d = "model.bm3d";

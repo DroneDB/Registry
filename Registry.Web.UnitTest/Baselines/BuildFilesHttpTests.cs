@@ -44,6 +44,7 @@ namespace Registry.Web.Test.Baselines;
 public sealed class BuildFilesHttpTests : IDisposable
 {
     private const string OwnerUser = "buildfileshttp-owner";
+    private const string StrangerUser = "buildfileshttp-stranger";
     private const string Org = "buildfileshttp-org";
     private const string Ds = "buildfileshttp-ds";
     private const string Hash = "d0d2b869615dca09ef0055f2014401bab298503e3e1f10e339f14f5788ea702f";
@@ -62,6 +63,7 @@ public sealed class BuildFilesHttpTests : IDisposable
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var owner = await _factory.CreateUserAsync(OwnerUser);
+        await _factory.CreateUserAsync(StrangerUser);
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
         var org = Seed.Organization(context, Org, ownerId: owner.Id, isPublic: false);
@@ -94,9 +96,11 @@ public sealed class BuildFilesHttpTests : IDisposable
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url,
-        Action<HttpRequestMessage>? configure = null)
+        Action<HttpRequestMessage>? configure = null, string? user = OwnerUser)
     {
-        using var request = new HttpRequestMessage(method, url).AsUser(OwnerUser);
+        using var request = new HttpRequestMessage(method, url);
+        if (user is not null)
+            request.AsUser(user);
         configure?.Invoke(request);
         return await _client.SendAsync(request);
     }
@@ -210,17 +214,45 @@ public sealed class BuildFilesHttpTests : IDisposable
     [TestCase("HEAD", "copc/cloud.copc.laz", "application/vnd.laszip+copc")]
     [TestCase("GET", "vec/source.gpkg", "application/geopackage+sqlite3")]
     [TestCase("HEAD", "bm3d/model.bm3d", "application/vnd.dronedb.bm3d")]
-    public async Task BuildFile_OfACopcGpkgOrBm3d_IsServedWithTheTypeLibddbDeclares(string method, string relative,
+    [TestCase("GET", "vec/drawing.dxf", "image/vnd.dxf")]
+    [TestCase("HEAD", "vec/drawing.dxf", "image/vnd.dxf")]
+    public async Task BuildFile_OfACopcGpkgBm3dOrDxf_IsServedWithTheTypeLibddbDeclares(string method, string relative,
         string mediaType)
     {
         Resolves(relative, "artifact bytes", mediaType);
 
-        using var response = await SendAsync(new HttpMethod(method), BuildFileUrl(relative));
+        // A client that accepts gzip still gets the length of the file, HEAD included (the Hub reads it to refuse
+        // a drawing that is too large): none of these types is encoded
+        using var response = await SendAsync(new HttpMethod(method), BuildFileUrl(relative),
+            r => r.Headers.AcceptEncoding.ParseAdd("gzip"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.ToString().ShouldBe(mediaType);
+        response.Content.Headers.ContentEncoding.ShouldBeEmpty();
+        response.Content.Headers.ContentLength.ShouldBe("artifact bytes".Length);
         // The user's bytes stay confined, whatever the type
         response.Headers.GetValues("Content-Security-Policy").ShouldBe(["sandbox"]);
+    }
+
+    // The DXF of a DWG build is the user's drawing: it is read with the dataset, so a caller without read access to the
+    // dataset gets neither the file nor its headers, signed in (403) or not (401)
+    [TestCase("GET", StrangerUser, HttpStatusCode.Forbidden)]
+    [TestCase("HEAD", StrangerUser, HttpStatusCode.Forbidden)]
+    [TestCase("GET", null, HttpStatusCode.Unauthorized)]
+    [TestCase("HEAD", null, HttpStatusCode.Unauthorized)]
+    public async Task BuildFile_OfADrawing_IsRefusedToACallerWithoutReadAccess(string method, string? user,
+        HttpStatusCode refused)
+    {
+        Resolves("vec/drawing.dxf", "dxf bytes", "image/vnd.dxf", version: "3f2a");
+        var url = VersionedBuildFileUrl("3f2a", "vec/drawing.dxf");
+
+        using var allowed = await SendAsync(new HttpMethod(method), url);
+        using var denied = await SendAsync(new HttpMethod(method), url, user: user);
+
+        allowed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        allowed.Content.Headers.ContentType!.MediaType.ShouldBe("image/vnd.dxf");
+        denied.StatusCode.ShouldBe(refused);
+        (await denied.Content.ReadAsStringAsync()).ShouldNotContain("dxf bytes");
     }
 
     [Test]
