@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using Registry.Test.Common;
 using Registry.Web.Data;
@@ -47,9 +51,11 @@ public class DbContextPoolTests
         Directory.Delete(_root, recursive: true);
     }
 
-    private ServiceProvider Host()
+    private ServiceProvider Host(ILoggerProvider? logs = null)
     {
         var services = new ServiceCollection().AddSingleton<ISaveChangesInterceptor>(_interceptor);
+        if (logs != null)
+            services.AddLogging(builder => builder.AddProvider(logs));
         services.AddHostDbContext<RegistryContext>(DbProvider.Sqlite, $"Data Source={Path.Combine(_root, "registry.db")}");
         services.AddHostDbContext<ApplicationDbContext>(DbProvider.Sqlite, $"Data Source={Path.Combine(_root, "identity.db")}");
         return services.BuildServiceProvider(validateScopes: true);
@@ -140,6 +146,65 @@ public class DbContextPoolTests
         var error = await Should.ThrowAsync<InvalidOperationException>(() => context.Organizations.ToListAsync());
 
         error.Message.ShouldContain("Organization.CreationDate");
+    }
+
+    private static IEnumerable<TestCaseData> FailedQueries()
+    {
+        foreach (var context in new[] { typeof(RegistryContext), typeof(ApplicationDbContext) })
+        {
+            yield return new TestCaseData(context, false, new[] { DbLoggerCategory.Query.Name })
+                .SetName($"{context.Name}, its caller waits");
+            yield return new TestCaseData(context, true, Array.Empty<string>())
+                .SetName($"{context.Name}, its caller went away");
+        }
+    }
+
+    // A request that ends while its query runs (the client went away) leaves the query to fail on its own, with whatever
+    // the connection throws (an IOException of a MySQL socket), not with an OperationCanceledException: EF Core logs that
+    // as a failed query, with its stack, unless its token was canceled. A query that fails while its caller waits is an
+    // error of the server and stays one.
+    [TestCaseSource(nameof(FailedQueries))]
+    public async Task AFailedQuery_IsAnErrorOfTheLog_UnlessItsCallerWentAway(Type contextType, bool callerWentAway,
+        string[] errorCategories)
+    {
+        var logs = new RecordingLoggerProvider();
+        using var host = Host(logs);
+        using var scope = host.CreateScope();
+        var context = (DbContext)scope.ServiceProvider.GetRequiredService(contextType);
+        await context.Database.OpenConnectionAsync();
+        using var caller = new CancellationTokenSource();
+        ((SqliteConnection)context.Database.GetDbConnection()).CreateFunction<int>("fail", () =>
+        {
+            if (callerWentAway)
+                caller.Cancel();
+            throw new IOException("Software caused connection abort");
+        });
+
+        await Should.ThrowAsync<Exception>(() =>
+            context.Database.SqlQueryRaw<int>("SELECT fail() AS Value").ToListAsync(caller.Token));
+
+        logs.Entries.Where(e => e.Level >= LogLevel.Error).Select(e => e.Category).ShouldBe(errorCategories);
+    }
+
+    private sealed class RecordingLoggerProvider : ILoggerProvider
+    {
+        public ConcurrentQueue<(string Category, LogLevel Level)> Entries { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => new Logger(categoryName, Entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(string category, ConcurrentQueue<(string, LogLevel)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter) => entries.Enqueue((category, logLevel));
+        }
     }
 
     private sealed class CountingInterceptor : SaveChangesInterceptor

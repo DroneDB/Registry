@@ -1,6 +1,8 @@
 using System;
+using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Registry.Web.Data;
@@ -49,10 +51,26 @@ public static class DbProviderConfigurator
         // save or a query, and that the code answers (a lost race for a unique slug is a 400): the line of the command
         // alone, which carries no exception and so cannot be told apart, is no error of the server
         options.ConfigureWarnings(warnings => warnings.Log((RelationalEventId.CommandError, LogLevel.Debug)));
+
+        // A query or a save whose caller went away is canceled, whatever the connection throws when it ends
+        options.ReplaceService<IExceptionDetector, CallerCanceledExceptionDetector>();
 #if DEBUG
         options.EnableSensitiveDataLogging();
 #endif
         return options;
+    }
+
+    /// <summary>
+    /// What EF Core logs as a canceled query or save (Debug) instead of a failed one (Error, with the stack): an
+    /// <see cref="OperationCanceledException"/>, and any failure once the token of the operation is canceled. A request
+    /// that ends while its query runs (the client went away) leaves the query to fail with whatever the connection throws
+    /// then (an <c>IOException</c> of the MySQL socket), not with a cancellation; a failure while the token is not
+    /// canceled is still an error.
+    /// </summary>
+    private sealed class CallerCanceledExceptionDetector : IExceptionDetector
+    {
+        public bool IsCancellation(Exception exception, CancellationToken cancellationToken = default) =>
+            exception is OperationCanceledException || cancellationToken.IsCancellationRequested;
     }
 
     private static string ProviderName(DbProvider provider) => provider switch
