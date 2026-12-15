@@ -232,6 +232,27 @@ public sealed class ApiErrorResponder
             }.ExecuteResultAsync(context);
     }
 
+    /// <summary>
+    /// The MVC result of a request whose client went away (<see cref="ApiExceptionClassifier.IsClientGone"/>): status
+    /// 499 and nothing else, no body and no content type. Not a <see cref="StatusCodeResult"/>: that is an
+    /// <see cref="IClientErrorActionResult"/>, which the client-error mapping of <c>[ApiController]</c> (a result filter
+    /// that also runs for the results of exception and authorization filters) turns into a ProblemDetails body.
+    /// </summary>
+    public static IActionResult ClientGoneResult() => ClientGone.Instance;
+
+    private sealed class ClientGone : IActionResult, IStatusCodeActionResult
+    {
+        public static readonly ClientGone Instance = new();
+
+        public int? StatusCode => StatusCodes.Status499ClientClosedRequest;
+
+        public Task ExecuteResultAsync(ActionContext context)
+        {
+            context.HttpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            return Task.CompletedTask;
+        }
+    }
+
     private static string JoinMessages(ModelStateDictionary modelState)
     {
         var messages = modelState.Values

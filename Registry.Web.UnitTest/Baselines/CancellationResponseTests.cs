@@ -59,6 +59,20 @@ public sealed class CancellationResponseTests
         return http;
     }
 
+    // The result of a filter for a client that went away writes its status and nothing else. It is not an
+    // IClientErrorActionResult (StatusCodeResult is one): the client-error mapping of [ApiController], a result filter
+    // that runs for the results of exception and authorization filters too, would write a ProblemDetails body for it
+    private static async Task ShouldAnswerOnlyTheStatus(IActionResult? result, HttpContext http)
+    {
+        result.ShouldNotBeNull().ShouldNotBeAssignableTo<IClientErrorActionResult>();
+
+        await result.ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
+
+        http.Response.StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        http.Response.ContentType.ShouldBeNull();
+        http.Response.Body.Length.ShouldBe(0);
+    }
+
     private static ExceptionContext ExceptionIn(HttpContext http, Exception ex) =>
         new(new ActionContext(http, new RouteData(), new ActionDescriptor()), new List<IFilterMetadata>())
         {
@@ -74,7 +88,7 @@ public sealed class CancellationResponseTests
         await new ApiExceptionFilter(new ApiErrorResponder(Problems(), log)).OnExceptionAsync(context);
 
         context.ExceptionHandled.ShouldBeTrue();
-        context.Result.ShouldBeOfType<StatusCodeResult>().StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        await ShouldAnswerOnlyTheStatus(context.Result, context.HttpContext);
         log.Count(LogLevel.Debug).ShouldBe(1);
         log.Entries.ShouldAllBe(e => e.Level == LogLevel.Debug);
     }
@@ -90,11 +104,12 @@ public sealed class CancellationResponseTests
         (await handler.TryHandleAsync(http, new OperationCanceledException(), CancellationToken.None)).ShouldBeTrue();
 
         http.Response.StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        http.Response.ContentType.ShouldBeNull();
         http.Response.Body.Length.ShouldBe(0);
     }
 
     [Test]
-    public void OgcFilter_ClientGone_499WithoutAnExceptionReport()
+    public async Task OgcFilter_ClientGone_499WithoutAnExceptionReport()
     {
         var log = new CapturingLogger<OgcExceptionFilter>();
         var context = ExceptionIn(GoneClient("/orgs/org/ds/ds/wms"), new OperationCanceledException());
@@ -102,7 +117,7 @@ public sealed class CancellationResponseTests
         new OgcExceptionFilter(log).OnException(context);
 
         context.ExceptionHandled.ShouldBeTrue();
-        context.Result.ShouldBeOfType<StatusCodeResult>().StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        await ShouldAnswerOnlyTheStatus(context.Result, context.HttpContext);
         log.Entries.ShouldAllBe(e => e.Level == LogLevel.Debug);
     }
 
@@ -135,7 +150,7 @@ public sealed class CancellationResponseTests
 
         await new OgcAuthorizationFilter(access.Object, log).OnAuthorizationAsync(context);
 
-        context.Result.ShouldBeOfType<StatusCodeResult>().StatusCode.ShouldBe(StatusCodes.Status499ClientClosedRequest);
+        await ShouldAnswerOnlyTheStatus(context.Result, http);
         log.Entries.ShouldAllBe(e => e.Level == LogLevel.Debug);
     }
 

@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace Registry.Web.Utilities;
@@ -21,10 +20,11 @@ public class ApiExceptionFilter : IAsyncExceptionFilter
 
     public Task OnExceptionAsync(ExceptionContext context)
     {
-        var (descriptor, problem) = _responder.Describe(context.HttpContext, context.Exception);
+        var (_, problem) = _responder.Describe(context.HttpContext, context.Exception);
 
+        // No body only when the client went away: nobody reads it
         context.Result = problem is null
-            ? new StatusCodeResult(descriptor.StatusCode)
+            ? ApiErrorResponder.ClientGoneResult()
             : ApiErrorResponder.ToActionResult(problem);
         context.ExceptionHandled = true;
         return Task.CompletedTask;

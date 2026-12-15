@@ -86,7 +86,7 @@ public class OgcAuthorizationFilter : IAsyncAuthorizationFilter
             if (ApiExceptionClassifier.IsClientGone(d))
             {
                 // Nobody reads an exception report any more
-                context.Result = new StatusCodeResult(d.StatusCode);
+                context.Result = ApiErrorResponder.ClientGoneResult();
                 return;
             }
 

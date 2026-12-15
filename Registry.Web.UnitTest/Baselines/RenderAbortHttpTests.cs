@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -25,7 +27,8 @@ namespace Registry.Web.Test.Baselines;
 /// it reads the <see cref="DdbCancellation"/> the call envelope would hand to libddb as a cancel token, signals
 /// that the render started, and runs until that token is canceled, then answers like a canceled libddb call.
 /// Before, the request's token reached neither the cache's computation nor the gate's work, so the render ran
-/// to its end for nobody. Latches only.
+/// to its end for nobody. A request the server sees abandoned is answered with its status only (499): no
+/// ProblemDetails, which the client-error mapping of the API controllers used to add to it. Latches only.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~RenderAbortHttpTests"
 /// </summary>
 [TestFixture]
@@ -39,13 +42,19 @@ public sealed class RenderAbortHttpTests : IDisposable
     private const string Photo = "photo.jpg";
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
 
+    // A request with this header sees its client gone when the test cancels _clientGone, while the TestServer client
+    // still reads the answer (a real client that leaves reads nothing)
+    private const string ClientGoneHeader = "X-Test-Client-Gone";
+
     private RegistryWebFactory _factory = null!;
     private HttpClient _client = null!;
+    private CancellationTokenSource _clientGone = new();
 
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _factory = new RegistryWebFactory();
+        _factory = new RegistryWebFactory(configureServices: services =>
+            services.AddSingleton<IStartupFilter>(new ClientGoneStartupFilter(() => _clientGone.Token)));
         // A dataset without visibility metadata is private (native ddb throws on a missing key)
         _factory.DdbWrapper.Setup(d => d.MetaGet(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
             .Throws(new DdbException("Key not found"));
@@ -65,10 +74,18 @@ public sealed class RenderAbortHttpTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(ddb.DatasetFolderPath, Photo), [1, 2, 3]);
     }
 
+    [SetUp]
+    public void SetUp()
+    {
+        _clientGone.Dispose();
+        _clientGone = new CancellationTokenSource();
+    }
+
     public void Dispose()
     {
         _client?.Dispose();
         _factory?.Dispose();
+        _clientGone.Dispose();
     }
 
     [Test]
@@ -111,6 +128,27 @@ public sealed class RenderAbortHttpTests : IDisposable
     }
 
     [Test]
+    public async Task AClientThatWentAway_GetsTheStatusOnly()
+    {
+        // The client leaves while libddb renders: the render stops on the canceled token
+        _factory.DdbWrapper.Setup(d => d.GenerateThumbnail(It.IsAny<string>(), It.IsAny<int>()))
+            .Returns(() =>
+            {
+                _clientGone.Cancel();
+                throw new DdbCanceledException("Canceled by the cancel token (DDBCancel)", _clientGone.Token);
+            });
+
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"/orgs/{Org}/ds/{Ds}/thumb?path={Photo}&size=32").AsUser(OwnerUser);
+        request.Headers.Add(ClientGoneHeader, "1");
+        using var response = await _client.SendAsync(request);
+
+        ((int)response.StatusCode).ShouldBe(499);
+        response.Content.Headers.ContentType.ShouldBeNull();
+        (await response.Content.ReadAsByteArrayAsync()).ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task ACancellationTheClientDidNotAskFor_Is503WithABody()
     {
         // The host is stopping (or a job's token): libddb answers CANCELED while the client still waits
@@ -139,5 +177,20 @@ public sealed class RenderAbortHttpTests : IDisposable
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsByteArrayAsync()).ShouldBe([0x52, 0x49, 0x46, 0x46]);
+    }
+
+    // Outermost: the request's RequestAborted is the test's token, for requests with ClientGoneHeader only
+    private sealed class ClientGoneStartupFilter(Func<CancellationToken> clientGone) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                if (context.Request.Headers.ContainsKey(ClientGoneHeader))
+                    context.RequestAborted = clientGone();
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }
