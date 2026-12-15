@@ -29,7 +29,9 @@ public sealed class DownloadOptions
 
     /// <summary>
     /// Maximum size in bytes of a GeoTIFF raster export (width × height × bytes per pixel × bands of
-    /// the source). Null means unlimited. Default: 1 GiB.
+    /// the source) and of the LAZ file of a point cloud clip download (<c>pointcloud-clip-export</c>, which libddb
+    /// stops writing at this size). Both apply to every caller, signed in or not; a clip saved in the dataset
+    /// (<c>pointcloud-clip</c>) is limited by the storage quota only. Null means unlimited. Default: 1 GiB.
     /// </summary>
     public long? MaxExportSizeBytes { get; set; } = DefaultMaxExportSizeBytes;
 

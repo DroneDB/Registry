@@ -26,14 +26,14 @@ public class HeavyToolAddsDatasetFilesTests
 
     /// <remarks>Mask Borders is a heavy tool (FR-PRC-12, D-013), so the quota gate and the write record apply to it.</remarks>
     [Test]
-    public void ExactlyThePhotogrammetryTheImportsTheExtractionMergeAlignAndMaskAddDatasetFiles()
+    public void ExactlyThePhotogrammetryTheImportsTheExtractionMergeAlignMaskAndTheClipAddDatasetFiles()
     {
         var adding = AllTools().Where(t => Uninitialized(t).AddsDatasetFiles).Select(t => t.Name).Order().ToArray();
 
         adding.ShouldBe(
         [
             nameof(AlignRasterTool), nameof(ArchiveExtractTool), nameof(FileUrlImportTool), nameof(ImportDatasetTool),
-            nameof(MaskBordersTool), nameof(MergeMultispectralTool), nameof(PhotogrammetryTool)
+            nameof(MaskBordersTool), nameof(MergeMultispectralTool), nameof(PhotogrammetryTool), nameof(PointCloudClipTool)
         ]);
     }
 
@@ -52,7 +52,7 @@ public class HeavyToolAddsDatasetFilesTests
         [
             nameof(AlignRasterTool), nameof(ArchiveExtractTool), nameof(BuildTool), nameof(FileUrlImportTool),
             nameof(ImportDatasetTool), nameof(MaskBordersTool), nameof(MergeMultispectralTool), nameof(PhotogrammetryTool),
-            nameof(RescanEntriesTool), nameof(RescanIndexTool)
+            nameof(PointCloudClipTool), nameof(RescanEntriesTool), nameof(RescanIndexTool)
         ]);
     }
 

@@ -7,6 +7,7 @@ using Registry.Web.Exceptions;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.HeavyTasks.Tools;
 
@@ -69,9 +70,8 @@ public sealed class SplatSpzExportTool : HeavyToolBase<SplatSpzExportTool.Parame
             throw new BadRequestException($"'{request.Path}' is not a Gaussian splat.");
 
         // The streamed model is what a finished build leaves: libddb exports only a built splat
-        if (!build.IsOwnBuild() || build.Build!.Find(ArtifactRoles.GsplatLod) == null)
-            throw new NotFoundException(
-                $"Splat '{request.Path}' is not built yet: export it when its build is complete.");
+        DatasetEntryLookup.RequireBuilt(build, ArtifactRoles.GsplatLod,
+            $"Splat '{request.Path}' is not built yet: export it when its build is complete.");
 
         return Task.CompletedTask;
     }

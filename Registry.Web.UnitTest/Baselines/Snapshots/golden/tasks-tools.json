@@ -675,6 +675,183 @@
       "disabledMessage": null
     },
     {
+      "id": "pointcloud-clip-export",
+      "version": "1",
+      "title": "Export clipped point cloud (LAZ)",
+      "requiredAccess": "Read",
+      "producesArtifact": true,
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "keep",
+          "boxes"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Entry path of the built point cloud (the top-level path of the request; here it may only repeat it)."
+          },
+          "keep": {
+            "type": "string",
+            "enum": [
+              "inside",
+              "outside"
+            ],
+            "description": "The points inside the clip volumes, or those outside."
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "any",
+              "all"
+            ],
+            "default": "any",
+            "description": "A point matches the volumes when it is in any box, or in every box."
+          },
+          "boxes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "Oriented boxes in the coordinates of the COPC of the point cloud.",
+            "items": {
+              "type": "object",
+              "required": [
+                "center",
+                "axes"
+              ],
+              "properties": {
+                "center": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "axes": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "The three edges as vectors with their full length, at right angles.",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "fileName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional name of the LAZ file."
+          }
+        },
+        "additionalProperties": false
+      },
+      "hidden": false,
+      "disabled": false,
+      "disabledMessage": null
+    },
+    {
+      "id": "pointcloud-clip",
+      "version": "1",
+      "title": "Clip point cloud into the dataset",
+      "requiredAccess": "Write",
+      "producesArtifact": false,
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "keep",
+          "boxes",
+          "output"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Entry path of the built point cloud (the top-level path of the request; here it may only repeat it)."
+          },
+          "keep": {
+            "type": "string",
+            "enum": [
+              "inside",
+              "outside"
+            ],
+            "description": "The points inside the clip volumes, or those outside."
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "any",
+              "all"
+            ],
+            "default": "any",
+            "description": "A point matches the volumes when it is in any box, or in every box."
+          },
+          "boxes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "Oriented boxes in the coordinates of the COPC of the point cloud.",
+            "items": {
+              "type": "object",
+              "required": [
+                "center",
+                "axes"
+              ],
+              "properties": {
+                "center": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "axes": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "The three edges as vectors with their full length, at right angles.",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "output": {
+            "type": "string",
+            "description": "Dataset path of the clip file: it ends in .laz and not in .copc.laz."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "default": false,
+            "description": "Replace the clip file when it exists (without it, an existing file is refused with 409)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "hidden": false,
+      "disabled": false,
+      "disabledMessage": null
+    },
+    {
       "id": "import-dataset",
       "version": "1",
       "title": "Import dataset",

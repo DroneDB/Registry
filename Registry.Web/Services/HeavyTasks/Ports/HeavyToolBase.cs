@@ -59,7 +59,8 @@ public abstract class HeavyToolBase<TParams> : IHeavyTool where TParams : class
         ExecuteAsync(request, Params(request), ctx, progress, ct);
 
     /// <inheritdoc cref="IHeavyTool.InputPaths"/>
-    public IReadOnlyList<string> InputPaths(HeavyToolRequest request) => InputPaths(Params(request));
+    /// <remarks>A tool whose source is the request's path (not a parameter) overrides this one.</remarks>
+    public virtual IReadOnlyList<string> InputPaths(HeavyToolRequest request) => InputPaths(Params(request));
 
     /// <inheritdoc cref="IHeavyTool.SourcesDeletedAfterCommit"/>
     public IReadOnlyList<string> SourcesDeletedAfterCommit(HeavyToolRequest request) =>

@@ -631,6 +631,15 @@ public class DDB : IDDB
             ex => $"Cannot write the statistics of '{path}': {ex.Message}");
     }
 
+    public PointCloudClipResult ClipPointCloud(string entryPath, string outputPath, PointCloudClipOptions options,
+        Action<double, string?>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
+        return Wrap(() => Wrapper.ClipPointCloud(DatasetFolderPath, entryPath.ToDdbPath(), outputPath, options, progress,
+                cancellationToken),
+            ex => $"Cannot clip '{entryPath}': {ex.Message}");
+    }
+
     public SplatSpzExport ExportSplatSpz(string entryPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);

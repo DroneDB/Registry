@@ -391,6 +391,22 @@
       "kinds": null
     }
   },
+  "Registry.Ports.DroneDB.ClipBox": {
+    "full": {
+      "center": [
+        1.0
+      ],
+      "axes": [
+        [
+          2.5
+        ]
+      ]
+    },
+    "sparse": {
+      "center": null,
+      "axes": null
+    }
+  },
   "Registry.Ports.DroneDB.CopiedBuildArtifacts": {
     "full": {
       "hash": "Hash-text",
@@ -815,6 +831,45 @@
       "lastAttempt": 0,
       "retryAfter": 0,
       "awaitingFiles": false
+    }
+  },
+  "Registry.Ports.DroneDB.PointCloudClipOptions": {
+    "full": {
+      "keep": "Keep-text",
+      "match": "Match-text",
+      "boxes": [
+        {
+          "center": [
+            1.0
+          ],
+          "axes": [
+            [
+              2.5
+            ]
+          ]
+        }
+      ],
+      "overwrite": true,
+      "maxBytes": 1234567890123
+    },
+    "sparse": {
+      "keep": null,
+      "match": null,
+      "boxes": null,
+      "overwrite": false,
+      "maxBytes": null
+    }
+  },
+  "Registry.Ports.DroneDB.PointCloudClipResult": {
+    "full": {
+      "points": 1234567890123,
+      "sourcePoints": 1234567890123,
+      "bytes": 1234567890123
+    },
+    "sparse": {
+      "points": 0,
+      "sourcePoints": 0,
+      "bytes": 0
     }
   },
   "Registry.Ports.DroneDB.RasterAnalysisOptions": {

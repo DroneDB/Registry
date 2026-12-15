@@ -61,7 +61,8 @@ public class NativeCancellationTests : TestBase
                      nameof(NativeDdb.DDBGenerateMemoryThumbnail), nameof(NativeDdb.DDBGenerateMemoryThumbnailEx),
                      nameof(NativeDdb.DDBMemoryTileEx3), nameof(NativeDdb.DDBMemoryTileFmt),
                      nameof(NativeDdb.DDBRenderRasterIndexEx), nameof(NativeDdb.DDBRenderRasterRegionEx2),
-                     nameof(NativeDdb.DDBExportSplatSpz), nameof(NativeDdb.DDBExportSplatTrainingData)
+                     nameof(NativeDdb.DDBExportSplatSpz), nameof(NativeDdb.DDBExportSplatTrainingData),
+                     nameof(NativeDdb.DDBClipPointCloud)
                  })
             capabilities.IsCancellable(export).ShouldBeTrue(export);
 

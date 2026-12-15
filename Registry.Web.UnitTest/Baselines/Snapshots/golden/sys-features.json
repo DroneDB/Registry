@@ -258,6 +258,28 @@
         "disabledMessage": null
       },
       {
+        "id": "pointcloud-clip-export",
+        "version": "1",
+        "title": "Export clipped point cloud (LAZ)",
+        "requiredAccess": "Read",
+        "producesArtifact": true,
+        "resultExtension": "laz",
+        "hidden": false,
+        "disabled": false,
+        "disabledMessage": null
+      },
+      {
+        "id": "pointcloud-clip",
+        "version": "1",
+        "title": "Clip point cloud into the dataset",
+        "requiredAccess": "Write",
+        "producesArtifact": false,
+        "resultExtension": null,
+        "hidden": false,
+        "disabled": false,
+        "disabledMessage": null
+      },
+      {
         "id": "import-dataset",
         "version": "1",
         "title": "Import dataset",

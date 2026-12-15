@@ -69,8 +69,9 @@ internal sealed class OutputToolHarness : IDisposable
     public string Local(string path) => Path.Combine(Folder, path.Replace('/', Path.DirectorySeparatorChar));
 
     /// <summary>A file in the index and on disk (its folders too), with <paramref name="content"/>; its index entry has
-    /// the size <paramref name="indexedSize"/> (1 when not given).</summary>
-    public void File(string path, string content = "original", long? indexedSize = null)
+    /// the size <paramref name="indexedSize"/> (1 when not given) and the <paramref name="type"/> (a georaster when not given).</summary>
+    public void File(string path, string content = "original", long? indexedSize = null,
+        EntryType type = EntryType.GeoRaster)
     {
         if (indexedSize is { } size)
             _indexedSizes[path] = size;
@@ -81,7 +82,7 @@ internal sealed class OutputToolHarness : IDisposable
             if (_entries.All(e => e.Path != folder))
                 _entries.Add(new EntrySummary { Path = folder, Type = EntryType.Directory });
         }
-        _entries.Add(new EntrySummary { Path = path, Type = EntryType.GeoRaster });
+        _entries.Add(new EntrySummary { Path = path, Type = type });
         Directory.CreateDirectory(Path.GetDirectoryName(Local(path))!);
         System.IO.File.WriteAllText(Local(path), content);
     }

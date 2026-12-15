@@ -9,7 +9,6 @@ using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Services.HeavyTasks.Models;
-using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Utilities;
@@ -21,7 +20,8 @@ namespace Registry.Web.Services.HeavyTasks.Tools;
 /// CPU-bound (GDAL); offloaded from the request thread. Mutates the dataset in
 /// place (re-indexes the merged output) so it produces no downloadable artifact.
 /// Mirrors the legacy <c>ObjectsManager.MergeMultispectral</c> behaviour exactly. With <c>deleteSources</c> it deletes
-/// the band files itself, only after the output is published, indexed and opens as a raster (FR-PRC-02).
+/// the band files itself, only after the output is published, indexed and opens as a raster. The output is written as
+/// <see cref="DatasetOutputWrite"/> writes any tool output.
 /// </summary>
 public sealed class MergeMultispectralTool(DatasetPathPolicy pathPolicy, IFileSystem fs) : HeavyToolBase<MergeMultispectralTool.Parameters>
 {
@@ -100,13 +100,14 @@ public sealed class MergeMultispectralTool(DatasetPathPolicy pathPolicy, IFileSy
             }
         }
 
-        // An existing output is replaced only when the request says so (409 otherwise, D-040); the output an
-        // earlier attempt of this task wrote is its own
-        if (!PublishedOutputMarker.Covers(ctx.Ddb, fs, ctx.PublishedOutput, outputPath))
-            DatasetEntryLookup.ResolveOutput(ctx.Ddb, outputPath, args.Overwrite ?? ctx.QueuedBeforeOverwriteRule);
+        DatasetOutputWrite.CheckAtSubmit(ctx, fs, outputPath, Overwrite(args, ctx));
 
         return Task.CompletedTask;
     }
+
+    // An absent overwrite is false, except in a task queued before the overwrite rule, which replaced its output
+    private static bool Overwrite(Parameters args, IHeavyToolValidationContext ctx) =>
+        args.Overwrite ?? ctx.QueuedBeforeOverwriteRule;
 
     protected override IReadOnlyList<string> InputPaths(Parameters p) =>
         p.Paths is null ? [] : Array.ConvertAll(p.Paths, x => pathPolicy.Normalize(x));
@@ -141,26 +142,12 @@ public sealed class MergeMultispectralTool(DatasetPathPolicy pathPolicy, IFileSy
         }
 
         return new HeavyToolPlan(estimate, QuotaKey: "merge-multispectral",
-            DefaultFileName: null, ContentType: null, ReplacedBytes: ReplacedBytes(args, ctx));
+            DefaultFileName: null, ContentType: null, ReplacedBytes: ReplacedBytesAtSubmit(args, ctx));
     }
 
-    // The size the owner's use counts for the file the output replaces (overwrite): the storage quota checks only the
-    // growth (FR-XC-26). Best-effort, as the estimate
-    private long ReplacedBytes(Parameters args, IHeavyToolValidationContext ctx)
-    {
-        if (!(args.Overwrite ?? ctx.QueuedBeforeOverwriteRule) || string.IsNullOrWhiteSpace(args.OutputPath))
-            return 0;
-        try
-        {
-            var outputPath = DatasetEntryLookup.ResolveOutput(ctx.Ddb,
-                pathPolicy.Normalize(args.OutputPath, "output path"), overwrite: true);
-            return WorkerStorageQuota.IndexedBytes(ctx.Ddb, outputPath);
-        }
-        catch
-        {
-            return 0;
-        }
-    }
+    // Of the estimate, what the owner's use counts already for the file the output replaces
+    private long ReplacedBytesAtSubmit(Parameters args, IHeavyToolValidationContext ctx) =>
+        OutputPaths(args) is [var output] ? DatasetOutputWrite.ReplacedBytesAtSubmit(ctx, output, Overwrite(args, ctx)) : 0;
 
     protected override async Task<HeavyToolArtifact?> ExecuteAsync(
         HeavyToolRequest request,
@@ -174,82 +161,31 @@ public sealed class MergeMultispectralTool(DatasetPathPolicy pathPolicy, IFileSy
                     ?? throw new InvalidOperationException("Band paths are required."), p => pathPolicy.Normalize(p));
         var outputPath = pathPolicy.Normalize(args.OutputPath, "output path");
 
-        // A replace is indexed whatever a cancel says (libddb's merge cannot be cancelled: once it returns the file is
-        // replaced, and its entry must describe it); the cancel is honoured once it is indexed (FR-XC-27)
-        var replaced = false;
-        var published = ctx.PublishedOutput;
-        if (PublishedOutputMarker.Covers(ctx.Ddb, fs, published, outputPath))
-        {
-            // An earlier attempt wrote the output and failed after it (the index was busy): index it, never write again
-            outputPath = published!;
-            progress.Report(new HeavyToolProgress(-1, "indexing",
-                LogChunk: $"'{outputPath}' was written by an earlier attempt"));
-        }
-        else
-        {
-            // Checked again on the worker: a file may have appeared since the submit. A name that differs only in
-            // letter case is the existing file (D-040)
-            outputPath = DatasetEntryLookup.ResolveOutput(ctx.Ddb, outputPath, args.Overwrite ?? ctx.QueuedBeforeOverwriteRule);
-
-            progress.Report(new HeavyToolProgress(-1, "merging",
-                LogChunk: $"Merging {paths.Length} bands → {outputPath}"));
-
-            // libddb replaces an existing output only when asked (DDBMergeMultispectralEx), in one rename once the merge
-            // is complete: a failed run leaves it as it was (FR-PRC-01). Decided before the call: an output the merge
-            // replaces is never recorded (FR-XC-27, FR-XC-07), a rollback must not delete the file that was there
-            var outputFullPath = ctx.Ddb.GetLocalPath(outputPath);
-            var replacing = (args.Overwrite ?? ctx.QueuedBeforeOverwriteRule) && fs.Exists(outputFullPath);
-            if (!replacing && fs.Exists(outputFullPath))
-                throw new NameClashException(outputPath);
-            // What the owner's use counts for the file the merge replaces, read before the run: only the growth counts
-            // (FR-XC-26)
-            var replacedBytes = replacing ? WorkerStorageQuota.IndexedBytes(ctx.Ddb, outputPath) : 0;
-            var root = ctx.Ddb.DatasetFolderPath;
-            var writes = await TaskImportWrites.StartAsync(ctx.WriteRecord, ctx.Dataset, root, fs, ct);
-
-            // A new output (and the folders it needs) is in the saved record before it is written (§8.1)
-            if (!replacing)
+        // libddb replaces an existing output only when asked (DDBMergeMultispectralEx), in one rename once the merge is
+        // complete: a failed run leaves it as it was. Its merge cannot be cancelled: a replace is indexed whatever a cancel
+        // says, and the cancel is honoured once it is indexed
+        var output = await DatasetOutputWrite.RunAsync(ctx, fs,
+            new DatasetOutputRequest(outputPath, Overwrite(args, ctx))
             {
-                TaskImportWrites.RecordFolders(fs, writes, root, TaskImportWrites.ParentOf(outputPath));
-                writes.Record(outputPath);
-                await writes.SaveAsync(ct);
-                TaskImportWrites.CreateFolder(fs, root, TaskImportWrites.ParentOf(outputPath));
-            }
-
-            // A cancel that came meanwhile stops here, before libddb runs
-            ct.ThrowIfCancellationRequested();
-
-            // Created by another writer while the record was saved: kept, and not the task's
-            if (!replacing && fs.Exists(outputFullPath))
+                Started = resolved => new HeavyToolProgress(-1, "merging",
+                    LogChunk: $"Merging {paths.Length} bands → {resolved}")
+            },
+            async (target, token) =>
             {
-                await writes.ForgetAsync(outputPath, CancellationToken.None);
-                throw new NameClashException(outputPath);
-            }
+                await Task.Run(() => ctx.Ddb.MergeMultispectral(paths, target.Path, overwrite: target.Replacing), token);
 
-            // A failed run keeps the output recorded: a file that appears there is the task's, and the rollback deletes
-            // it (FR-XC-27). Without the replace, libddb refuses a file that another writer created meanwhile
-            await Task.Run(() => ctx.Ddb.MergeMultispectral(paths, outputPath, overwrite: replacing), ct);
-            replaced = replacing;
-
-            // The owner of the organization must have room for the growth of the output (FR-XC-26): the task fails with
-            // the 507 text. An output that replaced a file stays, indexed again
-            await WorkerStorageQuota.EnsureToolOutputFitsAsync(ctx, request.OrgSlug, outputPath, [outputFullPath],
-                replacedBytes, replacing, progress, replacing ? CancellationToken.None : ct);
-
-            if (!replacing)
-                writes.Written(outputPath);
-
-            // The very next step after the write: from here a later attempt indexes the output, and no
-            // cancellation check stands between the write and the index. NOTE: a process crash between the
-            // write and this line leaves the file without the marker (the retry then refuses it as existing)
-            ctx.MarkOutputPublished(outputPath);
-        }
+                // The owner of the organization must have room for the growth of the output: the task fails with the 507
+                // text. An output that replaced a file stays, indexed again
+                await WorkerStorageQuota.EnsureToolOutputFitsAsync(ctx, request.OrgSlug, target.Path, [target.FullPath],
+                    target.ReplacedBytes, target.Replacing, progress, target.AfterWrite(token));
+            }, progress, ct);
+        outputPath = output.Path;
 
         progress.Report(new HeavyToolProgress(-1, "indexing", LogChunk: "Indexing merged output"));
         ctx.Ddb.AddRaw(outputPath);
 
         // A cancel that came while a replace ran stops the task now that the entry describes the file
-        if (replaced)
+        if (output.Replaced)
             ct.ThrowIfCancellationRequested();
 
         if (args.DeleteSources == true)
@@ -262,9 +198,9 @@ public sealed class MergeMultispectralTool(DatasetPathPolicy pathPolicy, IFileSy
     /// <summary>
     /// Deletes the band files (index entry, then file) once the merged output opens as a raster (GDAL): a failed
     /// open throws and keeps every band (the task is rolled back: the output is deleted). Then the task commits
-    /// (FR-XC-27: from here it is never cancelled nor rolled back, and a cancel that came first refuses the commit, which
+    /// (from here it is never cancelled nor rolled back, and a cancel that came first refuses the commit, which
     /// throws before anything is deleted). Runs after the output is marked published and indexed, with no cancellation
-    /// check from the first delete on. Each band is found as the dataset names it (letter case ignored, D-040); a band
+    /// check from the first delete on. Each band is found as the dataset names it (letter case ignored); a band
     /// that is already gone (a retry of an attempt that deleted it) is skipped, and one that cannot be deleted (a locked
     /// file) is logged and left, as the delete of entries does: the merge itself succeeded.
     /// The bands that left the dataset are told to it as a rollback does (<see cref="ITaskWriteRecorder.EntriesLeftAsync"/>).

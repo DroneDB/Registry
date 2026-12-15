@@ -95,6 +95,8 @@ public static class ProcessingPlatformServiceCollectionExtensions
         services.AddSingleton<IHeavyTool, ArchiveExtractTool>();
         services.AddSingleton<IHeavyTool, SplatTrainingExportTool>();
         services.AddSingleton<IHeavyTool, SplatSpzExportTool>();
+        services.AddSingleton<IHeavyTool, PointCloudClipExportTool>();
+        services.AddSingleton<IHeavyTool, PointCloudClipTool>();
 
         // Catalog is immutable for the process lifetime.
         services.AddSingleton<IHeavyToolRegistry, HeavyToolRegistry>();

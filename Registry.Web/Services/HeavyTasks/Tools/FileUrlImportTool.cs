@@ -13,7 +13,6 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Import;
-using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using Registry.Web.Models;
@@ -138,10 +137,7 @@ public sealed class FileUrlImportTool : HeavyToolBase<FileUrlImportTool.Paramete
         // Fast SSRF rejection at submit time (re-validated at connect time during download).
         await _transfer.AssertHostAllowedAsync(uri.Host, ct);
 
-        // An existing file is replaced only when the request says so (409 otherwise, D-040); the file an
-        // earlier attempt of this task moved into place is its own
-        if (!PublishedOutputMarker.Covers(ctx.Ddb, _fs, ctx.PublishedOutput, target))
-            DatasetEntryLookup.ResolveOutput(ctx.Ddb, target, args.Overwrite == true);
+        DatasetOutputWrite.CheckAtSubmit(ctx, _fs, target, args.Overwrite == true);
     }
 
     /// <inheritdoc />
@@ -172,21 +168,11 @@ public sealed class FileUrlImportTool : HeavyToolBase<FileUrlImportTool.Paramete
         if (!_importSettings.IsExtensionAllowed(fileName))
             throw new InvalidOperationException($"Files of type '{Path.GetExtension(fileName)}' are not allowed.");
 
-        var target = TargetPath(args.Folder, fileName);
-
-        var published = ctx.PublishedOutput;
-        if (PublishedOutputMarker.Covers(ctx.Ddb, _fs, published, target))
+        // An earlier attempt moved the file into place and failed after it: it is indexed, never downloaded again
+        var (target, byEarlierAttempt) = DatasetOutputWrite.ResolveAtWorker(ctx, _fs,
+            TargetPath(args.Folder, fileName), args.Overwrite == true, progress);
+        if (!byEarlierAttempt)
         {
-            // An earlier attempt moved the file into place and failed after it: index it, never download it again
-            target = published!;
-            progress.Report(new HeavyToolProgress(-1, "indexing",
-                LogChunk: $"'{target}' was imported by an earlier attempt"));
-        }
-        else
-        {
-            // Checked again on the worker: a file may have appeared since the submit. A name that differs only in
-            // letter case is the existing file (D-040)
-            target = DatasetEntryLookup.ResolveOutput(ctx.Ddb, target, args.Overwrite == true);
             await _transfer.DownloadIntoPlaceAsync(new FileUrlDownload(uri, fileName, target, args.Overwrite == true,
                 args.Username, DecryptPassword(args.Password)), request.OrgSlug, ctx, progress, ct);
         }

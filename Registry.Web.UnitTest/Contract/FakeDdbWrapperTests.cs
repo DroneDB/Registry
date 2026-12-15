@@ -123,17 +123,16 @@ public sealed class FakeDdbWrapperTests
     private static string[] ServedRuntimeFixtures() => [.. RuntimeCalls.Keys];
 
     /// <summary>
-    /// The recorded capabilities (fixtures/capabilities.json) are those of the libddb the Registry runs: ABI 2.16, which
-    /// the startup handshake accepts (major 2, minor at least <see cref="DdbAbi.Minor"/>), with every export Registry
-    /// calls. The fixtures are vendored from the DroneDB 2.16.0 release (ABI 2.14, 2.15 and 2.16 add no export)
-    /// (update-contract.sh).
+    /// The recorded capabilities (fixtures/capabilities.json) are those of the libddb the Registry runs: the ABI the startup
+    /// handshake requires (<see cref="DdbAbi.Major"/>.<see cref="DdbAbi.Minor"/>), with every export Registry calls.
+    /// The fixtures are vendored from the DroneDB commit that introduced that ABI (update-contract.sh).
     /// </summary>
     [Test]
     public void TheRecordedCapabilities_HaveTheAbiTheHandshakeRequires()
     {
         var capabilities = new FakeDdbRuntime().Capabilities;
 
-        (capabilities.AbiMajor, capabilities.AbiMinor).ShouldBe((2, 16));
+        (capabilities.AbiMajor, capabilities.AbiMinor).ShouldBe((2, 17));
         capabilities.AbiMajor.ShouldBe(DdbAbi.Major);
         capabilities.AbiMinor.ShouldBeGreaterThanOrEqualTo(DdbAbi.Minor);
         DdbAbi.RequiredSymbols.Where(s => !capabilities.Symbols.Contains(s)).ShouldBeEmpty();

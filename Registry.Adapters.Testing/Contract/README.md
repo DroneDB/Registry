@@ -1029,3 +1029,52 @@ Registry has to adopt first.
   the end. The rescan of the whole index then writes nothing (its one transaction rolls back); the rescan of a list of
   paths keeps the entries it wrote before the cancel, each whole, and writes none after it. No schema changed; the
   `capabilities` fixture has the three names.
+* 2.16.1 (ABI 2.16, a patch: no export is added or removed; ddb-tilers 0.16.1): the tile of a GeoImage is drawn with
+  the formula, the bands, the colormap and the rescale of the request, as the tile of a GeoRaster, and a bad formula or
+  band is refused in the same way. Before, the visualization parameters of a photo's tile were dropped, and every
+  request gave the plain tile of its first three bands. The tiles asked with a parameter are drawn from one COG of the
+  photo, made at the first such request, shared by every tiler of that photo and removed with the last of them (nothing
+  is added to the artefacts of the entry); a tile asked with no parameter is the plain one, as before, and makes no COG.
+  A stray point of a point cloud tile keeps the 13-pixel disc instead of a disc as wide as the gap around it. The
+  Debian package and the Windows package ship `sensor-profiles.json` with the other data files: without it the sensor
+  of a raster was not detected and its band names and presets were missing. No schema or fixture changed.
+* 2.16.2 (ABI 2.16, a patch: no export is added or removed; ddb-tilers 0.16.2): exports of one raster started at the
+  same time finish (a write of a host raster no longer waits for a lock its own thread holds). The default export of
+  the bands of a raster keeps the pixels the raster hides hidden: an alpha band after 1 or 3 bands, an internal mask
+  otherwise or when the raster has one, and no NoData value in the 8-bit output. A region or index render takes up to
+  32768 pixels a side within a 2 GiB budget of the warp, checked before the warp; a WebP is at most 16383 a side.
+  `DDBAddWithOptions` and `DDBAddWithHints` add an array `"changed"`: the entries the add parsed again because a
+  sidecar of theirs arrived, changed or went (the .shx, .dbf, .prj and .cpg of a shapefile, the .prj of a drawing, the
+  .xsd and .gfs of a GML, the georeference sidecars of a model or a splat), each with the status `"changed"`. A rescan
+  of a sidecar whose content changed lists those entries in its result as well. A build compares its files again
+  before it publishes and builds again when they changed (it fails with nothing published after 3 changes, and stops
+  when the main file itself changed); the build of a sidecar is the build of its main file and does nothing when that
+  is built. The pages of a vector query come in feature id order, hold the features whose geometry meets the box (with
+  the attribute filter), and are full but the last; `DDBCountVector` with a box counts the same set. An alignment the
+  rasters cannot support is `DDBERR_INVALIDARGS` from `DDBAlignRasterEx` (`DDBAlignRaster` keeps its code). A file
+  that is readable but not of its type has the error reason `invalidContent`, which the `capabilities` fixture lists;
+  no schema changed.
+* 2.16.3 (ABI 2.16, a patch: no export is added or removed): the 3D Tiles of a model with a georeference stand upright
+  on the Earth, with the Z axis of the model along the vertical, as the georeference describes its frame
+  (east/north/up); before, they lay on their side. The root transform of the tileset changes, and the build key and
+  the content of the tiles do not, so the tiles of such a model built before keep their old transform until a forced
+  build. A model without a georeference is tiled as before. No schema or fixture changed.
+* 2.16.4 (ABI 2.16, a patch: no export is added or removed): the calls that take entries out of the index
+  (`DDBRemove`, the removals of `DDBApplyDelta` and the entries without a file of `DDBCleanup`) delete a build folder
+  only when no entry left in the index has its build key. Before, the removal of one of several files with the same
+  content deleted the build that the others use. No schema or fixture changed.
+* 2.17.0 (ABI 2.17: `capabilities` has `abi.minor` 17, `DDBClipPointCloud` in `symbols` and in `cancellable`, and
+  `outputTooLarge` in `errorReasons`): the points of a built point cloud inside or outside boxes, as a LAZ file.
+  `DDBClipPointCloud(ddbPath, entryPath, outputPath, optionsJson, progress, userData, output)` reads the
+  `pointcloud.copc` artifact of the entry (never the legacy `pointcloud.ept`) and takes no build lock, so it works
+  while a build of the entry runs. The options are `keep` (`"inside"` | `"outside"`), `match` (`"any"` | `"all"`),
+  `boxes` (1 to 64 of `{"center": [x, y, z], "axes": [[x, y, z], [x, y, z], [x, y, z]]}`, in the coordinates of the
+  COPC, each axis an edge with its full length), `overwrite` and `maxBytes`; any other member is refused. The result
+  is `{"points", "sourcePoints", "bytes"}`; the progress has the phase `clipping`, and a non-zero return stops the
+  call with `DDBERR_CANCELED` and no file. The file is written in a `.clip-stage-` folder next to the output (the
+  walk of a dataset skips it, as the other staging folders) and moved to the output once whole. Codes:
+  `DDBERR_INVALIDARGS` for an entry that is not a point cloud, an output that exists without `overwrite`, no point
+  that matches (or, for `outside`, every point), and a file that would take more than `maxBytes`, which has the
+  reason `outputTooLarge` (the others have none); `DDBERR_NOTFOUND` for a cloud that is not built;
+  `DDBERR_RETRYABLE` (`noSpaceOnDevice`) when the disk is full. Needs ddb-tilers 0.17.0 (`ddbtClipCopc`). The
+  `capabilities` fixture changed (`abi.minor`, `symbols`, `cancellable`, `errorReasons`); no schema changed.

@@ -130,10 +130,7 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
         // Native validation (CRS, overlap, type compatibility)
         ValidateNative(ctx, sourcePath, referencePath);
 
-        // An existing output is replaced only when the request says so (409 otherwise, D-040); the output an
-        // earlier attempt of this task wrote is its own
-        if (!PublishedOutputMarker.Covers(ctx.Ddb, fs, ctx.PublishedOutput, outputPath))
-            DatasetEntryLookup.ResolveOutput(ctx.Ddb, outputPath, Overwrite(args, ctx));
+        DatasetOutputWrite.CheckAtSubmit(ctx, fs, outputPath, Overwrite(args, ctx));
 
         return Task.CompletedTask;
     }
@@ -197,26 +194,12 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
         }
 
         return new HeavyToolPlan(estimate, QuotaKey: "align-raster",
-            DefaultFileName: null, ContentType: null, ReplacedBytes: ReplacedBytes(args, ctx));
+            DefaultFileName: null, ContentType: null, ReplacedBytes: ReplacedBytesAtSubmit(args, ctx));
     }
 
-    // The size the owner's use counts for the file the output replaces (overwrite): the storage quota checks only the
-    // growth (FR-XC-26). Best-effort, as the estimate
-    private long ReplacedBytes(Parameters args, IHeavyToolValidationContext ctx)
-    {
-        if (!(Overwrite(args, ctx)) || string.IsNullOrWhiteSpace(args.OutputPath))
-            return 0;
-        try
-        {
-            var outputPath = DatasetEntryLookup.ResolveOutput(ctx.Ddb,
-                paths.Normalize(args.OutputPath, "output path"), overwrite: true);
-            return WorkerStorageQuota.IndexedBytes(ctx.Ddb, outputPath);
-        }
-        catch
-        {
-            return 0;
-        }
-    }
+    // Of the estimate, what the owner's use counts already for the file the output replaces
+    private long ReplacedBytesAtSubmit(Parameters args, IHeavyToolValidationContext ctx) =>
+        OutputPaths(args) is [var output] ? DatasetOutputWrite.ReplacedBytesAtSubmit(ctx, output, Overwrite(args, ctx)) : 0;
 
     protected override async Task<HeavyToolArtifact?> ExecuteAsync(
         HeavyToolRequest request,
@@ -231,82 +214,39 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
         var outputPath = paths.Normalize(args.OutputPath, "output path");
         var mode = args.Mode ?? "similarity";
 
+        // libddb replaces an existing output only when asked (DDBAlignRasterEx), in one rename once the aligned file is
+        // complete: a failed run leaves it as it was. Its alignment cannot be cancelled: a replace is indexed whatever a
+        // cancel says, and the cancel is honoured once it is indexed
+        string? resultJson = null;
+        var output = await DatasetOutputWrite.RunAsync(ctx, fs,
+            new DatasetOutputRequest(outputPath, Overwrite(args, ctx))
+            {
+                Started = resolved => new HeavyToolProgress(-1, "aligning",
+                    LogChunk: $"Aligning '{sourcePath}' → '{resolved}' (mode: {mode})")
+            },
+            async (target, token) =>
+            {
+                resultJson = await AlignAsync(ctx, sourcePath, referencePath, target.Path, mode, target.Replacing, token);
+
+                // The owner of the organization must have room for the growth of the output: the task fails with the 507
+                // text. An output that replaced a file is never deleted (a rollback never deletes a path that existed
+                // before the task): it stays, and it is indexed so that the entry describes the file
+                await WorkerStorageQuota.EnsureToolOutputFitsAsync(ctx, request.OrgSlug, target.Path, [target.FullPath],
+                    target.ReplacedBytes, target.Replacing, progress, target.AfterWrite(token));
+            }, progress, ct);
+        outputPath = output.Path;
+
         string compact;
-        // A replace is indexed whatever a cancel says (libddb's alignment cannot be cancelled: once it returns the file is
-        // replaced, and its entry must describe it); the cancel is honoured once it is indexed (FR-XC-27)
-        var replaced = false;
-        var published = ctx.PublishedOutput;
-        if (PublishedOutputMarker.Covers(ctx.Ddb, fs, published, outputPath))
+        if (output.ByEarlierAttempt)
         {
-            // An earlier attempt wrote the output and failed after it (the index was busy): index it, never write again
-            outputPath = published!;
+            // The report of the attempt that wrote the output
             compact = ctx.Hangfire?.Connection?.GetJobParameter(ctx.TaskId, ResultParameter) ?? "{}";
-            progress.Report(new HeavyToolProgress(-1, "indexing",
-                LogChunk: $"'{outputPath}' was written by an earlier attempt"));
         }
         else
         {
-            // Checked again on the worker: a file may have appeared since the submit. A name that differs only in
-            // letter case is the existing file (D-040)
-            outputPath = DatasetEntryLookup.ResolveOutput(ctx.Ddb, outputPath, Overwrite(args, ctx));
-
-            progress.Report(new HeavyToolProgress(-1, "aligning",
-                LogChunk: $"Aligning '{sourcePath}' → '{outputPath}' (mode: {mode})"));
-
-            // libddb replaces an existing output only when asked (DDBAlignRasterEx), in one rename once the aligned file
-            // is complete: a failed run leaves it as it was (FR-PRC-01). Decided before the call: an output the
-            // alignment replaces is never recorded (FR-XC-27, FR-XC-07), a rollback must not delete the file that was there
-            var outputFullPath = ctx.Ddb.GetLocalPath(outputPath);
-            var replacing = Overwrite(args, ctx) && fs.Exists(outputFullPath);
-            if (!replacing && fs.Exists(outputFullPath))
-                throw new NameClashException(outputPath);
-            // What the owner's use counts for the file the alignment replaces, read before the run: only the growth
-            // counts (FR-XC-26)
-            var replacedBytes = replacing ? WorkerStorageQuota.IndexedBytes(ctx.Ddb, outputPath) : 0;
-            var root = ctx.Ddb.DatasetFolderPath;
-            var writes = await TaskImportWrites.StartAsync(ctx.WriteRecord, ctx.Dataset, root, fs, ct);
-
-            // A new output (and the folders it needs) is in the saved record before it is written (§8.1)
-            if (!replacing)
-            {
-                TaskImportWrites.RecordFolders(fs, writes, root, TaskImportWrites.ParentOf(outputPath));
-                writes.Record(outputPath);
-                await writes.SaveAsync(ct);
-                TaskImportWrites.CreateFolder(fs, root, TaskImportWrites.ParentOf(outputPath));
-            }
-
-            // A cancel that came meanwhile stops here, before libddb runs
-            ct.ThrowIfCancellationRequested();
-
-            // Created by another writer while the record was saved: kept, and not the task's
-            if (!replacing && fs.Exists(outputFullPath))
-            {
-                await writes.ForgetAsync(outputPath, CancellationToken.None);
-                throw new NameClashException(outputPath);
-            }
-
-            // A failed run keeps the output recorded: a file that appears there is the task's, and the rollback deletes
-            // it (FR-XC-27). Without the replace, libddb refuses a file that another writer created meanwhile
-            var resultJson = await AlignAsync(ctx, sourcePath, referencePath, outputPath, mode, replacing, ct);
-            replaced = replacing;
-
-            // The owner of the organization must have room for the growth of the output (FR-XC-26): the task fails with
-            // the 507 text. An output that replaced a file is never deleted (FR-XC-27: a rollback never deletes a path
-            // that existed before the task, FR-XC-07): it stays, and it is indexed so that the entry describes the file
-            await WorkerStorageQuota.EnsureToolOutputFitsAsync(ctx, request.OrgSlug, outputPath, [outputFullPath],
-                replacedBytes, replacing, progress, replacing ? CancellationToken.None : ct);
-
-            if (!replacing)
-                writes.Written(outputPath);
-
-            // The very next step after the write: from here a later attempt indexes the output, and no
-            // cancellation check stands between the write and the index. NOTE: a process crash between the
-            // write and this line leaves the file without the marker (the retry then refuses it as existing)
-            ctx.MarkOutputPublished(outputPath);
-
             // Emit compact (single-line) JSON so the log tail delivers it as a single
             // entry that the frontend can JSON.parse after stripping the timestamp prefix.
-            using (var doc = JsonDocument.Parse(resultJson))
+            using (var doc = JsonDocument.Parse(resultJson!))
                 compact = JsonSerializer.Serialize(doc);
             ctx.Hangfire?.Connection?.SetJobParameter(ctx.TaskId, ResultParameter, compact);
         }
@@ -315,7 +255,7 @@ public sealed class AlignRasterTool(DatasetPathPolicy paths, IFileSystem fs) : H
         ctx.Ddb.AddRaw(outputPath);
 
         // A cancel that came while a replace ran stops the task now that the entry describes the file
-        if (replaced)
+        if (output.Replaced)
             ct.ThrowIfCancellationRequested();
 
         progress.Report(new HeavyToolProgress(1, "done", LogChunk: compact));

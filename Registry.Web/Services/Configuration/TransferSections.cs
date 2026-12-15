@@ -95,7 +95,7 @@ public sealed class TransferSections : IConfigurationSectionBuilder
             "Maximum GeoTIFF export and WCS coverage sizes. ZIP downloads are streamed and need no memory threshold.",
             [
                 NullableNumberField("MaxExportSizeBytes", "Max Export Size",
-                    "Maximum estimated output size for GeoTIFF raster export. Null = unlimited.",
+                    "Maximum estimated output size for GeoTIFF raster export, and maximum size of the LAZ file of a point cloud clip download (every caller; a clip saved in the dataset is limited by the storage quota only). Null = unlimited.",
                     downloads.MaxExportSizeBytes, downloadsDefault.MaxExportSizeBytes,
                     unit: "bytes"),
 

@@ -24,7 +24,7 @@ public static class DdbAbi
     public const int Major = 2;
 
     /// <summary>
-    /// <c>DDB_ABI_MINOR</c> Registry needs at least: 13 (DroneDB 2.13.0). ABI 2.4 brought the output options of align,
+    /// <c>DDB_ABI_MINOR</c> Registry needs at least: 17 (DroneDB 2.17.0). ABI 2.4 brought the output options of align,
     /// merge multispectral and mask borders (<c>DDBAlignRasterEx</c>, <c>DDBMergeMultispectralEx</c>,
     /// <c>DDBMaskBordersEx</c>), the raster value exports with a <c>DDBRasterOptions</c> (with the unit of the rescale,
     /// <c>rescaleUnit</c>), the build key (<c>key</c>, <c>buildKey</c>, <c>buildKeyChanged</c>, the key argument of
@@ -42,11 +42,12 @@ public static class DdbAbi
     /// in it (and the <c>sourceStatistics</c> member of the artifact of the COG, which
     /// <c>DDBBuildRasterStatistics</c> writes too); ABI 2.13 adds <c>DDBCleanupCache</c>, the removal of what the cache
     /// and the temporary folder kept past an age, which the Registry runs once a day (libddb keeps no artefact cache from
-    /// 2.13: the setting <c>artefactCacheMb</c> is still accepted and has no effect).
-    /// Every export <see cref="NativeDdb"/> declares is in ABI 2.13; an older libddb is refused, so no code path depends
+    /// 2.13: the setting <c>artefactCacheMb</c> is still accepted and has no effect); ABI 2.14, 2.15 and 2.16 add no export;
+    /// ABI 2.17 adds <c>DDBClipPointCloud</c>, the LAZ file of the points of a built point cloud that clip volumes select.
+    /// Every export <see cref="NativeDdb"/> declares is in ABI 2.17; an older libddb is refused, so no code path depends
     /// on the ABI minor.
     /// </summary>
-    public const int Minor = 13;
+    public const int Minor = 17;
 
     private const string Library = "ddb";
 

@@ -794,6 +794,47 @@ public class NativeDdbWrapper : IDdbWrapper
                     callback?.UserData ?? IntPtr.Zero, out output))).Value;
     }
 
+    public unsafe PointCloudClipResult ClipPointCloud(string ddbPath, string entryPath, string outputPath,
+        PointCloudClipOptions options, Action<double, string?>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ddbPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        ArgumentNullException.ThrowIfNull(options);
+        var optionsJson = ToClipJson(options);
+
+        // As ExportRaster: the callback reports and stops the call, the token stops it at its next checkpoint
+        using var callback = NativeProgressCallback.Create(progress, cancellationToken);
+        using var cancellation = DdbCancellation.Enter(cancellationToken);
+
+        return NativeCall.Invoke<PointCloudClipResult>(nameof(NativeDdb.DDBClipPointCloud),
+            (out IntPtr output) => NativeProgressCallback.Completed(callback,
+                NativeDdb.DDBClipPointCloud(ddbPath, NormalizeSeparators(entryPath), outputPath, optionsJson,
+                    callback == null ? null : NativeProgressCallback.FunctionPointer,
+                    callback?.UserData ?? IntPtr.Zero, out output)));
+    }
+
+    /// <summary>The <c>DDBClipPointCloud</c> JSON of <paramref name="options"/>: <c>maxBytes</c> only when there is a limit.</summary>
+    public static string ToClipJson(PointCloudClipOptions options)
+    {
+        var json = new JsonObject
+        {
+            ["keep"] = options.Keep,
+            ["match"] = options.Match,
+            ["boxes"] = new JsonArray([.. options.Boxes.Select(b => (JsonNode)new JsonObject
+            {
+                ["center"] = Numbers(b.Center),
+                ["axes"] = new JsonArray([.. b.Axes.Select(a => (JsonNode)Numbers(a))])
+            })]),
+            ["overwrite"] = options.Overwrite
+        };
+        if (options.MaxBytes is { } maxBytes)
+            json["maxBytes"] = maxBytes;
+        return json.ToJsonString(NativeJson.Options);
+
+        static JsonArray Numbers(IReadOnlyList<double> values) => new([.. values.Select(v => (JsonNode)JsonValue.Create(v))]);
+    }
+
     public SplatSpzExport ExportSplatSpz(string ddbPath, string entryPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ddbPath);

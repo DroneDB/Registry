@@ -240,3 +240,8 @@ after the scheme's own challenge: production's JWT scheme adds `WWW-Authenticate
   personal tokens), and `sys-config` documents the new `ProcessingPlatform` keys and the `RequiresUserToken`, `PresetId` and
   `MaxImages` fields of a `NodeOdx` entry (the description of `NodeOdx` names them). `sys-processing-nodes` is unchanged: the
   `/sys/processingNodes` routes still list the nodes that carry a server token, and only those. Additive, no member changed.
+* The tools `pointcloud-clip-export` (a clip of a point cloud as a LAZ file to download) and `pointcloud-clip` (the clip saved
+  as a file of the dataset): `sys-features` lists them among the tools and `tasks-tools` gives their input schemas (`keep`,
+  `match`, `boxes`, and `fileName` or `output` and `overwrite`). The description of `MaxExportSizeBytes` in `sys-config` also names the
+  clip download, which the limit applies to. `wire/dto-shapes.json` has the port types of the call to libddb (`ClipBox`,
+  `PointCloudClipOptions`, `PointCloudClipResult`). Additive, no member changed.

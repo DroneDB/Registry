@@ -463,6 +463,10 @@ public class FakeDdbWrapper : IDdbWrapper
     public virtual SplatSpzExport ExportSplatSpz(string ddbPath, string entryPath,
         CancellationToken cancellationToken) => throw Unsupported();
 
+    public virtual PointCloudClipResult ClipPointCloud(string ddbPath, string entryPath, string outputPath,
+        PointCloudClipOptions options, Action<double, string?>? progress, CancellationToken cancellationToken) =>
+        throw Unsupported();
+
     public virtual string GetRasterValueInfo(string path) => throw Unsupported();
     public virtual string GetRasterValueInfo(string path, RasterAnalysisOptions? options) => throw Unsupported();
 

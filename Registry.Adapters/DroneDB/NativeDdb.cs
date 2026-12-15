@@ -366,6 +366,17 @@ internal static unsafe partial class NativeDdb
     internal static partial DdbResult DDBBuildRasterStatistics(string ddbPath, string entryPath, string? optionsJson,
         delegate* unmanaged[Cdecl]<double, byte*, IntPtr, int> progress, IntPtr progressUserData, out IntPtr output);
 
+    /// <summary>
+    /// The points of a built point cloud that the clip volumes select, written to the LAZ file
+    /// <paramref name="outputPath"/> (ABI 2.17): <c>{"points", "sourcePoints", "bytes"}</c>. <paramref name="optionsJson"/> is
+    /// <c>{"keep", "match", "boxes", "overwrite", "maxBytes"}</c>; the progress callback is the one of
+    /// <see cref="DDBExportRaster2"/>.
+    /// </summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial DdbResult DDBClipPointCloud(string ddbPath, string entryPath, string outputPath,
+        string optionsJson, delegate* unmanaged[Cdecl]<double, byte*, IntPtr, int> progress, IntPtr progressUserData,
+        out IntPtr output);
+
     /// <summary>The <c>.spz</c> of a splat, in its build folder: <c>{"path", "role", "cached"}</c>.</summary>
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial DdbResult DDBExportSplatSpz(string ddbPath, string entryPath, out IntPtr output);

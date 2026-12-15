@@ -1155,7 +1155,7 @@
             "currentValue": "1073741824",
             "defaultValue": "1073741824",
             "isSet": false,
-            "description": "Maximum estimated output size for GeoTIFF raster export. Null = unlimited.",
+            "description": "Maximum estimated output size for GeoTIFF raster export, and maximum size of the LAZ file of a point cloud clip download (every caller; a clip saved in the dataset is limited by the storage quota only). Null = unlimited.",
             "fieldType": "number",
             "enumOptions": null,
             "sensitive": false,

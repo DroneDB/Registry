@@ -14,7 +14,7 @@ namespace Registry.Adapters.DroneDB;
 /// <item><term>BuildInProgress</term><description><see cref="DdbBuildInProgressException"/> (retried)</description></item>
 /// <item><term>Canceled</term><description><see cref="DdbCanceledException"/>, an <see cref="OperationCanceledException"/></description></item>
 /// <item><term>NotFound</term><description><see cref="DdbNotFoundException"/> (404) where the call has no "absent" answer</description></item>
-/// <item><term>InvalidArgs</term><description><see cref="DdbInvalidArgumentsException"/> (400, noRetry)</description></item>
+/// <item><term>InvalidArgs</term><description><see cref="DdbInvalidArgumentsException"/> with its reason (400, noRetry)</description></item>
 /// <item><term>Retryable</term><description><see cref="DdbRetryableException"/> with its reason (transient: retried, noRetry false)</description></item>
 /// <item><term>Exception with a retryable reason</term><description><see cref="DdbRetryableException"/>: the exports that predate the reason codes (DDBBuild) keep DDBERR_EXCEPTION but set the reason</description></item>
 /// <item><term>Shutdown</term><description><see cref="DdbShutdownException"/> (the process is stopping)</description></item>
@@ -49,7 +49,7 @@ public static class DdbResultMapper
             DdbResult.BuildInProgress => new DdbBuildInProgressException(text),
             DdbResult.Canceled => new DdbCanceledException(text, null, token),
             DdbResult.NotFound => new DdbNotFoundException(text),
-            DdbResult.InvalidArgs => new DdbInvalidArgumentsException(text),
+            DdbResult.InvalidArgs => new DdbInvalidArgumentsException(text, string.IsNullOrEmpty(reason) ? null : reason),
             DdbResult.Retryable => new DdbRetryableException(text, string.IsNullOrEmpty(reason) ? null : reason),
             DdbResult.Shutdown => new DdbShutdownException(text),
             DdbResult.Exception when IsRetryableReason(reason) => new DdbRetryableException(text, reason),

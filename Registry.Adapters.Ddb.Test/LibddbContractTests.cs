@@ -107,8 +107,8 @@ public unsafe class LibddbContractTests : TestBase
         """;
 
     // fixtures/capabilities.json: entries of lists that only ever grow
-    private static readonly string[] ErrorReasons = ["idleTimeout", "lowDiskSpace", "noSpaceOnDevice"];
-    private static readonly string[] CancellableExports = ["DDBBuild", "DDBBuildEx", "DDBExportRaster2", "DDBExportSplatSpz", "DDBExportSplatTrainingData"];
+    private static readonly string[] ErrorReasons = ["idleTimeout", "lowDiskSpace", "noSpaceOnDevice", "outputTooLarge"];
+    private static readonly string[] CancellableExports = ["DDBBuild", "DDBBuildEx", "DDBClipPointCloud", "DDBExportRaster2", "DDBExportSplatSpz", "DDBExportSplatTrainingData"];
 
     private static readonly NativeDdbWrapper DdbWrapper = new();
 
@@ -207,7 +207,7 @@ public unsafe class LibddbContractTests : TestBase
     }
 
     /// <summary>
-    /// The loaded libddb is the one the Registry runs (ABI 2.13 or later): it reports the ABI the handshake requires and lists the
+    /// The loaded libddb is the one the Registry runs (ABI 2.17 or later): it reports the ABI the handshake requires and lists the
     /// exports that report progress, which the wrapper always calls.
     /// </summary>
     [Test]
@@ -982,7 +982,7 @@ public unsafe class LibddbContractTests : TestBase
     /// The libddb entry points Registry.Adapters declares: every [DllImport("ddb")] method of the
     /// assembly, the ones LibraryImport generates included.
     /// </summary>
-    // The exports Registry requires (ABI 2.13)
+    // The exports Registry requires (ABI 2.17)
     private static string[] DeclaredExports() =>
         typeof(NativeDdbWrapper).Assembly.GetTypes()
             .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic |

@@ -274,3 +274,8 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   `build-artifacts` and `list-entries-ex` have `"sourceStatistics"` on the `raster.cog` artifact
   (`build-artifacts.schema.json`); `Contract/README.md` has the 2.12.0 entry. No other fixture, schema or vector
   changed.
+* 2026-12-15: DroneDB `cc0892c4cc8e1bd84f84ca3ec07f44dff6dc145c` (libddb 2.17.0, ABI 2.17): `capabilities` has `abi.minor` 17,
+  `DDBClipPointCloud` in `symbols` and `cancellable`, and `outputTooLarge` in `errorReasons`; `invalidContent` (reason
+  of 2.16.2) was missing from the fixture and is listed now; `Contract/README.md` has the 2.16.1 to 2.17.0 entries.
+  `FakeDdbWrapper.ClipPointCloud` records no fixture (a test configures it on a `Mock<FakeDdbWrapper>`). No other
+  fixture, schema or vector changed.

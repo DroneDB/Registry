@@ -59,6 +59,7 @@ public sealed class JsonContractTests
         "Registry.Web.Models.PermissionAction", "Registry.Web.Models.PermissionLevelInfo",
         "Registry.Ports.DroneDB.DdbProcessSettings", "Registry.Ports.DroneDB.EntryQuery", "Registry.Ports.DroneDB.RescanOptions", "Registry.Ports.DroneDB.BuildOptions",
         "Registry.Ports.DroneDB.SplatTrainingOptions", "Registry.Ports.DroneDB.CacheCleanupOptions",
+        "Registry.Ports.DroneDB.PointCloudClipOptions", "Registry.Ports.DroneDB.ClipBox",
         "Registry.Ports.DroneDB.FileHashHint", "Registry.Ports.DroneDB.AddItem", "Registry.Ports.DroneDB.DdbCapabilities",
         "Registry.Ports.DroneDB.DdbEffectiveConfig", "Registry.Ports.DroneDB.DdbCancellation",
         "Registry.Ports.DroneDB.DdbOperation", "Registry.Ports.DroneDB.BatchAddItemError",

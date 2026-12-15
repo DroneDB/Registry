@@ -8,6 +8,13 @@ namespace Registry.Ports.DroneDB;
 /// </summary>
 public class DdbInvalidArgumentsException : DdbException
 {
+    /// <summary><c>DDBGetLastErrorReason()</c> values of a refused argument (names are only ever added).</summary>
+    public static class Reasons
+    {
+        /// <summary>The output the call would write is larger than the <c>maxBytes</c> it was given.</summary>
+        public const string OutputTooLarge = "outputTooLarge";
+    }
+
     public DdbInvalidArgumentsException()
     {
     }
@@ -19,4 +26,12 @@ public class DdbInvalidArgumentsException : DdbException
     public DdbInvalidArgumentsException(string message, Exception innerException) : base(message, innerException)
     {
     }
+
+    public DdbInvalidArgumentsException(string message, string? reason) : base(message)
+    {
+        Reason = reason;
+    }
+
+    /// <summary>The machine-readable reason (<see cref="Reasons"/>), or null when libddb gave none.</summary>
+    public string? Reason { get; }
 }

@@ -353,6 +353,16 @@ public interface IDdbWrapper
         System.Threading.CancellationToken cancellationToken);
 
     /// <summary>
+    /// Writes the points of the built point cloud <paramref name="entryPath"/> that the clip volumes select to the LAZ file
+    /// <paramref name="outputPath"/> (DDBClipPointCloud). Reports the fraction of the points read and the phase; a canceled
+    /// call raises <c>DdbCanceledException</c>, a clip file larger than <see cref="PointCloudClipOptions.MaxBytes"/>
+    /// raises <c>DdbInvalidArgumentsException</c> with the reason <c>outputTooLarge</c>. A failed or canceled call leaves no file.
+    /// </summary>
+    public PointCloudClipResult ClipPointCloud(string ddbPath, string entryPath, string outputPath,
+        PointCloudClipOptions options, System.Action<double, string?>? progress,
+        System.Threading.CancellationToken cancellationToken);
+
+    /// <summary>
     /// Get raster value info (min/max/unit/dimensions), including thermal calibration if applicable
     /// </summary>
     public string GetRasterValueInfo(string path);

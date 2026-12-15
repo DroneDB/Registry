@@ -49,6 +49,14 @@ public class DdbResultMapperTests
         ex.Reason.ShouldBe(DdbRetryableException.Reasons.NoSpaceOnDevice);
     }
 
+    [TestCase("outputTooLarge", DdbInvalidArgumentsException.Reasons.OutputTooLarge)]
+    [TestCase("", null)]
+    public void InvalidArgs_CarriesItsReason(string reason, string? expected)
+    {
+        DdbResultMapper.Map(DdbResult.InvalidArgs, "DDBClipPointCloud", "too large", reason)
+            .ShouldBeOfType<DdbInvalidArgumentsException>().Reason.ShouldBe(expected);
+    }
+
     /// <summary>The exports that predate the reason codes (DDBBuild) keep DDBERR_EXCEPTION but set the reason of a transient failure.</summary>
     [TestCase("lowDiskSpace")]
     [TestCase("noSpaceOnDevice")]

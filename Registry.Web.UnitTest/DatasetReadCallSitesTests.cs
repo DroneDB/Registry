@@ -69,11 +69,12 @@ public class DatasetReadCallSitesTests
     private static IHeavyTool Uninitialized(Type type) => (IHeavyTool)RuntimeHelpers.GetUninitializedObject(type);
 
     /// <summary>
-    /// Only the import from a URL is the surface of a row (the upload of a file), and every tool that names a row asks
-    /// a dataset row whose capability is the access the tool asks for: the submit asks what it asked before.
+    /// Only the import from a URL and the clip of a point cloud into the dataset are the surface of a row (the upload of a
+    /// file), and every tool that names a row asks a dataset row whose capability is the access the tool asks for: the
+    /// submit asks what it asked before.
     /// </summary>
     [Test]
-    public void TheToolsThatNameARow_AreTheImportFromAUrl_AndTheRowGrantsTheirAccess()
+    public void TheToolsThatNameARow_AreTheUploadsOfAFile_AndTheRowGrantsTheirAccess()
     {
         var tools = typeof(IHeavyTool).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IHeavyTool).IsAssignableFrom(t))
@@ -81,8 +82,8 @@ public class DatasetReadCallSitesTests
             .Where(t => t.SubmitAction != null)
             .ToArray();
 
-        tools.Select(t => t.GetType()).ShouldBe([typeof(FileUrlImportTool)]);
-        tools.Single().SubmitAction.ShouldBe(PermissionMatrix.EntryUpload);
+        tools.Select(t => t.GetType()).ShouldBe([typeof(FileUrlImportTool), typeof(PointCloudClipTool)], ignoreOrder: true);
+        tools.ShouldAllBe(t => t.SubmitAction == PermissionMatrix.EntryUpload);
         foreach (var tool in tools)
         {
             tool.SubmitAction!.Scope.ShouldBe(PermissionScope.Dataset);

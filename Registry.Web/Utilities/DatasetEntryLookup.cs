@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
+using Registry.Web.Services.Adapters;
 
 namespace Registry.Web.Utilities;
 
@@ -24,8 +25,8 @@ public sealed record EntryLocation(string Path, ExistingEntry? Existing);
 public sealed record NewFolderLocation(string Path, bool AdoptsFolderOnDisk);
 
 /// <summary>
-/// The one lookup of "does this name already exist" for what the Registry writes into a dataset (D-040,
-/// <see cref="InputRules.NamesClashIgnoringCase"/>): names in a folder clash without regard to letter case, so
+/// The one lookup of "does this name already exist" for what the Registry writes into a dataset
+/// (<see cref="InputRules.NamesClashIgnoringCase"/>): names in a folder clash without regard to letter case, so
 /// <c>Images/A.tif</c> finds <c>images/a.tif</c>. Each folder level is one index query for that name (libddb's
 /// name pattern ignores the case of ASCII letters), then the disk for a file the index does not list: never a listing
 /// of the folder. A tool output, an import, an extraction and a rename ask it,
@@ -116,7 +117,22 @@ public static class DatasetEntryLookup
     }
 
     /// <summary>
-    /// Where <paramref name="path"/> is in the dataset (D-040): the existing entry that holds it, if any, and the path
+    /// The artifact of <paramref name="role"/> of the entry's own build: the one "the entry must be built" check of the
+    /// tools that read what a build made. A build that lacks the role is not complete (yet), whatever else it lists: a
+    /// legacy artifact listed in its place is not it.
+    /// </summary>
+    /// <param name="build">The build of the entry, as <c>GetBuildArtifacts</c> of the dataset lists it.</param>
+    /// <param name="role">The role the tool reads (<see cref="ArtifactRoles"/>).</param>
+    /// <param name="notBuilt">The message of the 404, in the words of the tool.</param>
+    /// <exception cref="NotFoundException">The entry has no own build with that artifact (404).</exception>
+    public static BuildArtifact RequireBuilt(EntryBuildArtifacts build, string role, string notBuilt)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        return (build.IsOwnBuild() ? build.Build!.Find(role) : null) ?? throw new NotFoundException(notBuilt);
+    }
+
+    /// <summary>
+    /// Where <paramref name="path"/> is in the dataset: the existing entry that holds it, if any, and the path
     /// to write it at. That path keeps the letter case of the existing entries: of the entry itself, or, for a free
     /// name, of the folders it is in (<c>Out/new.tif</c> in the indexed folder <c>out</c> is <c>out/new.tif</c>, so
     /// no sibling folder <c>Out</c> appears on a case-sensitive file system).
@@ -148,7 +164,7 @@ public static class DatasetEntryLookup
     /// <summary>
     /// Where an output named <paramref name="path"/> is written: the path of <see cref="Locate"/> when the name is
     /// free, the path of the existing entry when <paramref name="overwrite"/> allows replacing it (a name that differs
-    /// only in letter case replaces that entry, D-040).
+    /// only in letter case replaces that entry).
     /// </summary>
     /// <param name="ddb">The dataset.</param>
     /// <param name="path">A normalized dataset path.</param>

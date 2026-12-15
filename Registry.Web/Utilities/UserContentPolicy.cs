@@ -59,7 +59,7 @@ public static class UserContentPolicy
     /// <summary>The type of a plain LAZ file of a build: the tiles of a legacy EPT dataset (<c>ept-data/*.laz</c>).</summary>
     public const string LazMediaType = "application/vnd.laszip";
 
-    // The files only a build makes, with the types libddb declares for its artifacts (FR-DEV-15): a raw file with the
+    // The files only a build makes, with the types libddb declares for its artifacts: a raw file with the
     // same extension is not one of them (a .laz a user uploaded is not COPC), so they are not in the raw-file list.
     // Only a COPC file is COPC (IsCopcFile): any other .laz of a build, a tile of a legacy EPT dataset, is plain LAZ.
     // bm3d is served sandboxed like every build file
@@ -117,10 +117,10 @@ public static class UserContentPolicy
     /// file of every COPC artifact of libddb has. The folder it lies in says nothing (the layout of a build is
     /// libddb's): the other .laz files of a build are the tiles of an EPT dataset, which are plain LAZ.
     /// </summary>
-    private static bool IsCopcFile(string path) => path.EndsWith(CopcSuffix, StringComparison.OrdinalIgnoreCase);
+    public static bool IsCopcFile(string path) => path.EndsWith(CopcSuffix, StringComparison.OrdinalIgnoreCase);
 
-    // The suffix of a COPC file name: a LAZ file with the COPC layout
-    private const string CopcSuffix = ".copc.laz";
+    /// <summary>The suffix of a COPC file name: a LAZ file with the COPC layout, which libddb reads as a COPC.</summary>
+    public const string CopcSuffix = ".copc.laz";
 
     /// <summary>The media type and disposition of a raw file of a dataset.</summary>
     public static ServedContent ForEntry(string path) =>
