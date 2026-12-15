@@ -29,6 +29,7 @@ public sealed class SystemTaskSubmitter : ISystemTaskSubmitter
     {
         var tool = _registry.Resolve(toolId)
                    ?? throw new HeavyToolNotFoundException($"Tool '{toolId}' is not available.");
+        ToolParameterSchema.EnsureOnlyDeclaredMembers(tool, prms);
 
         var request = new HeavyToolRequest(tool.Id, tool.Version, orgSlug, dsSlug, path, prms);
         await tool.ValidateAsync(request, new HeavyToolValidationContext(ddb, null, _log), ct);

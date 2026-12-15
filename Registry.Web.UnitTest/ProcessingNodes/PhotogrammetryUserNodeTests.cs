@@ -422,10 +422,10 @@ public sealed class PhotogrammetryUserNodeTests
         var settings = Settings();
         var parameters = new Dictionary<string, object> { ["destPath"] = "results", [member] = "https://evil.example" };
 
-        var ex = await Should.ThrowAsync<ArgumentException>(() =>
+        var ex = await Should.ThrowAsync<InvalidFieldException>(() =>
             Runner(Tool(settings), settings).SubmitAsync(Submit(parameters)));
 
-        ex.Message.ShouldContain(member);
+        ex.Field.ShouldBe(member);
         _enqueued.ShouldBeEmpty();
     }
 

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using Registry.Ports.DroneDB;
+using Registry.Web.Exceptions;
 using Registry.Web.Models;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
@@ -34,6 +35,8 @@ public class SystemTaskSubmitterTest
         _tool = new Mock<IHeavyTool>();
         _tool.SetupGet(t => t.Id).Returns("rescan-index");
         _tool.SetupGet(t => t.Version).Returns("1");
+        _tool.SetupGet(t => t.InputSchema).Returns(JsonDocument.Parse(
+            """{"type":"object","properties":{"extensions":{"type":"string"}},"additionalProperties":false}"""));
         _tool.Setup(t => t.ValidateAsync(It.IsAny<HeavyToolRequest>(), It.IsAny<IHeavyToolValidationContext>(),
             It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
@@ -82,14 +85,19 @@ public class SystemTaskSubmitterTest
         _payload.WriteRecordJson.ShouldBe(hasWriteRecord ? new TaskWriteRecord().ToJson() : null);
     }
 
-    [Test]
-    public async Task SubmitAsync_InvalidRequest_EnqueuesNothing()
+    // A request the tool's validation refuses, or one with a parameter the tool's schema does not declare (refused
+    // before the validation), is not queued
+    [TestCase("{}", typeof(ArgumentException))]
+    [TestCase("""{"threads":64}""", typeof(InvalidFieldException))]
+    public async Task SubmitAsync_InvalidRequest_EnqueuesNothing(string prms, Type refusal)
     {
         _tool.Setup(t => t.ValidateAsync(It.IsAny<HeavyToolRequest>(), It.IsAny<IHeavyToolValidationContext>(),
             It.IsAny<CancellationToken>())).ThrowsAsync(new ArgumentException("bad"));
 
-        await Should.ThrowAsync<ArgumentException>(() => CreateSubmitter().SubmitAsync("rescan-index", "org", "ds",
-            Mock.Of<IDDB>(), null, JsonSerializer.SerializeToElement(new { }), null));
+        var ex = await Should.ThrowAsync<Exception>(() => CreateSubmitter().SubmitAsync("rescan-index", "org", "ds",
+            Mock.Of<IDDB>(), null, JsonDocument.Parse(prms).RootElement, null));
+
+        ex.ShouldBeOfType(refusal);
         _payload.ShouldBeNull();
     }
 

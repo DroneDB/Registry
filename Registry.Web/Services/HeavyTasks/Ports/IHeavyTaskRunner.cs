@@ -20,8 +20,9 @@ public interface IHeavyTaskRunner
     Task<HeavyTaskSubmitResult> SubmitAsync(HeavyTaskSubmitRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// The submit checks of every tool, in one place (FR-XC-25, D-013), then <paramref name="enqueue"/>: an output that
-    /// is one of the inputs (400), the tool's own validation, then under the dataset's submit lock the deduplication
+    /// The submit checks of every tool, in one place (FR-XC-25, D-013), then <paramref name="enqueue"/>: for a new submit a
+    /// parameter the tool's schema does not declare (400, <see cref="ToolParameterSchema"/>), an output that is one of the
+    /// inputs (400), the tool's own validation, then under the dataset's submit lock the deduplication
     /// (an equivalent task returns its id), an output that an unfinished task of the dataset writes (409), for a tool
     /// with <see cref="IHeavyTool.AddsDatasetFiles"/> the storage quota of the owner of the target organization (507,
     /// FR-XC-26: nothing left, or the known output estimate does not fit) and the task quota. Submit enqueues a new task; the retry of a failed task (D-037) passes its own requeue and its job id.

@@ -90,7 +90,7 @@ public class HeavyTaskRunnerTests
 
     private sealed class PathTool(string id, Func<Exception?>? validation = null, bool producesArtifact = false,
         Action<IHeavyToolValidationContext>? seen = null, bool addsDatasetFiles = false, long? estimate = 10,
-        string? storageOrganization = null, long replaced = 0)
+        string? storageOrganization = null, long replaced = 0, string inputSchema = "{}")
         : HeavyToolBase<PathTool.P>
     {
         public sealed record P(string? Input, string? Output);
@@ -105,7 +105,7 @@ public class HeavyTaskRunnerTests
         public override bool AddsDatasetFiles => addsDatasetFiles;
 
         public override string StorageOrganization(HeavyToolRequest request) => storageOrganization ?? request.OrgSlug;
-        public override JsonDocument InputSchema { get; } = JsonDocument.Parse("{}");
+        public override JsonDocument InputSchema { get; } = JsonDocument.Parse(inputSchema);
 
         protected override P ReadParams(ToolParameters p) => new(p.Text("input"), p.Text("output"));
 
@@ -681,7 +681,7 @@ public class HeavyTaskRunnerTests
     private Mock<ITaskWriteRecordStore> _records = null!;
 
     private (TaskRetry Retry, Mock<IJobIndexWriter> Writer) RetryOf(string state, string tool = "writer",
-        string? published = null, TaskWriteRecord? record = null)
+        string? published = null, TaskWriteRecord? record = null, object? storedParams = null)
     {
         var job = new JobIndex
         {
@@ -691,7 +691,7 @@ public class HeavyTaskRunnerTests
         _index.Setup(q => q.GetByJobIdAsync(Org, Ds, FailedJob, It.IsAny<CancellationToken>())).ReturnsAsync(job);
 
         var request = new HeavyToolRequest(tool, "1", Org, Ds, null,
-            JsonSerializer.SerializeToElement(new { input = "in.tif", output = "out/a.tif" }));
+            JsonSerializer.SerializeToElement(storedParams ?? new { input = "in.tif", output = "out/a.tif" }));
         _processor.Setup(p => p.GetStoredJob(FailedJob)).Returns(new StoredJob(typeof(HeavyTaskJobWrapper),
             nameof(HeavyTaskJobWrapper.Run), [tool, "1", JsonSerializer.Serialize(request), null, CancellationToken.None]));
         _processor.Setup(p => p.GetJobParameter(FailedJob, PublishedOutputMarker.Key)).Returns(published);
@@ -758,6 +758,31 @@ public class HeavyTaskRunnerTests
         writer.Verify(w => w.ResetForRequeueAsync(FailedJob, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _enqueued.ShouldBeEmpty();
+    }
+
+    // A new request names only the parameters of its tool; the retry of a task runs the parameters it was stored with,
+    // which an earlier version accepted
+    [Test]
+    public async Task AParameterTheSchemaDoesNotDeclare_IsRefusedAtTheSubmit_NotAtTheRetryOfAStoredTask()
+    {
+        _tools["writer"] = new PathTool("writer", inputSchema: """
+            {"type":"object","properties":{"input":{"type":"string"},"output":{"type":"string"}},"additionalProperties":false}
+            """);
+        var stored = new { input = "in.tif", output = "out/a.tif", threads = 64 };
+
+        var ex = await Should.ThrowAsync<InvalidFieldException>(() => Runner().SubmitAsync(
+            new HeavyTaskSubmitRequest(Org, Ds, "writer", null, null, JsonSerializer.SerializeToElement(stored), false,
+                "user", null)));
+
+        ex.StatusCode.ShouldBe(400);
+        ex.FieldErrors!.Keys.ShouldBe(["threads"]);
+        ((PathTool)_tools["writer"]).Validations.ShouldBe(0);
+        _enqueued.ShouldBeEmpty();
+
+        var (retry, _) = RetryOf("Failed", storedParams: stored);
+
+        (await retry.RetryAsync(Org, Ds, FailedJob)).ShouldBeTrue();
+        _processor.Verify(p => p.Requeue(FailedJob), Times.Once);
     }
 
     [Test]

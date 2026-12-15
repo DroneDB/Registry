@@ -64,6 +64,11 @@ public sealed class HeavyTaskRunner : IHeavyTaskRunner
         var tool = _registry.Resolve(request.ToolId, request.Version)
                    ?? throw new HeavyToolNotFoundException($"Tool '{request.ToolId}' is not available.");
 
+        // A new request names only the parameters of the tool; the retry of a task (its own job) runs the parameters it
+        // was stored with, which an earlier version may have accepted
+        if (ownJobId is null)
+            ToolParameterSchema.EnsureOnlyDeclaredMembers(tool, request.Params);
+
         // The callers authorized the request (dataset or organization write access) before submitting
         var ds = await _datasets.GetRequiredDatasetAsync(request.OrgSlug, request.DsSlug, ct: ct);
 
