@@ -279,3 +279,10 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   of 2.16.2) was missing from the fixture and is listed now; `Contract/README.md` has the 2.16.1 to 2.17.0 entries.
   `FakeDdbWrapper.ClipPointCloud` records no fixture (a test configures it on a `Mock<FakeDdbWrapper>`). No other
   fixture, schema or vector changed.
+* 2026-12-16: DroneDB `0f031727dfc0b7c1d57456e0ee779f7b551707a7` (the v2.18.0 release, libddb 2.18.0, ABI 2.18, the
+  pinned build): `capabilities` has `abi.minor` 18 with the same `symbols`; `entry-types` lists the role `vector.dxf`
+  (the DXF that the build of a DWG keeps); `entry.schema.json` has the optional `georefSource` of models and Gaussian
+  splats (the dataset path of the sidecar that placed them, such as the `metadata.xml` of a model exported in blocks);
+  `Contract/README.md` has the 2.18.0 entry (CAD drawings: the lon/lat rule, `vector.is3d`,
+  `vector.crs.metresPerUnit`, `OGR_STYLE`; the `metadata.xml` sidecar and `georefSource`). No other fixture or vector
+  changed.

@@ -1,10 +1,10 @@
 # libddb contract fixtures vendored from DroneDB. Do not edit the vendored files:
 # run Registry.Adapters.Testing/update-contract.sh <DroneDB clone> <commit> instead.
 repository: https://github.com/DroneDB/DroneDB
-commit: e84157afcec09ba5b641deb9183e6e4963eb9c54
+commit: 0f031727dfc0b7c1d57456e0ee779f7b551707a7
 path: tests/contract
 # sha256 and path relative to Contract/ (sha256sum format), one line per vendored file
-85a3ee984a473e2487087dfafc82ba4edce40f5ba60fc38fae67598fa64fdb7e  README.md
+7d03fd545aacc11a53c37a64601851c19bc2de0e107f239be4d5d4d2c205c509  README.md
 f90c6b91994f9cb0c4b1fd3c4245a98f353d8fb3b7aff025ebccb94f425a6164  fixtures/add.json
 0abcbb343032b20d02a3f15ba0a93d80cc73b83c29478eea26865c1834758772  fixtures/build-artifacts-pending.json
 fb06cf05210fd83ba38373144884fe1accb1d09d3d4ff3f46c42c84a929d3b53  fixtures/build-artifacts-pointcloud.json
@@ -68,7 +68,7 @@ f19e1b7ee80de8bd6bd9591b9f7698ef5cefa10643126f5c0ec4b25cc24491c0  schemas/capabi
 8fa9c3c0818bbc2615281724f080761f0f34a843fe66dc55cd85e7785270d120  schemas/entries.schema.json
 cd7869c505d71a5ffc440799eed7040d278b9ade0f3296107a21c04f322d1dc8  schemas/entry-summaries.schema.json
 9710b614d370f9599238cc1475ca2b1242d3fdeb6c3aa88adab24dfc9df61808  schemas/entry-types.schema.json
-281db04c70f7ba6ccaff11311a53c889020f26ee67e14298bbf4d8ea98942391  schemas/entry.schema.json
+c24f7f743befb825ffb7bcb87e193220a55c721610ae1ff7622e48b29761cb70  schemas/entry.schema.json
 16a95843626c9f08773009e2febdd39486b1de0fcbd62452b9f76df21c127ed0  schemas/gdal-util-probe.schema.json
 330996bf1e217779e3ab4a95e9b7d7b87576233b14573947846374e0b0b1c8ec  schemas/list-entries-ex.schema.json
 6259344ac1298ca1442efc3b01d0171911299a222f03a85398181a6ad0af1a97  schemas/meta-count.schema.json
