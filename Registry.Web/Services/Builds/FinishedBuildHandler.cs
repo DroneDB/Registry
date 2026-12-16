@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Services.BuildNotifications;
-using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 
@@ -18,13 +17,14 @@ namespace Registry.Web.Services.Builds;
 /// <list type="bullet">
 /// <item>a build that waits for files keeps one task. libddb defers such a build with a normal return, so every attempt
 /// (an upload of the same file, a forced build, a rescan) ends succeeded without building; the tasks of the earlier
-/// attempts are removed (<see cref="IJobIndexWriter.DeleteEarlierSucceededBuildsAsync"/>) and the one that just ended is
-/// the task the lists show waiting;</item>
+/// attempts are removed and the one that just ended is
+/// the task the lists show waiting (<see cref="EarlierBuildAttempts"/>);</item>
 /// <item>the outcome goes to the build notifications (<see cref="FinishedBuildReporter"/>);</item>
 /// <item>a build that succeeded and left its entry unbuilt built a build key the entry no longer has: the georeference
 /// sidecar of a model (a DJI Terra metadata.xml, an ODM coords.txt) arrived while it ran, and the build of the key it
 /// gave was not queued then, because this one was running. One build of the entry is queued now
-/// (<see cref="IUnbuiltBuildQueue"/>, for the same user), which builds the key the entry has.</item>
+/// (<see cref="IUnbuiltBuildQueue"/>, for the same user), which builds the key the entry has. It comes last: a failure
+/// to queue is logged by the filter that calls this (StateFilterGuard), after the end was told.</item>
 /// </list>
 /// libddb is asked nothing when neither is due: no e-mail, and no earlier succeeded build of the entry.
 /// </summary>
@@ -33,21 +33,19 @@ public sealed class FinishedBuildHandler
     private readonly DatasetSweep _datasets;
     private readonly IDdbManager _ddbManager;
     private readonly IBuildOutcomeClassifier _classifier;
-    private readonly IJobIndexQuery _jobs;
-    private readonly IJobIndexWriter _jobWriter;
+    private readonly EarlierBuildAttempts _attempts;
     private readonly FinishedBuildReporter _reporter;
     private readonly IUnbuiltBuildQueue _unbuilt;
     private readonly ILogger<FinishedBuildHandler> _logger;
 
     public FinishedBuildHandler(DatasetSweep datasets, IDdbManager ddbManager, IBuildOutcomeClassifier classifier,
-        IJobIndexQuery jobs, IJobIndexWriter jobWriter, FinishedBuildReporter reporter, IUnbuiltBuildQueue unbuilt,
+        EarlierBuildAttempts attempts, FinishedBuildReporter reporter, IUnbuiltBuildQueue unbuilt,
         ILogger<FinishedBuildHandler> logger)
     {
         _datasets = datasets ?? throw new ArgumentNullException(nameof(datasets));
         _ddbManager = ddbManager ?? throw new ArgumentNullException(nameof(ddbManager));
         _classifier = classifier ?? throw new ArgumentNullException(nameof(classifier));
-        _jobs = jobs ?? throw new ArgumentNullException(nameof(jobs));
-        _jobWriter = jobWriter ?? throw new ArgumentNullException(nameof(jobWriter));
+        _attempts = attempts ?? throw new ArgumentNullException(nameof(attempts));
         _reporter = reporter ?? throw new ArgumentNullException(nameof(reporter));
         _unbuilt = unbuilt ?? throw new ArgumentNullException(nameof(unbuilt));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -66,12 +64,16 @@ public sealed class FinishedBuildHandler
         var target = await OpenAsync(build.OrgSlug, build.DsSlug).ConfigureAwait(false);
         if (target == null)
             return;
-        var ddb = target.Ddb;
 
+        await ReportAsync(target.Ddb, build, ct).ConfigureAwait(false);
         if (build.Succeeded)
             await QueueLeftUnbuiltAsync(target, build, ct).ConfigureAwait(false);
+    }
 
-        if (!_reporter.IsEnabled && !await HasEarlierAttemptAsync(build, ct).ConfigureAwait(false))
+    // The outcome to the build notifications, and one task for a build that waits for files
+    private async Task ReportAsync(IDDB ddb, FinishedBuildJob build, CancellationToken ct)
+    {
+        if (!_reporter.IsEnabled && !await _attempts.ExistAsync(build, ct).ConfigureAwait(false))
             return;
 
         var classified = _classifier.Classify(ddb, build.Path, build.Hash, build.Succeeded);
@@ -84,8 +86,7 @@ public sealed class FinishedBuildHandler
 
         if (classified.Outcome == BuildOutcome.WaitingForFiles)
         {
-            var removed = await _jobWriter.DeleteEarlierSucceededBuildsAsync(build.OrgSlug, build.DsSlug, build.Path,
-                classified.Hash, ct).ConfigureAwait(false);
+            var removed = await _attempts.RemoveAsync(build, classified.Hash, ct).ConfigureAwait(false);
             if (removed > 0)
                 _logger.LogInformation(
                     "{Org}/{Ds}/{Path} still waits for files: removed the tasks of {Removed} earlier attempt(s)",
@@ -100,32 +101,16 @@ public sealed class FinishedBuildHandler
     /// </summary>
     public Task RunAgainAsync(string jobId, CancellationToken ct) => _reporter.ReportRunAgainAsync(jobId, ct);
 
-    // A build of the entry succeeded before this one: only then can this end be one more attempt of a build that waits.
-    // The row of this job already holds its final state (JobIndexStateFilter runs first), so it is one of the two
-    private Task<bool> HasEarlierAttemptAsync(FinishedBuildJob build, CancellationToken ct) =>
-        build.Succeeded
-            ? _jobs.HasSeveralSucceededJobsAsync(build.OrgSlug, build.DsSlug, HeavyToolIds.Build, build.Path, ct)
-            : Task.FromResult(false);
-
     // The build of the entry under the key it has now, when the build that ended left it unbuilt: the queue skips an entry
-    // that is built, waits for files, or has a build task (this job's row is final already). Never throws: the end of the
-    // job is told whatever happens here
+    // that is built, waits for files, or has a build task (this job's row is final already)
     private async Task QueueLeftUnbuiltAsync(BuildTarget target, FinishedBuildJob build, CancellationToken ct)
     {
-        try
-        {
-            var queued = await _unbuilt.QueueUnbuiltAsync(target, [build.Path], new BuildOrigin(build.UserId), ct)
-                .ConfigureAwait(false);
-            if (queued.Count > 0)
-                _logger.LogInformation(
-                    "Build job {JobId} of {Org}/{Ds}/{Path} left the entry unbuilt (its build key changed while it ran): queued {NewJobId}",
-                    build.JobId, build.OrgSlug, build.DsSlug, build.Path, queued[0].JobId);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Cannot queue the build of {Org}/{Ds}/{Path} that build job {JobId} left unbuilt",
-                build.OrgSlug, build.DsSlug, build.Path, build.JobId);
-        }
+        var queued = await _unbuilt.QueueUnbuiltAsync(target, [build.Path], new BuildOrigin(build.UserId), ct)
+            .ConfigureAwait(false);
+        if (queued.Count > 0)
+            _logger.LogInformation(
+                "Build job {JobId} of {Org}/{Ds}/{Path} left the entry unbuilt (its build key changed while it ran): queued {NewJobId}",
+                build.JobId, build.OrgSlug, build.DsSlug, build.Path, queued[0].JobId);
     }
 
     private async Task<BuildTarget?> OpenAsync(string orgSlug, string dsSlug)

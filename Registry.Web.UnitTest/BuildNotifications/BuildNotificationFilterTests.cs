@@ -112,6 +112,7 @@ public class BuildNotificationFilterTests
                 It.IsAny<BuildOrigin?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         services.AddSingleton(_unbuilt.Object);
+        services.AddScoped<EarlierBuildAttempts>();
         services.AddScoped<FinishedBuildHandler>();
         _provider = services.BuildServiceProvider();
         _filter = new BuildNotificationFilter(_provider.GetRequiredService<IServiceScopeFactory>(),

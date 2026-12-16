@@ -125,7 +125,7 @@ Newtonsoft attributes in Models and Ports	0
 JToken/JObject/JArray/JValue in port signatures	0
 Production files using Newtonsoft outside the allow-list	0
 AddNewtonsoftJson / MvcNewtonsoftJsonOptions	0
-Dataset route prefix copies in controllers	2
+Dataset route prefix copies in controllers	1
 Entity configuration inline in OnModelCreating	0
 Value comparers hashing the reference (x => x.GetHashCode())	0
 TODO comments in the persistence projects	0

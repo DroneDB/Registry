@@ -18,7 +18,8 @@ public static class BuildSchedulingServiceCollectionExtensions
     {
         services.AddSingleton<IBuildArtifactResolver, BuildArtifactResolver>();
         services.AddScoped<BuildScheduler>();
-        services.AddScoped<IUnbuiltBuildQueue>(sp => sp.GetRequiredService<BuildScheduler>());
+        // Stateless: its own instance, as the pending-build ports have theirs
+        services.AddScoped<IUnbuiltBuildQueue, BuildScheduler>();
         services.AddScoped<ChangedEntryBuilds>();
         services.AddScoped<IPendingBuildFlag, BuildPendingService>();
         services.AddScoped<IPendingBuildRetry, BuildPendingService>();

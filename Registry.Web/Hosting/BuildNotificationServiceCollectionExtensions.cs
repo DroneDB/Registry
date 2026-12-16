@@ -33,7 +33,9 @@ public static class BuildNotificationServiceCollectionExtensions
         services.AddScoped<BuildNotificationDigests>();
         services.AddScoped<IBuildNotificationRecorder, BuildNotificationRecorder>();
         services.AddScoped<FinishedBuildReporter>();
-        // The end of an entry build: its notification, and one task for a build that waits for files
+        // The end of an entry build: its notification, one task for a build that waits for files, and the build of an
+        // entry it left unbuilt
+        services.AddScoped<EarlierBuildAttempts>();
         services.AddScoped<FinishedBuildHandler>();
         services.AddScoped<BuildNotificationCleanup>();
 
