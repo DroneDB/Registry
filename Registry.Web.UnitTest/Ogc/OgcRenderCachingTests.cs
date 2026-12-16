@@ -106,8 +106,12 @@ public class OgcRenderCachingTests
     private IDatasetAccessResolver? _resolver;
     private IDatasetAccessResolver Resolver => _resolver ??= new DatasetAccessResolver(_utils.Object, _auth.Object, _ddbManager.Object, TestPaths.Policy);
 
-    private OgcManagerDependencies Dependencies(IRecordCache records, HttpContext? http = null) => new(Resolver,
-        _artifacts.Object, _wrapper.Object, _catalog.Object, records, new HttpContextAccessor { HttpContext = http });
+    private OgcManagerDependencies Dependencies(IRecordCache records, HttpContext? http = null)
+    {
+        var context = new HttpContextAccessor { HttpContext = http };
+        return new(Resolver, _artifacts.Object, _wrapper.Object, _catalog.Object, records, context,
+            TestPorts.Urls(accessor: context));
+    }
 
     private WmsManager CreateWms() => new(Dependencies(TestCaches.Records(_cache), _http),
         NullLogger<WmsManager>.Instance, _cacheManager, Mock.Of<IRasterIndexCatalog>());

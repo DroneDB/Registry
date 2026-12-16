@@ -99,10 +99,10 @@ public class OgcUnbuiltRasterTests
         var records = TestCaches.Records(store, _scopes);
         var catalog = _scopes.Add(new OgcLayerCatalog(ddbManager.Object, utils.Object, records, _artifacts.Object,
             _wrapper.Object, TestCaches.OgcKeys(store), NullLogger<OgcLayerCatalog>.Instance));
+        var context = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
         _dependencies = new OgcManagerDependencies(
             new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
-            _artifacts.Object, _wrapper.Object, catalog, records,
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() });
+            _artifacts.Object, _wrapper.Object, catalog, records, context, TestPorts.Urls(accessor: context));
 
         _cacheManager = new CacheManager(store, NullLogger<CacheManager>.Instance,
             new NullCacheKeyScanner(NullLogger<NullCacheKeyScanner>.Instance));

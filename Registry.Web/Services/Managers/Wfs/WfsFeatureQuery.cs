@@ -122,7 +122,7 @@ public class WfsFeatureQuery : OgcManagerBase
     /// <summary>The next and previous pages of <paramref name="query"/>'s page of a request with
     /// <paramref name="numberMatched"/> features (<see cref="WfsPaging.Links"/>).</summary>
     private OgcPageLinks PageLinks(VectorQuery query, long numberMatched) =>
-        WfsPaging.Links(HttpContext?.HttpContext?.Request, query.StartIndex, query.MaxFeatures, numberMatched);
+        WfsPaging.Links(HttpContext?.HttpContext?.Request, PublicOrigin, query.StartIndex, query.MaxFeatures, numberMatched);
 
     /// <summary>
     /// The SQL form of <paramref name="filter"/> for the layer, or null when DroneDB cannot evaluate it

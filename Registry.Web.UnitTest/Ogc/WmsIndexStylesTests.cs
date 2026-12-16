@@ -109,7 +109,7 @@ public class WmsIndexStylesTests
         _wms = scopes.Add(new WmsManager(
             new OgcManagerDependencies(new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
                 _artifacts.Object, _wrapper.Object, _catalog.Object, records,
-                new HttpContextAccessor { HttpContext = new DefaultHttpContext() }),
+                new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, TestPorts.Urls()),
             NullLogger<WmsManager>.Instance, cacheManager, new RasterIndexCatalog(new RasterInfoCache(_wrapper.Object, records), NullLogger<RasterIndexCatalog>.Instance)));
     }
 

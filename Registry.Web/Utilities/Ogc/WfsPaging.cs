@@ -71,11 +71,11 @@ public static class WfsPaging
 
     /// <summary>The links of a page of <paramref name="count"/> features from <paramref name="startIndex"/> of the
     /// <paramref name="numberMatched"/> features of a key-value request (<see cref="OgcPaging.Links"/>).</summary>
-    public static OgcPageLinks Links(HttpRequest? request, int startIndex, int count, long numberMatched) =>
-        OgcPaging.Links(request, Keys, startIndex, count, numberMatched);
+    public static OgcPageLinks Links(HttpRequest? request, string origin, int startIndex, int count, long numberMatched) =>
+        OgcPaging.Links(request, origin, Keys, startIndex, count, numberMatched);
 
     /// <summary>The URL of <paramref name="request"/> for the page from <paramref name="startIndex"/>: the same
     /// parameters, with its own start index and count (as COUNT) replaced.</summary>
-    public static string PageUrl(HttpRequest request, int startIndex, int count) =>
-        OgcPaging.PageUrl(request, Keys, startIndex, count);
+    public static string PageUrl(HttpRequest request, string origin, int startIndex, int count) =>
+        OgcPaging.PageUrl(request, origin, Keys, startIndex, count);
 }

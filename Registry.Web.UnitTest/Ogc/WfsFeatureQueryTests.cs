@@ -104,18 +104,21 @@ public class WfsFeatureQueryTests
         var records = TestCaches.Records(scopes: scopes);
         var context = new HttpContextAccessor { HttpContext = http ?? new DefaultHttpContext() };
         var dependencies = new OgcManagerDependencies(access, _artifacts.Object, _wrapper.Object, _catalog.Object,
-            records, context);
+            records, context, TestPorts.Urls(accessor: context));
         return new WfsManager(
             scopes.Add(new WfsCapabilities(dependencies)),
             new WfsSchema(dependencies, NullLogger<WfsSchema>.Instance),
             new WfsFeatureQuery(dependencies, NullLogger<WfsFeatureQuery>.Instance));
     }
 
-    private OgcApiFeaturesManager CreateFeatures() => new(
-        new OgcManagerDependencies(new DatasetAccessResolver(_utils.Object, _auth.Object, _ddbManager.Object, TestPaths.Policy),
-            _artifacts.Object, _wrapper.Object, _catalog.Object, Cache(),
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }),
-        NullLogger<OgcApiFeaturesManager>.Instance);
+    private OgcApiFeaturesManager CreateFeatures()
+    {
+        var context = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        return new(
+            new OgcManagerDependencies(new DatasetAccessResolver(_utils.Object, _auth.Object, _ddbManager.Object, TestPaths.Policy),
+                _artifacts.Object, _wrapper.Object, _catalog.Object, Cache(), context, TestPorts.Urls(accessor: context)),
+            NullLogger<OgcApiFeaturesManager>.Instance);
+    }
 
     private static bool Fids(VectorQuery q, params long[] fids) => q.Fids != null && q.Fids.SequenceEqual(fids);
 

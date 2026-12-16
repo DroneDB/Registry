@@ -29,6 +29,10 @@ public class OgcApiFeaturesManager : OgcManagerBase
 
     public Task<OgcConformanceDto> GetConformanceAsync() => Task.FromResult(new OgcConformanceDto());
 
+    /// <summary>The absolute URL of the OGC API of the dataset, the base of every link of its documents
+    /// (<see cref="OgcManagerBase.GetServiceUrl"/>).</summary>
+    public string ApiUrl(string orgSlug, string dsSlug) => GetServiceUrl(orgSlug, dsSlug, "ogcapi");
+
     public async Task<OgcApiLandingDto> GetLandingAsync(string orgSlug, string dsSlug, string baseUrl,
         CancellationToken ct = default)
     {
@@ -122,8 +126,9 @@ public class OgcApiFeaturesManager : OgcManagerBase
 
         var request = HttpContext?.HttpContext?.Request;
         var keys = OgcApiFeaturesConformance.Paging;
-        var self = request != null ? OgcPaging.PageUrl(request, keys, offset, limit) : string.Empty;
-        return OgcApiItemsPage.Write(page, matched, self, OgcPaging.Links(request, keys, offset, limit, matched));
+        var self = request != null ? OgcPaging.PageUrl(request, PublicOrigin, keys, offset, limit) : string.Empty;
+        return OgcApiItemsPage.Write(page, matched, self,
+            OgcPaging.Links(request, PublicOrigin, keys, offset, limit, matched));
     }
 
     /// <exception cref="OgcException">NotFound (404) for a feature the collection does not have (an id that is not

@@ -61,13 +61,14 @@ public static class OgcPaging
     /// previous page.
     /// </para>
     /// </summary>
-    public static OgcPageLinks Links(HttpRequest? request, OgcPagingKeys keys, int start, int count, long numberMatched)
+    public static OgcPageLinks Links(HttpRequest? request, string origin, OgcPagingKeys keys, int start, int count,
+        long numberMatched)
     {
         if (request == null || !HttpMethods.IsGet(request.Method))
             return OgcPageLinks.None;
-        var next = (long)start + count < numberMatched ? PageUrl(request, keys, start + count, count) : null;
+        var next = (long)start + count < numberMatched ? PageUrl(request, origin, keys, start + count, count) : null;
         var previous = start > 0 && numberMatched > 0
-            ? PageUrl(request, keys, PreviousStart(start, count, numberMatched), count)
+            ? PageUrl(request, origin, keys, PreviousStart(start, count, numberMatched), count)
             : null;
         return new OgcPageLinks(next, previous);
     }
@@ -76,9 +77,10 @@ public static class OgcPaging
     private static int PreviousStart(int start, int count, long numberMatched) =>
         (int)Math.Max(0, Math.Min((long)start - count, numberMatched - count));
 
-    /// <summary>The URL of <paramref name="request"/> for the page from <paramref name="start"/>: the same parameters,
-    /// with its paging parameters (<paramref name="keys"/>, in any case) replaced by the start and the count.</summary>
-    public static string PageUrl(HttpRequest request, OgcPagingKeys keys, int start, int count)
+    /// <summary>The URL of <paramref name="request"/> for the page from <paramref name="start"/>: its path under the
+    /// public address <paramref name="origin"/> (scheme and host), with the same parameters, its paging parameters
+    /// (<paramref name="keys"/>, in any case) replaced by the start and the count.</summary>
+    public static string PageUrl(HttpRequest request, string origin, OgcPagingKeys keys, int start, int count)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(keys);
@@ -89,7 +91,7 @@ public static class OgcPaging
             { keys.Start, start.ToString(CultureInfo.InvariantCulture) },
             { keys.Count, count.ToString(CultureInfo.InvariantCulture) }
         };
-        return UriHelper.BuildAbsolute(request.Scheme, request.Host, request.PathBase, request.Path, query.ToQueryString());
+        return origin + request.Path.ToUriComponent() + query.ToQueryString().ToUriComponent();
     }
 }
 

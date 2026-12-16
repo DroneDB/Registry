@@ -188,7 +188,7 @@ public sealed class CancellationResponseTests
 
     private static OgcManagerDependencies OgcDependencies() =>
         new(Access(), BuiltCog(), Mock.Of<IDdbWrapper>(), Catalog(), TestCaches.Records(),
-            new HttpContextAccessor());
+            new HttpContextAccessor(), TestPorts.Urls());
 
     // The raster of Catalog() has a COG: a tile reads it
     private static IBuildArtifactResolver BuiltCog() => Mock.Of<IBuildArtifactResolver>(a =>

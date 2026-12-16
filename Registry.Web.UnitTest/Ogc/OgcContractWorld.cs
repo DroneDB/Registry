@@ -52,6 +52,9 @@ internal sealed class OgcContractWorld
 
     public DefaultHttpContext Http { get; } = new();
 
+    /// <summary>The host options of the services: no external URL override unless a test sets one.</summary>
+    public HttpHostOptions Host { get; } = new();
+
     /// <param name="rasterPaths">The built rasters of the dataset (<see cref="Layer"/> when none is given), each over
     /// the same degree; the index lists a folder's entries only, as the real one does.</param>
     /// <param name="vectorPaths">The built vectors of the dataset (none when not given): one inner layer each,
@@ -130,9 +133,11 @@ internal sealed class OgcContractWorld
         Records = TestCaches.Records(store, Scopes);
         var catalog = Scopes.Add(new OgcLayerCatalog(ddbManager.Object, utils.Object, Records, artifacts.Object,
             Wrapper.Object, TestCaches.OgcKeys(store), NullLogger<OgcLayerCatalog>.Instance));
+        var context = new HttpContextAccessor { HttpContext = Http };
         Dependencies = new OgcManagerDependencies(
             new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
-            artifacts.Object, Wrapper.Object, catalog, Records, new HttpContextAccessor { HttpContext = Http });
+            artifacts.Object, Wrapper.Object, catalog, Records, context,
+            TestPorts.Urls(Microsoft.Extensions.Options.Options.Create(Host), context));
         RasterInfo = new RasterInfoCache(Wrapper.Object, Records);
     }
 

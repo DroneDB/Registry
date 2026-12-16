@@ -40,8 +40,7 @@ public class OgcApiController : ControllerBaseEx
         _features = features; _tiles = tiles; _layers = layers;
     }
 
-    private string BaseUrl([FromRoute] string orgSlug, [FromRoute] string dsSlug)
-        => $"{Request.Scheme}://{Request.Host}{Request.PathBase}/orgs/{orgSlug}/ds/{dsSlug}/ogcapi";
+    private string BaseUrl(string orgSlug, string dsSlug) => _features.ApiUrl(orgSlug, dsSlug);
 
     /// <summary>The landing page: the links of the API.</summary>
     [HttpGet("")]

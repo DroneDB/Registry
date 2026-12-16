@@ -37,6 +37,7 @@ public abstract class OgcManagerBase
     protected IOgcLayerCatalog LayerCatalog { get; }
     protected IRecordCache Records { get; }
     protected IHttpContextAccessor HttpContext { get; }
+    protected IUrlBuilder Urls { get; }
 
     /// <summary>Capabilities documents: kept 5 minutes, and dropped at once by a new OGC generation.</summary>
     protected static readonly RecordCacheOptions CapabilitiesCache = RecordCacheOptions.For(TimeSpan.FromMinutes(5));
@@ -59,30 +60,25 @@ public abstract class OgcManagerBase
         LayerCatalog = dependencies.LayerCatalog;
         Records = dependencies.Records;
         HttpContext = dependencies.HttpContext;
+        Urls = dependencies.Urls;
     }
 
     /// <summary>
-    /// Builds the absolute base URL for the current OGC service endpoint, e.g.
-    /// "http://host:port/orgs/admin/ds/test-ort/wms". Falls back to a fabricated
-    /// localhost URL if there is no ambient HTTP context (e.g. unit tests).
-    /// The returned string never ends with '?' - callers append their own query string.
+    /// The public address every absolute link of an OGC document starts with, e.g. <c>https://hub.example</c>: the
+    /// external URL override, else the scheme and host the request came to (<see cref="IUrlBuilder.GetLocalHost"/>, the
+    /// rule of every other link of the Registry).
+    /// </summary>
+    protected string PublicOrigin => Urls.GetLocalHost();
+
+    /// <summary>
+    /// The absolute URL of an OGC service endpoint of the dataset, e.g.
+    /// <c>https://hub.example/orgs/admin/ds/test-ort/wms</c>, under <see cref="PublicOrigin"/>.
+    /// It never ends with '?': callers append their own query string.
     /// </summary>
     protected string GetServiceUrl(string orgSlug, string dsSlug, string service, string? folderPath = null) =>
-        ServiceUrl(ServiceRoot(), orgSlug, dsSlug, service, folderPath);
+        ServiceUrl(PublicOrigin, orgSlug, dsSlug, service, folderPath);
 
-    /// <summary>The scheme, host and path base of the current request ("http://localhost" without one).</summary>
-    protected string ServiceRoot()
-    {
-        var ctx = HttpContext?.HttpContext;
-        if (ctx == null)
-            return "http://localhost";
-
-        var req = ctx.Request;
-        var pathBase = req.PathBase.HasValue ? req.PathBase.Value : string.Empty;
-        return $"{req.Scheme}://{req.Host}{pathBase}";
-    }
-
-    /// <summary>The URL of the OGC <paramref name="service"/> of a dataset under <paramref name="root"/> (<see cref="ServiceRoot"/>).</summary>
+    /// <summary>The URL of the OGC <paramref name="service"/> of a dataset under <paramref name="root"/> (<see cref="PublicOrigin"/>).</summary>
     protected static string ServiceUrl(string root, string orgSlug, string dsSlug, string service, string? folderPath)
     {
         var path = $"/orgs/{orgSlug}/ds/{dsSlug}/{service}";
@@ -93,19 +89,20 @@ public abstract class OgcManagerBase
 
     /// <summary>
     /// A capabilities document of the dataset (<paramref name="kind"/>, <paramref name="detail"/>), cached for every
-    /// reader of the dataset (<see cref="CapabilitiesCache"/>). The caller's access is checked first, outside the
-    /// cache. The document is written once for the concurrent readers by <paramref name="write"/>, with the
-    /// <typeparamref name="TManager"/> of the cache's own scope (a reader that goes away first takes its scope with it),
-    /// the index of the dataset and the <see cref="ServiceRoot"/> of this request, taken before; <paramref name="write"/>
-    /// captures plain values only.
+    /// reader of the dataset at the same address (<see cref="CapabilitiesCache"/>). The caller's access is checked
+    /// first, outside the cache. The document is written once for the concurrent readers by <paramref name="write"/>,
+    /// with the <typeparamref name="TManager"/> of the cache's own scope (a reader that goes away first takes its scope
+    /// with it), the index of the dataset and the <see cref="PublicOrigin"/> of this request, taken before;
+    /// <paramref name="write"/> captures plain values only. Its links are absolute under that origin, so the origin is
+    /// part of the key: a document written for a caller at one address is never served to a caller at another.
     /// </summary>
     protected async Task<string> CapabilitiesAsync<TManager>(string orgSlug, string dsSlug, string kind, string? detail,
         Func<TManager, IDDB, string, CancellationToken, Task<string>> write, CancellationToken ct)
         where TManager : OgcManagerBase
     {
-        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, kind, detail, ct);
+        var root = PublicOrigin;
+        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, kind, CacheCategories.AtOrigin(detail, root), ct);
         var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
-        var root = ServiceRoot();
         return await Records.GetOrCreateRecordAsync<TManager, string>(key,
             (manager, token) => write(manager, ddb, root, token), CapabilitiesCache, ct);
     }

@@ -108,7 +108,7 @@ public class WmsNativeRenderTests
             new OgcManagerDependencies(
                 new DatasetAccessResolver(utils.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
                 artifacts.Object, _wrapper.Object, catalog.Object, records,
-                new HttpContextAccessor { HttpContext = new DefaultHttpContext() }),
+                new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, TestPorts.Urls()),
             NullLogger<WmsManager>.Instance, cacheManager,
             new RasterIndexCatalog(new RasterInfoCache(_wrapper.Object, records), NullLogger<RasterIndexCatalog>.Instance));
     }

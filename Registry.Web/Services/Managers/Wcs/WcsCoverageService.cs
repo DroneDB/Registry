@@ -21,7 +21,7 @@ namespace Registry.Web.Services.Managers.Wcs;
 /// <summary>
 /// Shared domain operations used by every <see cref="IWcsProtocolHandler"/>.
 /// Inherits <see cref="OgcManagerBase"/> only to reuse <c>ResolveAsync</c>,
-/// <c>ResolveRasterArtifact</c>, <c>GetServiceUrl</c> and the cache; nothing
+/// <c>ResolveRasterArtifact</c>, the service URL and the capabilities cache; nothing
 /// version-specific lives here.
 /// </summary>
 public class WcsCoverageService : OgcManagerBase
@@ -302,13 +302,4 @@ public class WcsCoverageService : OgcManagerBase
             throw WcsRenderRefusal.ToOgcException(ex, outputCrs, (sizeParameters ?? WcsSizeParameters.Unnamed).Pixels);
         }
     }
-
-    /// <summary>Cache key of a WCS document of the dataset (see <c>IOgcLayerCatalog.CacheKeyAsync</c>).</summary>
-    public Task<string> CacheKeyAsync(string orgSlug, string dsSlug, string kind, string? detail,
-        CancellationToken ct = default) =>
-        LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, kind, detail, ct);
-
-    /// <summary>Absolute base URL of the WCS endpoint for the current request (no trailing '?').</summary>
-    public string GetBaseUrl(string orgSlug, string dsSlug, string? folderPath)
-        => GetServiceUrl(orgSlug, dsSlug, "wcs", folderPath);
 }

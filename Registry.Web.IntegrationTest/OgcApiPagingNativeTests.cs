@@ -108,10 +108,11 @@ public class OgcApiPagingNativeTests
         catalog.Setup(c => c.ResolveAsync(Org, Ds, Collection, It.IsAny<string?>(), It.IsAny<bool>()))
             .ReturnsAsync(layer);
 
+        var context = new HttpContextAccessor { HttpContext = http };
         return new OgcApiFeaturesManager(new OgcManagerDependencies(
             new DatasetAccessResolver(datasets.Object, auth.Object, ddbManager.Object, TestPaths.Policy),
-            artifacts.Object, _wrapper, catalog.Object, TestCaches.Records(),
-            new HttpContextAccessor { HttpContext = http }), NullLogger<OgcApiFeaturesManager>.Instance);
+            artifacts.Object, _wrapper, catalog.Object, TestCaches.Records(), context,
+            TestPorts.Urls(accessor: context)), NullLogger<OgcApiFeaturesManager>.Instance);
     }
 
     // The page the URL names, as the controller reads its parameters

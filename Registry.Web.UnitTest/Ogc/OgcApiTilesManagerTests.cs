@@ -66,7 +66,7 @@ public class OgcApiTilesManagerTests
             a.FindArtifactFile(It.IsAny<IDDB>(), Layer.EntryHash, ArtifactRoles.RasterCog, null, It.IsAny<string?>()) == Cog);
 
         var dependencies = new OgcManagerDependencies(access.Object, artifacts,
-            Mock.Of<IDdbWrapper>(), catalog.Object, TestCaches.Records(), new HttpContextAccessor());
+            Mock.Of<IDdbWrapper>(), catalog.Object, TestCaches.Records(), new HttpContextAccessor(), TestPorts.Urls());
         _manager = new OgcApiTilesManager(dependencies, _tiles.Object);
     }
 

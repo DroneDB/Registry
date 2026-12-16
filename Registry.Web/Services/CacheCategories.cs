@@ -34,6 +34,10 @@ public static class CacheCategories
     public static string OgcDocument(string orgSlug, string dsSlug, string generation, string kind, string? detail) =>
         $"ogc-{kind}-{orgSlug}-{dsSlug}-g{generation}-{detail ?? string.Empty}";
 
+    /// <summary>The detail of an OGC document whose links start with <paramref name="origin"/> (a capabilities
+    /// document): the same document asked at another address has other links.</summary>
+    public static string AtOrigin(string? detail, string origin) => $"{detail}@{origin}";
+
     /// <summary>
     /// libddb's raster info document of the file an OGC raster layer reads (<paramref name="source"/> names which: the
     /// build's artifact or the entry's own file): the one record WMS (spectral indices) and WCS (size, bands) share.
