@@ -59,6 +59,7 @@ public class BuildNotificationFilterTests
     private Mock<IBuildArtifactResolver> _builds = null!;
     private Mock<IEmailService> _email = null!;
     private Mock<IBuildNotificationRecorder> _recorder = null!;
+    private Mock<IUnbuiltBuildQueue> _unbuilt = null!;
     private List<BuildReport> _reports = null!;
     private ServiceProvider _provider = null!;
     private BuildNotificationFilter _filter = null!;
@@ -106,6 +107,11 @@ public class BuildNotificationFilterTests
         services.AddSingleton<IJobIndexQuery, JobIndexQuery>();
         services.AddSingleton<IJobIndexWriter>(p => new JobIndexWriter(_context,
             NullLogger<JobIndexWriter>.Instance, p.GetRequiredService<IRecordCache>()));
+        _unbuilt = new Mock<IUnbuiltBuildQueue>();
+        _unbuilt.Setup(q => q.QueueUnbuiltAsync(It.IsAny<BuildTarget>(), It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<BuildOrigin?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        services.AddSingleton(_unbuilt.Object);
         services.AddScoped<FinishedBuildHandler>();
         _provider = services.BuildServiceProvider();
         _filter = new BuildNotificationFilter(_provider.GetRequiredService<IServiceScopeFactory>(),
@@ -193,6 +199,36 @@ public class BuildNotificationFilterTests
         Apply(BuildJob(), new SucceededState(null, 0, 0));
 
         _reports.ShouldBeEmpty();
+    }
+
+    // --- The build key of the entry changed while it was built ---
+
+    [Test]
+    public void EntryBuild_Succeeded_AsksForTheBuildOfTheEntryIfItIsLeftUnbuilt_ForItsUser_AndAFailureDoesNot()
+    {
+        // A georeference sidecar that arrived during the build gave the entry another build key: the end of the build is
+        // what queues it (the upload of the sidecar skipped the entry, whose build ran). Which entries are due is the
+        // queue's rule (BuildSchedulerTests)
+        Apply(BuildJob(), new SucceededState(null, 0, 0));
+        _unbuilt.Verify(q => q.QueueUnbuiltAsync(It.Is<BuildTarget>(t => t.OrgSlug == Org && t.DsSlug == Ds),
+            It.Is<IReadOnlyList<string>>(p => p.SequenceEqual(new[] { Path })), new BuildOrigin(User, null),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        _unbuilt.Invocations.Clear();
+        Apply(BuildJob(), Failed());
+        _unbuilt.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public void EntryBuild_Succeeded_IsReportedEvenWhenTheUnbuiltQueueFails()
+    {
+        _unbuilt.Setup(q => q.QueueUnbuiltAsync(It.IsAny<BuildTarget>(), It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<BuildOrigin?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("index busy"));
+
+        Apply(BuildJob(), new SucceededState(null, 0, 0));
+
+        _reports.ShouldHaveSingleItem().Outcome.ShouldBe(BuildOutcome.Completed);
     }
 
     // --- Succeeded without building: the build found files missing ---

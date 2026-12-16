@@ -23,7 +23,7 @@ namespace Registry.Web.Services.Builds;
 /// Entries that arrive in a dataset (<see cref="QueueAddedAsync"/>) also start the retry of the pending builds
 /// that waited for them (<see cref="RetryPendingAsync"/>).
 /// </summary>
-public sealed class BuildScheduler
+public sealed class BuildScheduler : IUnbuiltBuildQueue
 {
     private readonly IBuildArtifactResolver _artifacts;
     private readonly IBackgroundJobsProcessor _jobs;
@@ -86,8 +86,8 @@ public sealed class BuildScheduler
     /// </summary>
     /// <returns>The builds queued.</returns>
     public Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltAsync(BuildTarget target, IReadOnlyList<string> paths,
-        CancellationToken ct = default) =>
-        QueueUnbuiltCoreAsync(target, paths, afterFailure: true, ct);
+        BuildOrigin? origin = null, CancellationToken ct = default) =>
+        QueueUnbuiltCoreAsync(target, paths, afterFailure: true, origin, ct);
 
     /// <summary>
     /// Checks again the files of the folders <paramref name="touched"/> are in, after a remove or a move of them: libddb
@@ -108,13 +108,13 @@ public sealed class BuildScheduler
             .Select(e => e.Path)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        return QueueUnbuiltCoreAsync(target, files, afterFailure: false, ct);
+        return QueueUnbuiltCoreAsync(target, files, afterFailure: false, null, ct);
     }
 
     // The builds of `paths` that are due, one per main file; `afterFailure` false leaves out a main file whose last
     // build task failed
     private async Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltCoreAsync(BuildTarget target,
-        IReadOnlyList<string> paths, bool afterFailure, CancellationToken ct)
+        IReadOnlyList<string> paths, bool afterFailure, BuildOrigin? origin, CancellationToken ct)
     {
         if (paths.Count == 0)
             return [];
@@ -142,7 +142,7 @@ public sealed class BuildScheduler
             [.. due.Select(g => g.FirstOrDefault(b => b.Path == g.Key) is { } main
                 ? (main.Path, main.Hash)
                 : (g.Key, g.First().Build!.Hash))],
-            null, ct);
+            origin, ct);
     }
 
     // The file whose build an entry's build is: its main file for a companion file, else the entry itself

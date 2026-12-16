@@ -18,6 +18,7 @@ public static class BuildSchedulingServiceCollectionExtensions
     {
         services.AddSingleton<IBuildArtifactResolver, BuildArtifactResolver>();
         services.AddScoped<BuildScheduler>();
+        services.AddScoped<IUnbuiltBuildQueue>(sp => sp.GetRequiredService<BuildScheduler>());
         services.AddScoped<ChangedEntryBuilds>();
         services.AddScoped<IPendingBuildFlag, BuildPendingService>();
         services.AddScoped<IPendingBuildRetry, BuildPendingService>();

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Registry.Ports.DroneDB;
 using Registry.Web.Services.Adapters;
@@ -28,6 +30,19 @@ public sealed record BuildOrigin(string? UserId, string? ParentJobId = null)
     /// task, and a build that fails is a failed build of its own, not a failure of the task.
     /// </summary>
     public static BuildOrigin ChildOf(string taskJobId) => new(null, taskJobId);
+}
+
+/// <summary>
+/// Queues the builds of entries that libddb reports buildable and not built and that no build task is for
+/// (<see cref="BuildScheduler.QueueUnbuiltAsync"/>): what the end of an entry's build calls for when the build left its
+/// entry unbuilt (<see cref="FinishedBuildHandler"/>).
+/// </summary>
+public interface IUnbuiltBuildQueue
+{
+    /// <summary>Queues a build of each of <paramref name="paths"/> that is due, for <paramref name="origin"/>.</summary>
+    /// <returns>The builds queued.</returns>
+    Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltAsync(BuildTarget target, IReadOnlyList<string> paths,
+        BuildOrigin? origin = null, CancellationToken ct = default);
 }
 
 /// <summary>A build job queued for an entry.</summary>
