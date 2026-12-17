@@ -51,8 +51,6 @@ public sealed class UploadCommitter
         LateIndexWrites? late = null;
         try
         {
-            await _receipts.SetStateAsync(ctx, UploadReceiptState.Committing, null);
-
             // Validation first: a refused file is never moved into the dataset; a valid one is moved
             // to its normalized path, in the letter case of the entry it replaces (D-040). The name is checked
             // again here, so a file written since the part's first byte still refuses it

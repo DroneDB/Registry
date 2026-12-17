@@ -565,6 +565,8 @@ public class UploadManagerTests
     [Test]
     public async Task Receipt_AnswersARepeatedUpload_WithoutAddingItAgain()
     {
+        var watched = new WatchedReceipts(_receipts);
+        _receipts = watched;
         var uploads = CreateManager();
         const string id = "6f0c3b1e-4a5d-4c3e-9f0a-1b2c3d4e5f60";
 
@@ -578,6 +580,9 @@ public class UploadManagerTests
         var receipt = await uploads.GetReceiptAsync(Org, Ds, id);
         receipt!.State.ShouldBe(UploadReceiptState.Done);
         receipt.Results!.Single().Entry!.Path.ShouldBe("one.txt");
+        // Past its claim, an upload writes its receipt once, with the outcome: every write of the database waits for the
+        // writes of the uploads beside it (SQLite has one writer)
+        watched.States.ShouldBe([UploadReceiptState.Done]);
 
         // The client lost the 201 (e.g. a proxy 504) and sends the same upload again
         using var again = await uploads.BeginAsync(Org, Ds, 10, id);
@@ -799,7 +804,7 @@ public class UploadManagerTests
     public async Task Chunked_FirstChunksOfTwoFilesAtOnce_ThatDoNotFitTogether_AdmitOnlyOne()
     {
         _limit = 40;
-        var gate = new GatedReceipts(_receipts);
+        var gate = new WatchedReceipts(_receipts);
         _receipts = gate;
         var chunks = CreateChunks(CreateManager());
 
@@ -814,10 +819,12 @@ public class UploadManagerTests
         Directory.GetDirectories(Path.Combine(_root, IDDB.UploadsFolderName, "chunks")).Length.ShouldBe(1);
     }
 
-    /// <summary>A receipt store whose first removal waits for <see cref="Release"/>.</summary>
-    private sealed class GatedReceipts(IUploadReceiptStore inner) : IUploadReceiptStore
+    /// <summary>A receipt store that records the states written (<see cref="States"/>) and whose first removal waits for <see cref="Release"/>.</summary>
+    private sealed class WatchedReceipts(IUploadReceiptStore inner) : IUploadReceiptStore
     {
         private int _removals;
+
+        public List<UploadReceiptState> States { get; } = [];
 
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -837,8 +844,12 @@ public class UploadManagerTests
             inner.ClaimAsync(key, ct);
 
         public Task SetAsync(UploadReceiptKey key, UploadReceiptState state, IReadOnlyList<UploadPartResultDto>? results = null,
-            int? status = null, string? error = null, CancellationToken ct = default) =>
-            inner.SetAsync(key, state, results, status, error, ct);
+            int? status = null, string? error = null, CancellationToken ct = default)
+        {
+            lock (States)
+                States.Add(state);
+            return inner.SetAsync(key, state, results, status, error, ct);
+        }
 
         public Task<bool> RenewAsync(UploadReceiptKey key, CancellationToken ct = default) => inner.RenewAsync(key, ct);
         public Task<UploadReceipt?> GetAsync(UploadReceiptKey key, CancellationToken ct = default) => inner.GetAsync(key, ct);

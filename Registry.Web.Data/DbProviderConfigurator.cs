@@ -35,7 +35,8 @@ public static class DbProviderConfigurator
 
         _ = provider switch
         {
-            DbProvider.Sqlite => options.UseSqlite(connectionString, x => x.MigrationsAssembly(migrationsAssembly)),
+            DbProvider.Sqlite => options.UseSqlite(connectionString, x => x.MigrationsAssembly(migrationsAssembly))
+                .AddInterceptors(SqliteConnectionSettings.Instance),
             DbProvider.Mysql => options.UseMySql(connectionString, mySqlVersion(connectionString), x =>
             {
                 x.EnableRetryOnFailure();

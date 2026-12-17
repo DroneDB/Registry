@@ -11,10 +11,13 @@ namespace Registry.Web.Services.Ports;
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum UploadReceiptState
 {
-    /// <summary>The body is being received.</summary>
+    /// <summary>The upload runs: its body is being received or added to the dataset.</summary>
     Receiving,
 
-    /// <summary>The body is on disk; the file is being added to the dataset.</summary>
+    /// <summary>
+    /// The upload runs, its body on disk. Registry 3.0.0 wrote it; later versions stay <see cref="Receiving"/> until the
+    /// upload is settled, and read a receipt left in it (an upgrade during an upload) as running.
+    /// </summary>
     Committing,
 
     /// <summary>The upload is in the dataset.</summary>

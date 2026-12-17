@@ -137,6 +137,45 @@ public class ModelConfigurationTests
         }
     }
 
+    // Every SQLite connection of a context waits in SQLite for a writer that holds the database (its default timeout), and
+    // in WAL mode commits without flushing the disk at each commit; another journal mode keeps the safe default (FULL)
+    [TestCase("wal", 1)]
+    [TestCase("delete", 2)]
+    public void ASqliteConnection_WaitsForTheWriter_AndInWalMode_FlushesAtCheckpoints(string journalMode, long synchronous)
+    {
+        var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"registry-pragmas-{Guid.NewGuid():N}.sqlite");
+        var connectionString = $"Data Source={file};Pooling=False;Default Timeout=7";
+        try
+        {
+            using (var init = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+            {
+                init.Open();
+                using var mode = init.CreateCommand();
+                mode.CommandText = $"PRAGMA journal_mode={journalMode};";
+                mode.ExecuteNonQuery();
+            }
+
+            var options = new DbContextOptionsBuilder<RegistryContext>();
+            DbProviderConfigurator.Configure(options, DbProvider.Sqlite, connectionString,
+                DbProviderConfigurator.MigrationsAssemblyName("Data", DbProvider.Sqlite),
+                _ => throw new InvalidOperationException("SQLite has no server version"));
+            using var context = new RegistryContext(options.Options);
+
+            context.Database.OpenConnection();
+            using var command = context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "PRAGMA busy_timeout;";
+            Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture).ShouldBe(7000);
+            command.CommandText = "PRAGMA synchronous;";
+            Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture).ShouldBe(synchronous);
+            context.Database.CloseConnection();
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                System.IO.File.Delete(file + suffix);
+        }
+    }
+
     // EF Core writes the SQL of migrationBuilder.Sql into a generated script (dotnet ef migrations script) as given, with
     // no terminator of its own: a statement without its ';' runs into the next one, a syntax error for a DBA who applies
     // the script with the mysql or sqlite3 client
