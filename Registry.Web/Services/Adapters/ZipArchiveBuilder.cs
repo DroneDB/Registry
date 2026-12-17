@@ -1,4 +1,3 @@
-#nullable enable
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,6 +20,13 @@ namespace Registry.Web.Services.Adapters;
 /// </summary>
 public sealed class ZipArchiveBuilder : IZipArchiveBuilder
 {
+    private readonly DatasetIndexCopier _indexCopier;
+
+    public ZipArchiveBuilder(DatasetIndexCopier indexCopier)
+    {
+        _indexCopier = indexCopier;
+    }
+
     public (string[] files, string[] folders, bool includeDdb) ExpandPaths(IDDB ddb, string[]? paths)
     {
         string[] files;
@@ -42,10 +48,7 @@ public sealed class ZipArchiveBuilder : IZipArchiveBuilder
                 if (entry.Type == EntryType.Directory)
                 {
                     // Recursive mode: the paths could contain nested folders that we need to expand.
-                    var items = ddb.Search(path, true)?.ToArray();
-
-                    if (items == null)
-                        throw new InvalidOperationException("Ddb is empty, what should I get?");
+                    var items = ddb.FindSummaries(EntryQuery.Under(path));
 
                     tempFolders.Add(path);
                     tempFiles.AddRange(items.Where(item => item.Type != EntryType.Directory)
@@ -65,9 +68,9 @@ public sealed class ZipArchiveBuilder : IZipArchiveBuilder
         }
         else
         {
-            var entries = ddb.Search(null, true)?.ToArray();
+            var entries = ddb.FindSummaries(EntryQuery.All);
 
-            if (entries == null || entries.Length == 0)
+            if (entries.Count == 0)
                 throw new InvalidOperationException("Ddb is empty, what should I get?");
 
             // Select everything and sort
@@ -94,25 +97,53 @@ public sealed class ZipArchiveBuilder : IZipArchiveBuilder
         return (files, folders, includeDdb);
     }
 
-    public async Task WriteZipAsync(IDDB ddb, string[] files, string[] folders, bool includeDdb,
-        Stream output, IProgress<long>? progress = null, CancellationToken ct = default)
+    public Task WriteZipAsync(IDDB ddb, string[] files, string[] folders, bool includeDdb,
+        Stream output, IProgress<long>? progress = null, CancellationToken ct = default) =>
+        WriteArchiveAsync(output, archive => WriteEntriesAsync(archive, ddb, files, folders, includeDdb, progress, ct),
+            ct);
+
+    public Task WriteFolderZipAsync(string folder, Stream output, CancellationToken ct = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        return WriteArchiveAsync(output, archive => archive.CreateEntriesFromFolderAsync(folder, ct: ct), ct);
+    }
+
+    // Written entry by entry, asynchronously and without seeking, so output can be a response
+    // body: the first bytes leave while later files are still being read, and
+    // memory stays at the copy buffer whatever the size of the selection
+    private static async Task WriteArchiveAsync(Stream output, Func<ZipArchive, Task> write, CancellationToken ct)
+    {
+        await using var sink = new SyncWriteBufferingStream(output);
+        await using (var archive = await ZipArchive.CreateAsync(sink, ZipArchiveMode.Create, leaveOpen: true,
+                         entryNameEncoding: null, ct))
+        {
+            await write(archive);
+        }
+        // The archive's last records (data descriptor, central directory) may still be pending
+        await sink.FlushAsync(ct);
+    }
+
+    private async Task WriteEntriesAsync(ZipArchive archive, IDDB ddb, string[] files, string[] folders,
+        bool includeDdb, IProgress<long>? progress, CancellationToken ct)
+    {
+        // The .ddb database folder when archiving the whole dataset, first: a copy of the index that cannot be made
+        // (it was written meanwhile) fails the archive before any file is read
+        if (includeDdb)
+            await WriteDatabaseFolderAsync(archive, ddb, ct);
+
         long written = 0;
         var buffer = new byte[81920];
-
-        // leaveOpen so the caller (legacy memory/temp-file path) can seek and copy
-        // the completed archive to the response stream afterwards.
-        using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
 
         foreach (var path in files)
         {
             ct.ThrowIfCancellationRequested();
 
             var entry = archive.CreateEntry(path, CommonUtils.GetCompressionLevel(path));
-            await using var entryStream = await entry.OpenAsync();
+            await using var entryStream = await entry.OpenAsync(ct);
 
             var localPath = ddb.GetLocalPath(path);
-            await using var fileStream = new FileStream(localPath, FileMode.Open, FileAccess.Read);
+            await using var fileStream = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                buffer.Length, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
             int read;
             while ((read = await fileStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
@@ -131,13 +162,27 @@ public sealed class ZipArchiveBuilder : IZipArchiveBuilder
                 archive.CreateEntry(folder + "/");
         }
 
-        // Include the .ddb database folder when archiving the whole dataset (excludes
-        // the build folder), reproducing the legacy whole-dataset archive.
-        if (includeDdb)
-        {
-            archive.CreateEntryFromAny(
-                Path.Combine(ddb.DatasetFolderPath, IDDB.DatabaseFolderName),
-                string.Empty, [ddb.BuildFolderPath]);
-        }
+    }
+
+    // The .ddb database folder without the folders of derived data (the builds), and the index as one database file
+    // (DatasetIndexCopier) instead of the live file and its write-ahead log, which could be copied at different moments
+    // and which ddb would have to recover: the unzipped folder opens as it is
+    private async Task WriteDatabaseFolderAsync(ZipArchive archive, IDDB ddb, CancellationToken ct)
+    {
+        var index = DatasetIndexCopier.IndexPath(ddb);
+        using var copy = _indexCopier.Copy(ddb);
+
+        var database = Path.Combine(ddb.DatasetFolderPath, IDDB.DatabaseFolderName);
+        await archive.CreateEntryFromAnyAsync(database, string.Empty,
+            [.. ddb.DerivedFolderPaths, index, index + "-wal", index + "-shm", index + "-journal"], ct);
+
+        // Dated as the index it copies, so two archives of an unchanged dataset are the same
+        var entryName = IDDB.DatabaseFolderName + "/" + IDDB.DatabaseFileName;
+        var entry = archive.CreateEntry(entryName, CommonUtils.GetCompressionLevel(entryName));
+        entry.LastWriteTime = copy.IndexWrittenUtc.ToLocalTime();
+        await using var entryStream = await entry.OpenAsync(ct);
+        await using var source = new FileStream(copy.Scratch.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await source.CopyToAsync(entryStream, ct);
     }
 }

@@ -1,21 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Logging;
-using Registry.Common.Model;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.DTO.Ogc;
 using Registry.Web.Services.Ports;
-using Registry.Web.Utilities;
 using Registry.Web.Utilities.Ogc;
+using Registry.Web.Services.Caching;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Managers;
 
@@ -24,25 +21,26 @@ namespace Registry.Web.Services.Managers;
 /// </summary>
 public abstract class OgcManagerBase
 {
-    // OGC / W3C namespace URIs - single source of truth for all derived managers.
-    protected const string NsWms   = "http://www.opengis.net/wms";
-    protected const string NsWfs   = "http://www.opengis.net/wfs/2.0";
-    protected const string NsWmts  = "http://www.opengis.net/wmts/1.0";
-    protected const string NsOws   = "http://www.opengis.net/ows/1.1";
-    protected const string NsGml   = "http://www.opengis.net/gml/3.2";
-    protected const string NsXlink = "http://www.w3.org/1999/xlink";
-    protected const string NsXsd   = "http://www.w3.org/2001/XMLSchema";
-    protected const string NsDdb   = "http://www.dronedb.app/wfs";
+    // OGC / W3C namespace URIs (single source of truth: OgcNamespaces)
+    protected const string NsWms   = OgcNamespaces.Wms;
+    protected const string NsWfs   = OgcNamespaces.Wfs;
+    protected const string NsWmts  = OgcNamespaces.Wmts;
+    protected const string NsOws   = OgcNamespaces.Ows;
+    protected const string NsGml   = OgcNamespaces.Gml;
+    protected const string NsXlink = OgcNamespaces.Xlink;
+    protected const string NsXsd   = OgcNamespaces.Xsd;
+    protected const string NsDdb   = OgcNamespaces.Ddb;
 
-    protected readonly IUtils Utils;
-    protected readonly IAuthManager AuthManager;
-    protected readonly IDdbManager DdbManager;
-    protected readonly IBuildArtifactResolver Artifacts;
-    protected readonly IDdbWrapper DdbWrapper;
-    protected readonly IOgcLayerCatalog LayerCatalog;
-    protected readonly IDistributedCache Cache;
-    protected readonly IHttpContextAccessor HttpContext;
-    protected static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
+    protected IDatasetAccessResolver Access { get; }
+    protected IBuildArtifactResolver Builds { get; }
+    protected IDdbWrapper DdbWrapper { get; }
+    protected IOgcLayerCatalog LayerCatalog { get; }
+    protected IRecordCache Records { get; }
+    protected IHttpContextAccessor HttpContext { get; }
+    protected IUrlBuilder Urls { get; }
+
+    /// <summary>Capabilities documents: kept 5 minutes, and dropped at once by a new OGC generation.</summary>
+    protected static readonly RecordCacheOptions CapabilitiesCache = RecordCacheOptions.For(TimeSpan.FromMinutes(5));
 
     /// <summary>XML declaration with explicit UTF-8 (matches the actual wire encoding produced by .NET strings).</summary>
     protected const string Utf8XmlDecl = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
@@ -53,51 +51,70 @@ public abstract class OgcManagerBase
     protected static XmlWriter CreateXmlWriter(StringBuilder sb) =>
         XmlWriter.Create(sb, new XmlWriterSettings { Indent = true, Async = true, OmitXmlDeclaration = true });
 
-    protected OgcManagerBase(IUtils utils, IAuthManager authManager, IDdbManager ddbManager,
-        IBuildArtifactResolver artifacts, IDdbWrapper ddbWrapper, IOgcLayerCatalog catalog,
-        IDistributedCache cache, IHttpContextAccessor httpContext)
+    protected OgcManagerBase(OgcManagerDependencies dependencies)
     {
-        Utils = utils; AuthManager = authManager; DdbManager = ddbManager;
-        Artifacts = artifacts; DdbWrapper = ddbWrapper; LayerCatalog = catalog; Cache = cache;
-        HttpContext = httpContext;
+        ArgumentNullException.ThrowIfNull(dependencies);
+        Access = dependencies.Access;
+        Builds = dependencies.Builds;
+        DdbWrapper = dependencies.DdbWrapper;
+        LayerCatalog = dependencies.LayerCatalog;
+        Records = dependencies.Records;
+        HttpContext = dependencies.HttpContext;
+        Urls = dependencies.Urls;
     }
 
     /// <summary>
-    /// Builds the absolute base URL for the current OGC service endpoint, e.g.
-    /// "http://host:port/orgs/admin/ds/test-ort/wms". Falls back to a fabricated
-    /// localhost URL if there is no ambient HTTP context (e.g. unit tests).
-    /// The returned string never ends with '?' - callers append their own query string.
+    /// The public address every absolute link of an OGC document starts with, e.g. <c>https://hub.example</c>: the
+    /// external URL override, else the scheme and host the request came to (<see cref="IUrlBuilder.GetLocalHost"/>, the
+    /// rule of every other link of the Registry).
     /// </summary>
-    protected string GetServiceUrl(string orgSlug, string dsSlug, string service, string? folderPath = null)
+    protected string PublicOrigin => Urls.GetLocalHost();
+
+    /// <summary>
+    /// The absolute URL of an OGC service endpoint of the dataset, e.g.
+    /// <c>https://hub.example/orgs/admin/ds/test-ort/wms</c>, under <see cref="PublicOrigin"/>.
+    /// It never ends with '?': callers append their own query string.
+    /// </summary>
+    protected string GetServiceUrl(string orgSlug, string dsSlug, string service, string? folderPath = null) =>
+        ServiceUrl(PublicOrigin, orgSlug, dsSlug, service, folderPath);
+
+    /// <summary>The URL of the OGC <paramref name="service"/> of a dataset under <paramref name="root"/> (<see cref="PublicOrigin"/>).</summary>
+    protected static string ServiceUrl(string root, string orgSlug, string dsSlug, string service, string? folderPath)
     {
-        var ctx = HttpContext?.HttpContext;
-        string baseUrl;
-        if (ctx != null)
-        {
-            var req = ctx.Request;
-            var pathBase = req.PathBase.HasValue ? req.PathBase.Value : string.Empty;
-            baseUrl = $"{req.Scheme}://{req.Host}{pathBase}";
-        }
-        else
-        {
-            baseUrl = "http://localhost";
-        }
         var path = $"/orgs/{orgSlug}/ds/{dsSlug}/{service}";
         if (!string.IsNullOrEmpty(folderPath))
             path += "/p/" + folderPath.TrimStart('/');
-        return baseUrl + path;
+        return root + path;
     }
 
-    protected async Task<(Registry.Web.Data.Models.Dataset ds, IDDB ddb)> ResolveAsync(string orgSlug, string dsSlug)
+    /// <summary>
+    /// A capabilities document of the dataset (<paramref name="kind"/>, <paramref name="detail"/>), cached for every
+    /// reader of the dataset at the same address (<see cref="CapabilitiesCache"/>). The caller's access is checked
+    /// first, outside the cache. The document is written once for the concurrent readers by <paramref name="write"/>,
+    /// with the <typeparamref name="TManager"/> of the cache's own scope (a reader that goes away first takes its scope
+    /// with it), the index of the dataset and the <see cref="PublicOrigin"/> of this request, taken before;
+    /// <paramref name="write"/> captures plain values only. Its links are absolute under that origin, so the origin is
+    /// part of the key: a document written for a caller at one address is never served to a caller at another.
+    /// </summary>
+    protected async Task<string> CapabilitiesAsync<TManager>(string orgSlug, string dsSlug, string kind, string? detail,
+        Func<TManager, IDDB, string, CancellationToken, Task<string>> write, CancellationToken ct)
+        where TManager : OgcManagerBase
     {
-        // Note: OgcAuthorizationFilter (applied at controller level) already enforces
-        // AccessType.Read and returns OGC XML on failure. The check below remains as
-        // defense-in-depth in case a manager is invoked outside the OGC controllers.
-        var ds = Utils.GetDataset(orgSlug, dsSlug);
-        if (!await AuthManager.RequestAccess(ds, AccessType.Read))
-            throw new UnauthorizedException("Read access denied");
-        var ddb = DdbManager.Get(orgSlug, ds.InternalRef);
-        return (ds, ddb);
+        var root = PublicOrigin;
+        var key = await LayerCatalog.CacheKeyAsync(orgSlug, dsSlug, kind, CacheCategories.AtOrigin(detail, root), ct);
+        var (_, ddb) = await ResolveAsync(orgSlug, dsSlug, ct);
+        return await Records.GetOrCreateRecordAsync<TManager, string>(key,
+            (manager, token) => write(manager, ddb, root, token), CapabilitiesCache, ct);
+    }
+
+    protected async Task<(Registry.Web.Data.Models.Dataset ds, IDDB ddb)> ResolveAsync(string orgSlug, string dsSlug,
+        CancellationToken ct = default)
+    {
+        // OgcAuthorizationFilter (applied at controller level) granted read access to this request's
+        // dataset through the same scoped resolver, which reuses the grant. A manager invoked outside an
+        // authorized OGC request is checked here.
+        var access = await Access.ResolveAsync(orgSlug, dsSlug, PermissionMatrix.DatasetRead, ct: ct);
+        return (access.Dataset, access.Ddb);
     }
 
     protected static double[]? AggregateBbox(IReadOnlyList<OgcLayerDto> layers)
@@ -116,26 +133,65 @@ public abstract class OgcManagerBase
         return any ? [minLon, minLat, maxLon, maxLat] : null;
     }
 
-    protected string ResolveRasterArtifact(IDDB ddb, OgcLayerDto layer)
+    /// <summary>
+    /// The file a raster layer reads: its build's COG (<c>raster.cog</c>). The entry's own file is never read, since
+    /// it is what a user uploaded and no build has vetted: a layer without a COG is an invalid parameter value.
+    /// </summary>
+    /// <param name="ddb">The dataset.</param>
+    /// <param name="layer">The raster layer.</param>
+    /// <param name="locator">The parameter that named the layer, reported with the error.</param>
+    protected string ResolveRasterArtifact(IDDB ddb, OgcLayerDto layer, string? locator = null) =>
+        ResolveRasterSource(ddb, layer, locator).Path;
+
+    /// <summary>The file a raster layer reads and which one it is (<see cref="ResolveRasterArtifact"/>).</summary>
+    protected RasterSource ResolveRasterSource(IDDB ddb, OgcLayerDto layer, string? locator = null) =>
+        TryResolveRasterSource(ddb, layer) ?? throw UnbuiltRaster(layer, locator);
+
+    /// <summary>
+    /// The COG a raster layer reads (<see cref="ResolveRasterSource"/>), or null when it has none: a list of layers
+    /// leaves such a layer out instead of failing for it (its COG may be gone since the layer list was cached).
+    /// </summary>
+    protected RasterSource? TryResolveRasterSource(IDDB ddb, OgcLayerDto layer) =>
+        Builds.FindArtifactFile(ddb, layer.EntryHash, ArtifactRoles.RasterCog, entryPath: layer.EntryPath) is { } cog
+            ? new RasterSource(cog, ArtifactRoles.RasterCog, Builds.GetFileVersion(cog))
+            : null;
+
+    /// <summary>
+    /// Whether <paramref name="layer"/> is a raster whose COG is not built (<see cref="OgcLayerDto.HasBuiltArtifact"/>):
+    /// no OGC service lists it or reads it.
+    /// </summary>
+    protected static bool IsUnbuiltRaster(OgcLayerDto layer) =>
+        layer.EntryType == EntryType.GeoRaster && !layer.HasBuiltArtifact;
+
+    /// <summary>
+    /// Refuses a raster layer whose COG is not built (<see cref="IsUnbuiltRaster"/>) before any work starts, as the
+    /// protocol error a request for it gets: <paramref name="locator"/> is the parameter that named it. Any other
+    /// layer passes.
+    /// </summary>
+    protected static void RequireBuiltRaster(OgcLayerDto layer, string locator)
     {
-        var cog = Artifacts.GetCogPath(ddb, layer.EntryHash);
-        return Artifacts.ArtifactExists(cog) ? cog :
-            // Fallback to source file via ddb local path.
-            ddb.GetLocalPath(layer.EntryPath);
+        if (IsUnbuiltRaster(layer))
+            throw UnbuiltRaster(layer, locator);
     }
 
-    protected string ResolveVectorArtifact(IDDB ddb, OgcLayerDto layer)
-    {
-        var gpkg = Artifacts.GetVectorQueryPath(ddb, layer.EntryHash);
-        if (!Artifacts.ArtifactExists(gpkg))
-            // OWS Common 2.0: a referenced layer/typeName the server cannot serve is
-            // an invalid parameter value, not an unsupported operation. Returning 404
-            // here would violate the WFS 2.0 ATS (typeNames is a parameter, not a resource).
-            throw new OgcException("InvalidParameterValue",
-                $"Vector layer '{layer.Name}' has no built GPKG sidecar. Run dataset build first.",
-                400, "typeNames");
-        return gpkg;
-    }
+    // OWS Common 2.0: a layer/coverage the server cannot serve is an invalid parameter value (as for a vector layer)
+    private static OgcException UnbuiltRaster(OgcLayerDto layer, string? locator = null) =>
+        new("InvalidParameterValue", $"Raster layer '{layer.Name}' has no built COG. Run dataset build first.", 400,
+            locator);
+
+    /// <summary>The GeoPackage a vector layer is queried from (its build's <c>vector.gpkg</c>).</summary>
+    protected string ResolveVectorArtifact(IDDB ddb, OgcLayerDto layer) =>
+        Builds.FindArtifactFile(ddb, layer.EntryHash, ArtifactRoles.VectorGpkg, entryPath: layer.EntryPath)
+        // OWS Common 2.0: a referenced layer/typeName the server cannot serve is
+        // an invalid parameter value, not an unsupported operation. Returning 404
+        // here would violate the WFS 2.0 ATS (typeNames is a parameter, not a resource).
+        ?? throw new OgcException("InvalidParameterValue",
+            $"Vector layer '{layer.Name}' has no built GPKG sidecar. Run dataset build first.",
+            400, "typeNames");
+
+    /// <summary>The local file of an MVT tile of a vector layer, or null when it does not exist.</summary>
+    protected string? MvtTile(IDDB ddb, OgcLayerDto layer, int z, int x, int y) =>
+        Builds.FindArtifactFile(ddb, layer.EntryHash, ArtifactRoles.VectorMvt, MvtTiles.Tile(z, x, y), layer.EntryPath);
 
     /// <summary>
     /// Emits a WMS <c>&lt;DCPType&gt;&lt;HTTP&gt;&lt;Get&gt;&lt;OnlineResource ... /&gt;&lt;/Get&gt;&lt;/HTTP&gt;&lt;/DCPType&gt;</c> block.
@@ -188,3 +244,9 @@ public abstract class OgcManagerBase
         await w.WriteEndElementAsync(); // Operation
     }
 }
+
+/// <summary>
+/// The file a raster layer reads, what it is (the role of the build artifact) and its version (its write time, 0 when
+/// unknown: a rebuilt COG has the same hash and another version).
+/// </summary>
+public sealed record RasterSource(string Path, string Source, long Version = 0);

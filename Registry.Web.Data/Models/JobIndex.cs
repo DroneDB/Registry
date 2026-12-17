@@ -1,4 +1,3 @@
-﻿#nullable enable
 using System;
 using System.ComponentModel.DataAnnotations;
 
@@ -7,7 +6,7 @@ namespace Registry.Web.Data.Models;
 /// <summary>
 /// EF entity for Hangfire job index tracking (state, timestamps, tool info).
 /// </summary>
-public class JobIndex
+public class JobIndex : IDatasetSlugKeyed
 {
     /// <summary>Hangfire job identifier (primary key).</summary>
     [Key]
@@ -81,6 +80,9 @@ public class JobIndex
     /// <summary>Exception type name when the task failed.</summary>
     public string? ErrorType { get; set; }
 
+    /// <summary>User-readable message of the task error, without server paths (FR-XC-06).</summary>
+    public string? ErrorMessage { get; set; }
+
     /// <summary>Deduplication hash: sha256(toolId || version || entryHash || canonicalJson(params)).</summary>
     public string? RequestHash { get; set; }
 
@@ -95,4 +97,44 @@ public class JobIndex
 
     /// <summary>Timestamp of the last progress update, for ETag on status.</summary>
     public DateTime? ProgressUpdatedAtUtc { get; set; }
+
+    // --- Task record (UX audit) extensions ---
+
+    /// <summary>JSON array of the dataset paths the task outputs, from the tool's OutputPaths (D-024).</summary>
+    public string? OutputPathsJson { get; set; }
+
+    /// <summary>Label of the task target shown in the task list (D-024).</summary>
+    public string? TargetLabel { get; set; }
+
+    /// <summary>True while a processing-node task waits for its node to start it (D-024, FR-PRC-37).</summary>
+    public bool WaitingForNode { get; set; }
+
+    /// <summary>User ID of the user who cancelled the task; set only by CancelAsync (D-038).</summary>
+    public string? CancelledBy { get; set; }
+
+    /// <summary>JSON write record: the dataset the task created and the paths it wrote, for rollback (D-045, FR-XC-27).</summary>
+    public string? WriteRecordJson { get; set; }
+
+    /// <summary>
+    /// The id of the Hangfire server whose worker runs the task now; null when no worker runs it. The cleanup of a deleted
+    /// dataset keeps the folder while a row of the dataset names a live server: that worker may still write there.
+    /// </summary>
+    public string? WorkerServerId { get; set; }
+
+    // --- The node a processing-node task runs on, as it was when the task was submitted (all null for other tasks) ---
+
+    /// <summary>
+    /// The id of the node the task was submitted to (a configuration node's id, a shared-token node's id, or an
+    /// organization node's <c>o_</c> id). The record of a task outlives its node: this and the columns below are copies.
+    /// </summary>
+    public string? NodeId { get; set; }
+
+    /// <summary>Where the node came from: <c>config</c>, <c>shared</c> or <c>org</c>.</summary>
+    public string? NodeSource { get; set; }
+
+    /// <summary>The title of the node at submit, cut to 100 characters.</summary>
+    public string? NodeLabel { get; set; }
+
+    /// <summary>The host of an organization's node (<c>host</c> or <c>host:port</c>, nothing else of its URL); null for the others.</summary>
+    public string? NodeHost { get; set; }
 }

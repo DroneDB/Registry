@@ -1,4 +1,3 @@
-#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -230,7 +229,8 @@ public sealed record IndexedJobPublicationRecord
             var p = doc.Payload;
             var record = new IndexedJobPublicationRecord(doc.SchemaVersion, doc.CreatedAtUtc,
                 new IndexPayload(p.OrgSlug!, p.DsSlug!, p.Hash, p.UserId, p.Queue, p.Path, p.ToolId!, p.ToolVersion!,
-                    p.RequestHash, p.ParentJobId, p.WorkflowExecutionId),
+                    p.RequestHash, p.ParentJobId, p.WorkflowExecutionId, p.OutputPathsJson, p.TargetLabel,
+                    p.WriteRecordJson, p.NodeId is null ? null : new TaskNode(p.NodeId, p.NodeSource ?? "", p.NodeLabel, p.NodeHost)),
                 destination, doc.Queue, doc.EnqueueAtUtc);
 
             var reason = record.Validate();
@@ -271,7 +271,14 @@ public sealed record IndexedJobPublicationRecord
             ToolVersion = Payload.ToolVersion,
             RequestHash = Payload.RequestHash,
             ParentJobId = Payload.ParentJobId,
-            WorkflowExecutionId = Payload.WorkflowExecutionId
+            WorkflowExecutionId = Payload.WorkflowExecutionId,
+            OutputPathsJson = Payload.OutputPathsJson,
+            TargetLabel = Payload.TargetLabel,
+            WriteRecordJson = Payload.WriteRecordJson,
+            NodeId = Payload.Node?.Id,
+            NodeSource = Payload.Node?.Source,
+            NodeLabel = Payload.Node?.Label,
+            NodeHost = Payload.Node?.Host
         }
     };
 
@@ -300,5 +307,34 @@ public sealed record IndexedJobPublicationRecord
         [JsonPropertyName("requestHash")] public string? RequestHash { get; set; }
         [JsonPropertyName("parentJobId")] public string? ParentJobId { get; set; }
         [JsonPropertyName("workflowExecutionId")] public string? WorkflowExecutionId { get; set; }
+
+        // Added without a schema version change: a record written before has neither member (null), and an
+        // earlier reader ignores them
+        [JsonPropertyName("outputPathsJson")] public string? OutputPathsJson { get; set; }
+        [JsonPropertyName("targetLabel")] public string? TargetLabel { get; set; }
+
+        // Added the same way (FR-XC-27): absent from an earlier record (null, no write record), ignored by an earlier
+        // reader. Omitted when null, so the record of a task without one is written as before
+        [JsonPropertyName("writeRecordJson")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WriteRecordJson { get; set; }
+
+        // The processing node of a task, added the same way: absent from a record written before (no node), omitted
+        // when null
+        [JsonPropertyName("nodeId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeId { get; set; }
+
+        [JsonPropertyName("nodeSource")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeSource { get; set; }
+
+        [JsonPropertyName("nodeLabel")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeLabel { get; set; }
+
+        [JsonPropertyName("nodeHost")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NodeHost { get; set; }
     }
 }

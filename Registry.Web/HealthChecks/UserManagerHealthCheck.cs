@@ -1,12 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Registry.Web.Identity.Models;
-using Registry.Web.Models;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
@@ -41,10 +39,10 @@ public class UserManagerHealthCheck : IHealthCheck
             Email = testUserName.Replace("-", string.Empty) + "@test.it"
         };
 
+        // Never the password: the report is read by whoever holds the monitor token
         var data = new Dictionary<string, object>
         {
             {"TestUserName", testUserName},
-            {"TestPassword", testPassword},
             {"TestEmail", user.Email}
         };
 

@@ -1,10 +1,9 @@
-﻿using System;
 using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Primitives;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Managers;
 
@@ -14,10 +13,10 @@ namespace Registry.Web.Services.Managers;
 public class TokenManager : ITokenManager
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly AppSettings _appSettings;
+    private readonly AuthTokenOptions _appSettings;
 
     public TokenManager(IHttpContextAccessor httpContextAccessor,
-        IOptions<AppSettings> settings
+        IOptions<AuthTokenOptions> settings
     )
     {
         _httpContextAccessor = httpContextAccessor;
@@ -28,24 +27,22 @@ public class TokenManager : ITokenManager
         return IsActive(GetCurrent());
     }
 
-    public bool IsActive(string token)
+    public bool IsActive(string? token)
     {
         return _appSettings.RevokedTokens?.FirstOrDefault(item => item == token) == null;
     }
 
-    private string GetCurrent()
+    private string? GetCurrent()
     {
         var request = _httpContextAccessor?.HttpContext?.Request;
 
         if (request == null)
             return null;
 
-        var authorizationHeader = request.Headers["authorization"];
-
-        return
-            authorizationHeader == StringValues.Empty ?
-                request.Cookies[_appSettings.AuthCookieName] :
-                authorizationHeader.SingleOrDefault(h => h.StartsWith("Bearer", StringComparison.OrdinalIgnoreCase), "").Split(" ").Last();
+        // The options validator refuses to start without a cookie name. A header sent more than once has no token of
+        // its own: the authorization refused the request already, unless its endpoint is open to anyone
+        var header = AuthorizationHeader.Of(request);
+        return header.IsPresent ? header.BearerToken ?? string.Empty : request.Cookies[_appSettings.AuthCookieName!];
     }
 
 }

@@ -1,52 +1,56 @@
-#nullable enable
-using System;
-using System.IO;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
-using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.Extensions.DependencyInjection;
-using Registry.Web.Models.Configuration;
-using StackExchange.Redis;
+using Registry.Web.Data;
+using Registry.Web.Exceptions;
 
 namespace Registry.Web.Utilities;
 
 /// <summary>
-/// Wires up ASP.NET Core Data Protection with a SHARED key ring so the web host and the processing
-/// node can encrypt/decrypt the same protected payloads (import credentials). See the Import Dataset
-/// plan section 2.4 for the storage-choice rationale.
+/// Wires up ASP.NET Core Data Protection with the key ring that every host of a deployment shares, so the web server and
+/// the processing nodes encrypt and decrypt the same payloads: the tokens of the processing nodes users store, the
+/// credentials of a queued remote import, and the account tokens of Identity (password reset, e-mail confirmation).
 /// </summary>
 public static class DataProtectionExtensions
 {
     private const string ApplicationName = "DroneDB-Registry";
-    private const string RedisKeyName = "DataProtection-Keys";
 
     /// <summary>
-    /// Registers a shared Data Protection key ring. Two storage modes: Redis when the cache provider
-    /// is Redis, otherwise a shared filesystem path (<see cref="AppSettings.DataProtectionKeysPath"/>).
-    /// In-memory keys are an implicit local-dev fallback only - a multi-host deployment MUST set Redis
-    /// or a filesystem path, otherwise the processing node cannot decrypt what the web host encrypted.
+    /// Registers Data Protection with its keys in the registry database (<see cref="RegistryContext.DataProtectionKeys"/>).
+    /// The keys protect data kept for months in that database, so they live and are backed up with it, never in the
+    /// cache (Redis may be emptied at any restart) or in the folder of one process. Every host already reaches the
+    /// registry database, so no setting is needed. Requires <see cref="RegistryContext"/> to be
+    /// registered; the web server creates the table with its migrations before the nodes start.
     /// </summary>
     /// <param name="services">The service collection.</param>
-    /// <param name="settings">The application settings.</param>
     /// <returns>The same <paramref name="services"/> for chaining.</returns>
-    public static IServiceCollection AddSharedDataProtection(this IServiceCollection services, AppSettings settings)
+    public static IServiceCollection AddSharedDataProtection(this IServiceCollection services)
     {
-        var dp = services.AddDataProtection().SetApplicationName(ApplicationName);
-
-        if (settings.CacheProvider?.Type == CacheType.Redis)
-        {
-            // Reuse the shared IConnectionMultiplexer singleton already registered by AddCacheProvider,
-            // instead of opening a second connection. The Configure<> callback runs lazily at first key access.
-            dp.Services.AddOptions<KeyManagementOptions>()
-                .Configure<IConnectionMultiplexer>((opts, mux) =>
-                    opts.XmlRepository = new RedisXmlRepository(() => mux.GetDatabase(), RedisKeyName));
-        }
-        else if (!string.IsNullOrWhiteSpace(settings.DataProtectionKeysPath))
-        {
-            dp.PersistKeysToFileSystem(new DirectoryInfo(settings.DataProtectionKeysPath));
-        }
-        // else: in-memory keys (LOCAL DEV ONLY - single process with in-process worker).
+        services.AddDataProtection()
+            .SetApplicationName(ApplicationName)
+            .PersistKeysToDbContext<RegistryContext>();
 
         return services;
+    }
+
+    /// <summary>
+    /// The plaintext of a stored secret. One that cannot be decrypted (its key is gone: the key ring was lost, the row comes
+    /// from another database) is no fault of the server that a retry would pass: it is refused with
+    /// <paramref name="unreadable"/>, the sentence that tells the user what to enter again.
+    /// </summary>
+    /// <param name="protector">The protector of the purpose the secret was stored with.</param>
+    /// <param name="ciphertext">The stored secret.</param>
+    /// <param name="unreadable">What the user reads when it cannot be decrypted.</param>
+    /// <exception cref="BadRequestException">The secret cannot be decrypted.</exception>
+    public static string UnprotectStored(this IDataProtector protector, string ciphertext, string unreadable)
+    {
+        try
+        {
+            return protector.Unprotect(ciphertext);
+        }
+        catch (CryptographicException ex)
+        {
+            throw new BadRequestException(unreadable, noRetry: true, ex);
+        }
     }
 }
