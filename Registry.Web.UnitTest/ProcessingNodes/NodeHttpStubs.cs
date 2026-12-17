@@ -12,7 +12,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Test.Support;
 
 namespace Registry.Web.Test.ProcessingNodes;
 
@@ -67,13 +69,13 @@ internal sealed class StubNodeHttpFactory(HttpMessageHandler handler) : IHttpCli
 internal static class NodeClients
 {
     public static NodeOdxClient Over(HttpMessageHandler handler, ProcessingPlatformSettings? settings = null,
-        ILogger<NodeOdxClient>? log = null) =>
-        Over(new StubNodeHttpFactory(handler), settings, log);
+        ILogger<NodeOdxClient>? log = null, VolumeHeadroom? headroom = null, TimeProvider? time = null) =>
+        Over(new StubNodeHttpFactory(handler), settings, log, headroom, time);
 
     public static NodeOdxClient Over(IHttpClientFactory factory, ProcessingPlatformSettings? settings = null,
-        ILogger<NodeOdxClient>? log = null) =>
+        ILogger<NodeOdxClient>? log = null, VolumeHeadroom? headroom = null, TimeProvider? time = null) =>
         new(factory, Microsoft.Extensions.Options.Options.Create(settings ?? new ProcessingPlatformSettings()),
-            log ?? NullLogger<NodeOdxClient>.Instance);
+            headroom ?? TestHeadroom.Default, log ?? NullLogger<NodeOdxClient>.Instance, time);
 
     public static NodeOdxEndpoint Guarded(string url = "https://node.example", string? token = "tok-123456") =>
         new("probe", url, token, null, Guarded: true);

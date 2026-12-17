@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Registry.Common;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Import;
 
@@ -29,6 +30,13 @@ namespace Registry.Web.Services.HeavyTasks.NodeOdx;
 /// of a request that is not a read is a failure. The one exception is the download of an asset, which a node may serve from
 /// object storage on another host (WebODM Lightning answers with a redirect to it): that redirect is followed to an https
 /// host, as the node gave it, without the token, and the storage host passes the same guard as the node.
+/// </para>
+/// <para>
+/// What a node answers is bounded in size and in time, whoever added it: the text of an answer
+/// (<see cref="MaxAnswerBytes"/>, <see cref="MaxOutputBytes"/>) is read whole within the request timeout, a downloaded asset
+/// stops at the largest output a task may have and at the free space the disk must keep, and a body that stops coming ends the
+/// request. A node that answers without end, or not at all, costs its own task and not the memory, the disk or a worker of the
+/// server.
 /// </para>
 /// </summary>
 public sealed class NodeOdxClient : INodeOdxClient
@@ -52,19 +60,52 @@ public sealed class NodeOdxClient : INodeOdxClient
     /// </summary>
     internal const int MaxErrorBodyBytes = 64 * 1024;
 
+    /// <summary>How long the answer of a node may be (its information, its options, the state of a task): they are some KB.</summary>
+    internal const int MaxAnswerBytes = 1024 * 1024;
+
+    /// <summary>
+    /// How long the output of a task read at once may be: the lines since the last poll, or all those a run printed while the
+    /// node could not be reached.
+    /// </summary>
+    internal const int MaxOutputBytes = 16 * 1024 * 1024;
+
+    /// <summary>How much of one line of the output of a task, or of the error of a task, is kept.</summary>
+    internal const int MaxLineChars = 4096;
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly TimeSpan _requestTimeout;
+    private readonly VolumeHeadroom _headroom;
+    private readonly long _maxAssetBytes;
+    private readonly long _diskSafetyMarginBytes;
+    private readonly TimeProvider _time;
     private readonly ILogger<NodeOdxClient> _log;
 
     public NodeOdxClient(
         IHttpClientFactory httpClientFactory,
         IOptions<ProcessingPlatformSettings> settings,
-        ILogger<NodeOdxClient> log)
+        VolumeHeadroom headroom,
+        ILogger<NodeOdxClient> log,
+        TimeProvider? time = null)
     {
         _httpClientFactory = httpClientFactory;
         _requestTimeout = RequestTimeoutFor(settings.Value);
+        _headroom = headroom;
+        _maxAssetBytes = MaxAssetBytesFor(settings.Value);
+        _diskSafetyMarginBytes = settings.Value.DiskSafetyMarginBytes;
+        _time = time ?? TimeProvider.System;
         _log = log;
     }
+
+    /// <summary>
+    /// How large a downloaded asset may be (0: no limit): the largest output of a task
+    /// (<see cref="ProcessingPlatformSettings.MaxEstimatedOutputBytesPerSubmit"/>), or the limit of the extraction of the result
+    /// (<see cref="ProcessingPlatformSettings.MaxArchiveExtractSizeBytes"/>) when that one is larger or off. A bundle may be
+    /// larger than what is extracted of it: its internal folders are not imported.
+    /// </summary>
+    internal static long MaxAssetBytesFor(ProcessingPlatformSettings settings) =>
+        settings.MaxEstimatedOutputBytesPerSubmit <= 0 || settings.MaxArchiveExtractSizeBytes <= 0
+            ? 0
+            : Math.Max(settings.MaxEstimatedOutputBytesPerSubmit, settings.MaxArchiveExtractSizeBytes);
 
     /// <summary>
     /// How long a request to a node may take: <see cref="ProcessingPlatformSettings.RemoteNodeRequestTimeoutSeconds"/>, and
@@ -77,6 +118,8 @@ public sealed class NodeOdxClient : INodeOdxClient
     {
         var client = _httpClientFactory.CreateClient(node.Guarded ? GuardedHttpClientName : PlainHttpClientName);
         client.Timeout = _requestTimeout;
+        // The answers the client reads whole by itself (task/cancel, task/remove)
+        client.MaxResponseContentBufferSize = MaxAnswerBytes;
         return client;
     }
 
@@ -110,7 +153,8 @@ public sealed class NodeOdxClient : INodeOdxClient
         using var client = NewClient(node);
         using var resp = await SendAsync(node, client, HttpMethod.Get, BuildUrl(node, "info"), null,
             HttpCompletionOption.ResponseHeadersRead, ct);
-        return new NodeOdxRawResponse((int)resp.StatusCode, await ReadBoundedAsync(resp.Content, MaxProbeBodyBytes, ct));
+        var (body, complete) = await ReadUpToAsync(resp.Content, MaxProbeBodyBytes, ct);
+        return new NodeOdxRawResponse((int)resp.StatusCode, complete ? body : null);
     }
 
     public async Task<string> CreateTaskAsync(
@@ -142,12 +186,12 @@ public sealed class NodeOdxClient : INodeOdxClient
             }
 
             using var resp = await SendAsync(node, client, HttpMethod.Post, BuildUrl(node, "task/new"), form,
-                HttpCompletionOption.ResponseContentRead, ct);
+                HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode)
                 throw new InvalidOperationException(
                     $"NodeODX task/new failed ({(int)resp.StatusCode}): {await ErrorBodyAsync(resp.Content, node, ct)}");
 
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            var body = await ReadAnswerAsync(node, resp.Content, MaxAnswerBytes, ct);
 
             try
             {
@@ -172,7 +216,7 @@ public sealed class NodeOdxClient : INodeOdxClient
         var info = ParseTaskInfo(json, uuid);
         return info.ErrorMessage == null
             ? info
-            : info with { ErrorMessage = NodeTokenScrubber.Scrub(info.ErrorMessage, node.Token) };
+            : info with { ErrorMessage = Cut(NodeTokenScrubber.Scrub(info.ErrorMessage, node.Token)!) };
     }
 
     public async Task<IReadOnlyList<string>> GetTaskOutputAsync(
@@ -180,9 +224,9 @@ public sealed class NodeOdxClient : INodeOdxClient
     {
         using var client = NewClient(node);
         var json = await GetStringAsync(node, client,
-            BuildUrl(node, $"task/{uuid}/output", ("line", sinceLine.ToString(CultureInfo.InvariantCulture))), ct);
+            BuildUrl(node, $"task/{uuid}/output", ("line", sinceLine.ToString(CultureInfo.InvariantCulture))), ct, MaxOutputBytes);
         var scrub = NodeTokenScrubber.For(node.Token);
-        return [.. ParseOutput(json).Select(line => scrub(line)!)];
+        return [.. ParseOutput(json).Select(line => Cut(scrub(line)!))];
     }
 
     public async Task CancelTaskAsync(NodeOdxEndpoint node, string uuid, CancellationToken ct)
@@ -228,9 +272,12 @@ public sealed class NodeOdxClient : INodeOdxClient
             throw new InvalidOperationException(
                 $"NodeODX asset download '{asset}' failed ({(int)resp.StatusCode}): {await ErrorBodyAsync(resp.Content, node, ct)}");
 
+        var budget = _headroom.CreateBudget(_maxAssetBytes, destFilePath, _diskSafetyMarginBytes,
+            $"The result of the node is too large; the maximum allowed size is {CommonUtils.GetBytesReadable(_maxAssetBytes)}.");
         await using var source = await resp.Content.ReadAsStreamAsync(ct);
         await using var dest = File.Create(destFilePath);
-        await source.CopyToAsync(dest, ct);
+        await BudgetedCopy.CopyAsync(source, dest, budget, ct,
+            read: (buffer, token) => StallGuard.ReadAsync(source, buffer, _requestTimeout, _time, token));
     }
 
     public async Task<IReadOnlyList<NodeOdxOption>> GetOptionsAsync(NodeOdxEndpoint node, CancellationToken ct)
@@ -245,31 +292,42 @@ public sealed class NodeOdxClient : INodeOdxClient
 
     // A node's body in an error message: the first MaxErrorBodyBytes of it, without the token the node may have echoed from
     // the request URL, cut to 512 characters. The token is scrubbed before the cut, which could split a spelling of it
-    private static async Task<string> ErrorBodyAsync(HttpContent content, NodeOdxEndpoint node, CancellationToken ct)
+    private async Task<string> ErrorBodyAsync(HttpContent content, NodeOdxEndpoint node, CancellationToken ct)
     {
         var (body, _) = await ReadUpToAsync(content, MaxErrorBodyBytes, ct);
         var scrubbed = NodeTokenScrubber.Scrub(body, node.Token)!;
         return scrubbed.Length <= 512 ? scrubbed : scrubbed[..512];
     }
 
-    private async Task<string> GetStringAsync(NodeOdxEndpoint node, HttpClient client, string url, CancellationToken ct)
+    private static string Cut(string text) => text.Length <= MaxLineChars ? text : text[..MaxLineChars] + "...";
+
+    private async Task<string> GetStringAsync(NodeOdxEndpoint node, HttpClient client, string url, CancellationToken ct,
+        int maxBytes = MaxAnswerBytes)
     {
         using var resp = await SendAsync(node, client, HttpMethod.Get, url, null, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadAsStringAsync(ct);
+        return await ReadAnswerAsync(node, resp.Content, maxBytes, ct);
     }
 
-    // The whole body, or null when it is longer than maxBytes
-    private static async Task<string?> ReadBoundedAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    // The whole answer, which a node that answers more than maxBytes does not give
+    private async Task<string> ReadAnswerAsync(NodeOdxEndpoint node, HttpContent content, int maxBytes, CancellationToken ct)
     {
         var (text, complete) = await ReadUpToAsync(content, maxBytes, ct);
-        return complete ? text : null;
+        return complete
+            ? text
+            : throw new InvalidOperationException(
+                $"NodeODX node '{node.Id}' sent an answer longer than {CommonUtils.GetBytesReadable(maxBytes)}.");
     }
 
-    // The first maxBytes bytes of a body as text, and whether they are all of it: what comes after them is never read
-    private static async Task<(string Text, bool Complete)> ReadUpToAsync(HttpContent content, int maxBytes,
-        CancellationToken ct)
+    // The first maxBytes bytes of a body as text, and whether they are all of it: what comes after them is never read. The
+    // timeout of the client ends with the headers, so the body has the same time here; like that timeout, it ends as a
+    // cancellation the caller did not ask for
+    private async Task<(string Text, bool Complete)> ReadUpToAsync(HttpContent content, int maxBytes,
+        CancellationToken caller)
     {
+        using var deadline = new CancellationTokenSource(_requestTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, deadline.Token);
+        var ct = linked.Token;
         await using var stream = await content.ReadAsStreamAsync(ct);
         using var buffer = new MemoryStream();
         var chunk = new byte[8192];

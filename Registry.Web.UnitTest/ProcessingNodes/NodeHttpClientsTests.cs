@@ -11,6 +11,7 @@ using NUnit.Framework;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Utilities;
+using Registry.Web.Test.Support;
 using Shouldly;
 
 namespace Registry.Web.Test.ProcessingNodes;
@@ -33,6 +34,7 @@ public class NodeHttpClientsTests
         new ServiceCollection()
             .AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(logs))
             .AddSingleton(Microsoft.Extensions.Options.Options.Create(new ProcessingPlatformSettings { AllowPrivateNetworkNodes = true }))
+            .AddSingleton(TestHeadroom.Default)
             .AddProcessingPlatform()
             .BuildServiceProvider();
 

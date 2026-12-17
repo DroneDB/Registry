@@ -258,7 +258,10 @@ public sealed class GuardedHttpDownloader
         // Every chunk is accounted before it is written (the size cap, then the disk head-room); the reads are guarded
         // against a stall, and after each chunk the rolling low-speed guard and the progress run
         return await BudgetedCopy.CopyAsync(http, file, budget, ct,
-            read: lowSpeedOn ? (buffer, token) => ReadWithStallGuardAsync(http, buffer, lowSpeedGraceSeconds, token) : null,
+            // A single read that outlasts the grace window means ~0 B/s
+            read: lowSpeedOn
+                ? (buffer, token) => StallGuard.ReadAsync(http, buffer, TimeSpan.FromSeconds(lowSpeedGraceSeconds + 5), _time, token)
+                : null,
             chunkWritten: downloaded =>
             {
                 // At each grace boundary the window's average speed must meet the minimum, otherwise the transfer is
@@ -280,22 +283,6 @@ public sealed class GuardedHttpDownloader
                 progress?.Report(new FileDownloadProgress(
                     total is > 0 ? Math.Min(1.0, (double)downloaded / total.Value) : -1, downloaded, total));
             });
-    }
-
-    // Hard stall guard: a single read that outlasts the grace window means ~0 B/s
-    private async ValueTask<int> ReadWithStallGuardAsync(Stream http, Memory<byte> buffer, int graceSeconds,
-        CancellationToken ct)
-    {
-        using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(graceSeconds + 5), _time);
-        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct, stall.Token);
-        try
-        {
-            return await http.ReadAsync(buffer, readCts.Token);
-        }
-        catch (OperationCanceledException) when (stall.IsCancellationRequested && !ct.IsCancellationRequested)
-        {
-            throw new TimeoutException("The download stalled (no data received).");
-        }
     }
 
     private static UrlProbeResult Reachable(HttpResponseMessage response)

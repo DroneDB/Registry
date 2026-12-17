@@ -7,7 +7,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Registry.Web.Exceptions;
+using Registry.Web.Models.Configuration;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Test.Support;
 using Shouldly;
 
 namespace Registry.Web.Test.ProcessingNodes;
@@ -15,7 +18,9 @@ namespace Registry.Web.Test.ProcessingNodes;
 /// <summary>
 /// What the node client reads of the answer of a node that failed a request: the first
 /// <see cref="NodeOdxClient.MaxErrorBodyBytes"/> of it at most, scrubbed of the token and cut to 512 characters, so a node
-/// that answers megabytes (made of <c>?token=</c> or of anything else) costs no more than a small answer.
+/// that answers megabytes (made of <c>?token=</c> or of anything else) costs no more than a small answer. And the bounds of
+/// what it reads of a node that answers well: the size and the time of an answer, and the size, the free disk space and the
+/// stall of a download.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~NodeOdxClientErrorBodyTests"
 /// </summary>
 [TestFixture]
@@ -68,6 +73,97 @@ public class NodeOdxClientErrorBodyTests
         finally
         {
             File.Delete(image);
+        }
+    }
+
+    [TestCase(NodeOdxClient.MaxAnswerBytes, false)]
+    [TestCase(NodeOdxClient.MaxOutputBytes, true)]
+    public async Task AnAnswerWithoutEnd_IsReadNoFurtherThanItsBound(int bound, bool output)
+    {
+        var body = new GeneratedBody("[\"a line\","u8.ToArray(), long.MaxValue);
+        var client = NodeClients.Over(Answering(body));
+
+        await Should.ThrowAsync<InvalidOperationException>(async () =>
+        {
+            if (output) await client.GetTaskOutputAsync(Node, "u1", 0, CancellationToken.None);
+            else await client.GetInfoAsync(Node, CancellationToken.None);
+        });
+
+        body.BytesRead.ShouldBeLessThanOrEqualTo(bound + 8192);
+    }
+
+    /// <summary>The headers came and the body does not: the timeout of the client no longer covers it.</summary>
+    [Test]
+    public async Task ABodyThatNeverComes_EndsTheRequestAfterTheRequestTimeout_WhoeverAskedWithoutACancellation()
+    {
+        var time = new FakeTime(DateTime.UtcNow);
+        var client = NodeClients.Over(Answering(new StalledBody()), time: time);
+        var dest = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"asset-{Guid.NewGuid():N}.zip");
+
+        try
+        {
+            var answer = client.GetTaskOutputAsync(Node, "u1", 0, CancellationToken.None);
+            var download = client.DownloadAssetAsync(Node, "u1", "all.zip", dest, CancellationToken.None);
+            answer.IsCompleted.ShouldBeFalse();
+            download.IsCompleted.ShouldBeFalse();
+
+            time.Advance(NodeOdxClient.RequestTimeoutFor(new ProcessingPlatformSettings()));
+
+            await Should.ThrowAsync<OperationCanceledException>(() => answer.WaitAsync(TimeSpan.FromSeconds(20)));
+            await Should.ThrowAsync<TimeoutException>(() => download.WaitAsync(TimeSpan.FromSeconds(20)));
+        }
+        finally
+        {
+            File.Delete(dest);
+        }
+    }
+
+    [TestCase(1024, long.MaxValue, TestName = "ADownloadWithoutEnd_StopsAtTheLargestOutputOfATask")]
+    [TestCase(1L << 40, 8L << 20, TestName = "ADownloadWithoutEnd_StopsBeforeTheDiskIsFull")]
+    public async Task ADownloadWithoutEnd_IsStopped(long maxOutputBytes, long freeBytes)
+    {
+        var dest = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"asset-{Guid.NewGuid():N}.zip");
+        var settings = new ProcessingPlatformSettings
+        {
+            MaxEstimatedOutputBytesPerSubmit = maxOutputBytes, MaxArchiveExtractSizeBytes = 1024, DiskSafetyMarginBytes = 1
+        };
+        var client = NodeClients.Over(Answering(new GeneratedBody([0x50], long.MaxValue)), settings,
+            headroom: TestHeadroom.WithFree(freeBytes, floorMb: 1));
+
+        try
+        {
+            await Should.ThrowAsync<QuotaExceededException>(() =>
+                client.DownloadAssetAsync(Node, "u1", "all.zip", dest, CancellationToken.None));
+            new FileInfo(dest).Length.ShouldBeLessThanOrEqualTo(Math.Min(maxOutputBytes, freeBytes));
+        }
+        finally
+        {
+            File.Delete(dest);
+        }
+    }
+
+    [Test]
+    public async Task ALineOfTheOutput_IsCut()
+    {
+        var line = new string('x', NodeOdxClient.MaxLineChars * 3);
+        var client = NodeClients.Over(new StubNodeHandler(_ => StubNodeHandler.Json($"[\"{line}\",\"short\"]")));
+
+        var lines = await client.GetTaskOutputAsync(Node, "u1", 0, CancellationToken.None);
+
+        lines.Select(l => l.Length).ShouldBe([NodeOdxClient.MaxLineChars + 3, 5]);
+    }
+
+    private static StubNodeHandler Answering(Stream body) =>
+        new(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) });
+
+    /// <summary>A body whose first byte never comes; a read of it ends only when it is canceled.</summary>
+    private sealed class StalledBody : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            var never = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using (ct.Register(() => never.TrySetCanceled(ct)))
+                return await never.Task;
         }
     }
 

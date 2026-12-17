@@ -209,7 +209,7 @@ public class NodeOdxTests
     private static NodeOdxClient ClientFor(HttpMessageHandler handler) =>
         new(new StubFactory(handler),
             TestSettings.Options<ProcessingPlatformSettings>(Microsoft.Extensions.Options.Options.Create(new AppSettings { ProcessingPlatform = new ProcessingPlatformSettings() })),
-            NullLogger<NodeOdxClient>.Instance);
+            TestHeadroom.Default, NullLogger<NodeOdxClient>.Instance);
 
     private static HttpResponseMessage Json(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body) };
