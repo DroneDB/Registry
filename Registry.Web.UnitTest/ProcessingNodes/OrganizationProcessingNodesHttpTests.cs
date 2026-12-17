@@ -475,18 +475,25 @@ public sealed class OrganizationProcessingNodesHttpTests
     }
 
     [Test]
-    public async Task ANewUrl_IsProbedWithTheStoredToken_WhichStaysEncrypted_AndTheNodeIsToldByItsNewHost()
+    public async Task ANewUrl_NeedsTheTokenAgain_SoTheStoredOneNeverGoesToAnotherAddress_AndTheNodeIsToldByItsNewHost()
     {
         var org = await _world.NewOrganizationAsync();
         var id = (await _world.CreateAsync(org, "Moving", _world.NewHost(), Token)).Json["nodeId"]!.GetValue<string>();
         var newHost = _world.NewHost();
 
-        var reply = await Put(org, id, $$"""{"version":1,"url":"https://{{newHost}}:8443/odx/"}""");
+        // The stored token is not sent to the new address: an administrator who never knew it would read it there
+        var kept = await Put(org, id, $$"""{"version":1,"url":"https://{{newHost}}:8443/odx/"}""");
+        kept.Status.ShouldBe(400);
+        kept.Error("token").ShouldNotBeNull();
+        _world.LastProbe.Url.ShouldNotContain(newHost);
+        (await _world.RowAsync(org, id))!.Url.ShouldNotContain(newHost);
+
+        var reply = await Put(org, id, $$"""{"version":1,"url":"https://{{newHost}}:8443/odx/","token":"entered-again"}""");
 
         reply.Status.ShouldBe(200, reply.Text);
         reply.Json["displayHost"]!.GetValue<string>().ShouldBe($"{newHost}:8443");
         _world.LastProbe.Url.ShouldBe($"https://{newHost}:8443/odx");
-        _world.LastProbe.Token.ShouldBe(Token);
+        _world.LastProbe.Token.ShouldBe("entered-again");
         (await _world.RowAsync(org, id))!.Url.ShouldBe($"https://{newHost}:8443/odx");
     }
 
@@ -501,9 +508,9 @@ public sealed class OrganizationProcessingNodesHttpTests
         _world.Answer(html, _ => Raw(200, "<html>"));
         _world.Fail(redirecting, new NodeOdxRefusedException(NodeOdxRefusal.CrossHostRedirect));
 
-        var notANode = await Put(org, id, $$"""{"version":1,"title":"Changed","url":"https://{{html}}"}""");
+        var notANode = await Put(org, id, $$"""{"version":1,"title":"Changed","url":"https://{{html}}","token":"t"}""");
         _world.Time.Advance(TimeSpan.FromSeconds(11));
-        var redirect = await Put(org, id, $$"""{"version":1,"url":"https://{{redirecting}}"}""");
+        var redirect = await Put(org, id, $$"""{"version":1,"url":"https://{{redirecting}}","token":"t"}""");
 
         notANode.Status.ShouldBe(400);
         notANode.Error("url").ShouldBe(NodeSentences.NotNode);

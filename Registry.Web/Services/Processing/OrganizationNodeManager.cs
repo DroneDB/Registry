@@ -166,7 +166,8 @@ public sealed class OrganizationNodeManager
 
     /// <summary>
     /// Changes a node (administrators of the organization). A member left out stays as it is; the token is kept unless the
-    /// request sends one (a string replaces it, null removes it). The URL is probed only when it or the token changes: an
+    /// request sends one (a string replaces it, null removes it), and a request that changes the URL of a node with a token
+    /// must send one: the stored token never goes to another address. The URL is probed only when it or the token changes: an
     /// edit that leaves them as they are neither probes nor changes the state. A node whose preset fixes its address keeps it:
     /// another URL is refused unless the same request makes the node custom. Every successful change adds one to the version.
     /// </summary>
@@ -207,6 +208,11 @@ public sealed class OrganizationNodeManager
             TokenChange.Remove => row.ProtectedToken != null,
             _ => false
         };
+        // The stored token is for the address it was entered for. An administrator who never knew it could otherwise read it
+        // by moving the node to a server of their own, which the probe sends it to
+        if (urlChanged && token.Change == TokenChange.Keep && row.ProtectedToken != null)
+            throw new InvalidFieldException("token",
+                "The address of the node changes: enter its token again, or remove the stored one.");
 
         var newTitleKey = title == null ? row.TitleKey : OrganizationProcessingNode.TitleKeyOf(title);
         if (newTitleKey != row.TitleKey && await _store.TitleTakenAsync(orgSlug, newTitleKey, row.NodeId, ct))
