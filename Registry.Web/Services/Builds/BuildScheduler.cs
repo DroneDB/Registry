@@ -89,6 +89,11 @@ public sealed class BuildScheduler : IUnbuiltBuildQueue
         BuildOrigin? origin = null, CancellationToken ct = default) =>
         QueueUnbuiltCoreAsync(target, paths, afterFailure: true, origin, ct);
 
+    /// <inheritdoc />
+    public async Task<QueuedBuild?> QueueLeftUnbuiltAsync(BuildTarget target, string path, string? endedKey,
+        BuildOrigin? origin, CancellationToken ct = default) =>
+        await QueueUnbuiltCoreAsync(target, [path], afterFailure: true, origin, ct, endedKey) is [var queued] ? queued : null;
+
     /// <summary>
     /// Checks again the files of the folders <paramref name="touched"/> are in, after a remove or a move of them: libddb
     /// reads a main file again when a companion file of its folder goes or comes (the .dbf, .shx or .prj of a
@@ -112,15 +117,17 @@ public sealed class BuildScheduler : IUnbuiltBuildQueue
     }
 
     // The builds of `paths` that are due, one per main file; `afterFailure` false leaves out a main file whose last
-    // build task failed
+    // build task failed; `exceptKey` leaves out an entry that still has this build key
     private async Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltCoreAsync(BuildTarget target,
-        IReadOnlyList<string> paths, bool afterFailure, BuildOrigin? origin, CancellationToken ct)
+        IReadOnlyList<string> paths, bool afterFailure, BuildOrigin? origin, CancellationToken ct,
+        string? exceptKey = null)
     {
         if (paths.Count == 0)
             return [];
 
         var unbuilt = _artifacts.GetBuilds(target.Ddb, paths)
-            .Where(b => b.CanBeBuilt() && b.Build!.State == BuildState.None)
+            .Where(b => b.CanBeBuilt() && b.Build!.State == BuildState.None &&
+                        (exceptKey == null || b.Build.BuildKey != exceptKey))
             .GroupBy(MainFileOf, StringComparer.Ordinal)
             .ToArray();
         if (unbuilt.Length == 0)
@@ -140,8 +147,8 @@ public sealed class BuildScheduler : IUnbuiltBuildQueue
 
         return await EnqueueAllAsync(target,
             [.. due.Select(g => g.FirstOrDefault(b => b.Path == g.Key) is { } main
-                ? (main.Path, main.Hash)
-                : (g.Key, g.First().Build!.Hash))],
+                ? (main.Path, main.Hash, main.Build!.BuildKey)
+                : (g.Key, g.First().Build!.Hash, g.First().Build!.BuildKey))],
             origin, ct);
     }
 
@@ -157,14 +164,14 @@ public sealed class BuildScheduler : IUnbuiltBuildQueue
         // One build object per path, in input order (the build manifest)
         var buildable = _artifacts.GetBuilds(target.Ddb, paths)
             .Where(due)
-            .Select(b => (b.Path, b.Hash))
+            .Select(b => (b.Path, b.Hash, b.Build!.BuildKey))
             .ToArray();
         return EnqueueAllAsync(target, buildable, origin, ct);
     }
 
-    // A build of each of `builds` (path and hash), in order, after the dataset is flagged
+    // A build of each of `builds` (path, hash and build key), in order, after the dataset is flagged
     private async Task<IReadOnlyList<QueuedBuild>> EnqueueAllAsync(BuildTarget target,
-        (string Path, string? Hash)[] builds, BuildOrigin? origin, CancellationToken ct)
+        (string Path, string? Hash, string? BuildKey)[] builds, BuildOrigin? origin, CancellationToken ct)
     {
         if (builds.Length == 0)
             return [];
@@ -173,11 +180,11 @@ public sealed class BuildScheduler : IUnbuiltBuildQueue
         await FlagPendingAsync(target);
 
         var queued = new List<QueuedBuild>(builds.Length);
-        foreach (var (path, hash) in builds)
+        foreach (var (path, hash, buildKey) in builds)
         {
             ct.ThrowIfCancellationRequested();
             var jobId = Enqueue(target.Dataset, path, false, background: false,
-                Payload(target, userId, origin, path, hash));
+                Payload(target, userId, origin, path, hash) with { BuildKey = buildKey });
             queued.Add(new QueuedBuild(path, hash, jobId));
         }
 

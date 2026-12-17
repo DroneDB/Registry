@@ -21,6 +21,7 @@ namespace Registry.Web.Services.BuildNotifications;
 /// <param name="Hash">The hash the job was queued for; null when it carries none.</param>
 /// <param name="UserId">The user the job carries.</param>
 /// <param name="Failure">Why it failed; null when it succeeded.</param>
+/// <param name="BuildKey">The build key the entry had when the job was queued; null when the job carries none.</param>
 public sealed record FinishedBuildJob(
     string JobId,
     string OrgSlug,
@@ -28,7 +29,8 @@ public sealed record FinishedBuildJob(
     string Path,
     string? Hash,
     string? UserId,
-    Exception? Failure)
+    Exception? Failure,
+    string? BuildKey = null)
 {
     /// <summary>Whether the job succeeded.</summary>
     public bool Succeeded => Failure == null;
@@ -58,7 +60,8 @@ public sealed record FinishedBuildJob(
             return null;
 
         return new FinishedBuildJob(job.Id, orgSlug, dsSlug, path, NullIfBlank(connection.GetJobParameter(job.Id, JobParamKeys.Hash)),
-            NullIfBlank(connection.GetJobParameter(job.Id, JobParamKeys.UserId)), (newState as FailedState)?.Exception);
+            NullIfBlank(connection.GetJobParameter(job.Id, JobParamKeys.UserId)), (newState as FailedState)?.Exception,
+            NullIfBlank(connection.GetJobParameter(job.Id, JobParamKeys.BuildKey)));
     }
 
     /// <summary>Whether <paramref name="job"/> builds one entry, whatever its state: a job whose end <see cref="Of"/> reports.</summary>

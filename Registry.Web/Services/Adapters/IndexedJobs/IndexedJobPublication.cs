@@ -57,6 +57,7 @@ internal static class IndexedJobPublication
             if (!string.IsNullOrWhiteSpace(meta.Hash)) conn.SetJobParameter(jobId, JobParamKeys.Hash, meta.Hash);
             if (!string.IsNullOrWhiteSpace(meta.UserId)) conn.SetJobParameter(jobId, JobParamKeys.UserId, meta.UserId);
             if (!string.IsNullOrWhiteSpace(meta.Queue)) conn.SetJobParameter(jobId, JobParamKeys.Queue, meta.Queue);
+            if (!string.IsNullOrWhiteSpace(meta.BuildKey)) conn.SetJobParameter(jobId, JobParamKeys.BuildKey, meta.BuildKey);
         }
 
         var preparation = await writer.PrepareForPublicationAsync(jobId, meta, record.CreatedAtUtc, methodDisplay, ct);

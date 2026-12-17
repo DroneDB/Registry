@@ -217,7 +217,7 @@ public class IndexedJobPublicationTests
         using var env = new PublicationEnv();
         var enqueuer = EnqueuerWith(env);
 
-        var id = enqueuer.Enqueue<HealthCheckJob>(j => j.Ping(null), FullPayload());
+        var id = enqueuer.Enqueue<HealthCheckJob>(j => j.Ping(null), FullPayload() with { BuildKey = "hash-1-georef" });
 
         var state = env.StateData(id)!;
         state.Name.ShouldBe("Enqueued");
@@ -229,6 +229,7 @@ public class IndexedJobPublicationTests
         env.Param(id, JobParamKeys.Hash).ShouldBe("hash-1");
         env.Param(id, JobParamKeys.UserId).ShouldBe("user-1");
         env.Param(id, JobParamKeys.Queue).ShouldBe("pq");
+        env.Param(id, JobParamKeys.BuildKey).ShouldBe("hash-1-georef");
         var row = env.Row(id)!;
         row.ToolId.ShouldBe("tool-x");
         row.ToolVersion.ShouldBe("4");

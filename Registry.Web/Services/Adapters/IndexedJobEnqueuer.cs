@@ -23,6 +23,7 @@ public static class JobParamKeys
     public const string Hash = "hash";
     public const string UserId = "userId";
     public const string Queue = "queue"; // Optional
+    public const string BuildKey = "buildKey"; // Optional: the build of an entry whose key was known when it was queued
 }
 
 /// <summary>

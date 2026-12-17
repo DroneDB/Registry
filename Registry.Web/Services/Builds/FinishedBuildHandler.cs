@@ -23,8 +23,10 @@ namespace Registry.Web.Services.Builds;
 /// <item>a build that succeeded and left its entry unbuilt built a build key the entry no longer has: the georeference
 /// sidecar of a model (a DJI Terra metadata.xml, an ODM coords.txt) arrived while it ran, and the build of the key it
 /// gave was not queued then, because this one was running. One build of the entry is queued now
-/// (<see cref="IUnbuiltBuildQueue"/>, for the same user), which builds the key the entry has. It comes last: a failure
-/// to queue is logged by the filter that calls this (StateFilterGuard), after the end was told.</item>
+/// (<see cref="IUnbuiltBuildQueue"/>, for the same user), which builds the key the entry has. An entry left unbuilt under
+/// the key its build was queued for gets none: libddb took what is in its build folder for a build that is not complete
+/// (an empty file that a full disk or a power loss left), and every build of it would end the same way. It comes last: a
+/// failure to queue is logged by the filter that calls this (StateFilterGuard), after the end was told.</item>
 /// </list>
 /// libddb is asked nothing when neither is due: no e-mail, and no earlier succeeded build of the entry.
 /// </summary>
@@ -105,12 +107,13 @@ public sealed class FinishedBuildHandler
     // that is built, waits for files, or has a build task (this job's row is final already)
     private async Task QueueLeftUnbuiltAsync(BuildTarget target, FinishedBuildJob build, CancellationToken ct)
     {
-        var queued = await _unbuilt.QueueUnbuiltAsync(target, [build.Path], new BuildOrigin(build.UserId), ct)
+        var queued = await _unbuilt
+            .QueueLeftUnbuiltAsync(target, build.Path, build.BuildKey, new BuildOrigin(build.UserId), ct)
             .ConfigureAwait(false);
-        if (queued.Count > 0)
+        if (queued != null)
             _logger.LogInformation(
                 "Build job {JobId} of {Org}/{Ds}/{Path} left the entry unbuilt (its build key changed while it ran): queued {NewJobId}",
-                build.JobId, build.OrgSlug, build.DsSlug, build.Path, queued[0].JobId);
+                build.JobId, build.OrgSlug, build.DsSlug, build.Path, queued.JobId);
     }
 
     private async Task<BuildTarget?> OpenAsync(string orgSlug, string dsSlug)

@@ -33,16 +33,21 @@ public sealed record BuildOrigin(string? UserId, string? ParentJobId = null)
 }
 
 /// <summary>
-/// Queues the builds of entries that libddb reports buildable and not built and that no build task is for
-/// (<see cref="BuildScheduler.QueueUnbuiltAsync"/>): what the end of an entry's build calls for when the build left its
-/// entry unbuilt (<see cref="FinishedBuildHandler"/>).
+/// Queues the build that the end of an entry's build calls for when it left its entry unbuilt because the build key of
+/// the entry changed while it ran (<see cref="FinishedBuildHandler"/>).
 /// </summary>
 public interface IUnbuiltBuildQueue
 {
-    /// <summary>Queues a build of each of <paramref name="paths"/> that is due, for <paramref name="origin"/>.</summary>
-    /// <returns>The builds queued.</returns>
-    Task<IReadOnlyList<QueuedBuild>> QueueUnbuiltAsync(BuildTarget target, IReadOnlyList<string> paths,
-        BuildOrigin? origin = null, CancellationToken ct = default);
+    /// <summary>
+    /// Queues a build of <paramref name="path"/> for <paramref name="origin"/> when it is due (libddb reports it buildable
+    /// and not built, and no build task is for it) and its build key is not <paramref name="endedKey"/>, the one the build
+    /// that just ended was queued for. A build that succeeded and left the entry unbuilt under the same key would do so
+    /// again, without end. With a null <paramref name="endedKey"/> (the job carries none) one build is queued: it
+    /// carries its key, so its own end decides.
+    /// </summary>
+    /// <returns>The build queued; null when none is due.</returns>
+    Task<QueuedBuild?> QueueLeftUnbuiltAsync(BuildTarget target, string path, string? endedKey, BuildOrigin? origin,
+        CancellationToken ct = default);
 }
 
 /// <summary>A build job queued for an entry.</summary>

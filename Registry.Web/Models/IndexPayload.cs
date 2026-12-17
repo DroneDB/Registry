@@ -22,7 +22,10 @@ public record IndexPayload(
     // from the first moment the task exists, whatever happens to the job
     string? WriteRecordJson = null,
     // The processing node the task runs on (photogrammetry), recorded from the moment the task exists
-    TaskNode? Node = null)
+    TaskNode? Node = null,
+    // The build key libddb named for the entry when its build was queued (EntryBuild.BuildKey): the end of the build
+    // compares it with the key the entry has then, to tell a key that changed from a build that built nothing
+    string? BuildKey = null)
 {
     public void EnsureValid()
     {

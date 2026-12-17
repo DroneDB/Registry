@@ -156,6 +156,26 @@ public class BuildSchedulerTests
     }
 
     /// <summary>
+    /// A build that succeeded and left its entry unbuilt is followed by one build when the build key of the entry is not the
+    /// one the build was queued for (a georeference sidecar arrived) or the job carries none, and that build carries the key.
+    /// Under the same key there is none: each build would end like the one before it, without end.
+    /// </summary>
+    [TestCase("h-model", true)]
+    [TestCase(null, true)]
+    [TestCase("h-model-georef", false)]
+    public async Task QueueLeftUnbuilt_QueuesOneBuild_UnlessTheEntryStillHasTheKeyTheBuildWasQueuedFor(string? endedKey,
+        bool queues)
+    {
+        _ddb.Setup(d => d.GetBuildArtifacts(It.IsAny<IReadOnlyList<string>>()))
+            .Returns([TestBuilds.Keyed(Folder, "model.obj", EntryType.Model, "h-model", "h-model-georef", BuildState.None)]);
+
+        var queued = await Scheduler().QueueLeftUnbuiltAsync(Target, "model.obj", endedKey, new BuildOrigin("u"));
+
+        (queued != null).ShouldBe(queues);
+        _payloads.Select(p => p.BuildKey).ShouldBe(queues ? ["h-model-georef"] : []);
+    }
+
+    /// <summary>
     /// The folder of a removed companion is listed (its own files only) and its main file that libddb left without a
     /// build gets one; a file built is not built again, and two paths of one folder list it once.
     /// </summary>

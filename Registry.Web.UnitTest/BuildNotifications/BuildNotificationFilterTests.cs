@@ -108,9 +108,9 @@ public class BuildNotificationFilterTests
         services.AddSingleton<IJobIndexWriter>(p => new JobIndexWriter(_context,
             NullLogger<JobIndexWriter>.Instance, p.GetRequiredService<IRecordCache>()));
         _unbuilt = new Mock<IUnbuiltBuildQueue>();
-        _unbuilt.Setup(q => q.QueueUnbuiltAsync(It.IsAny<BuildTarget>(), It.IsAny<IReadOnlyList<string>>(),
+        _unbuilt.Setup(q => q.QueueLeftUnbuiltAsync(It.IsAny<BuildTarget>(), It.IsAny<string>(), It.IsAny<string?>(),
                 It.IsAny<BuildOrigin?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync((QueuedBuild?)null);
         services.AddSingleton(_unbuilt.Object);
         services.AddScoped<EarlierBuildAttempts>();
         services.AddScoped<FinishedBuildHandler>();
@@ -130,6 +130,9 @@ public class BuildNotificationFilterTests
         _builds.Setup(b => b.GetBuild(_ddb.Object, Path))
             .Returns(TestBuilds.Build(Folder, Path, EntryType.PointCloud, hash, state));
 
+    // The build key the job was queued for
+    private const string EndedKey = "key-when-queued";
+
     private static Job BuildJob() => Job.FromExpression<DdbJobs>(j => j.Build(Org, Guid.Empty, Path, false, null));
 
     private void Apply(Job job, IState state, string? userId = User, string? hash = Hash, string? path = null,
@@ -141,6 +144,7 @@ public class BuildNotificationFilterTests
         connection.Setup(c => c.GetJobParameter(JobId, JobParamKeys.Hash)).Returns(hash!);
         connection.Setup(c => c.GetJobParameter(JobId, JobParamKeys.UserId)).Returns(userId!);
         connection.Setup(c => c.GetJobParameter(JobId, JobParamKeys.Path)).Returns(path!);
+        connection.Setup(c => c.GetJobParameter(JobId, JobParamKeys.BuildKey)).Returns(EndedKey);
         var context = new ApplyStateContext(new InMemoryStorage(), connection.Object, Mock.Of<IWriteOnlyTransaction>(),
             new BackgroundJob(JobId, job, DateTime.UtcNow), state, oldState ?? ProcessingState.StateName);
 
@@ -211,9 +215,8 @@ public class BuildNotificationFilterTests
         // what queues it (the upload of the sidecar skipped the entry, whose build ran). Which entries are due is the
         // queue's rule (BuildSchedulerTests)
         Apply(BuildJob(), new SucceededState(null, 0, 0));
-        _unbuilt.Verify(q => q.QueueUnbuiltAsync(It.Is<BuildTarget>(t => t.OrgSlug == Org && t.DsSlug == Ds),
-            It.Is<IReadOnlyList<string>>(p => p.SequenceEqual(new[] { Path })), new BuildOrigin(User, null),
-            It.IsAny<CancellationToken>()), Times.Once);
+        _unbuilt.Verify(q => q.QueueLeftUnbuiltAsync(It.Is<BuildTarget>(t => t.OrgSlug == Org && t.DsSlug == Ds),
+            Path, EndedKey, new BuildOrigin(User, null), It.IsAny<CancellationToken>()), Times.Once);
 
         _unbuilt.Invocations.Clear();
         Apply(BuildJob(), Failed());
@@ -223,7 +226,7 @@ public class BuildNotificationFilterTests
     [Test]
     public void EntryBuild_Succeeded_IsReportedEvenWhenTheUnbuiltQueueFails()
     {
-        _unbuilt.Setup(q => q.QueueUnbuiltAsync(It.IsAny<BuildTarget>(), It.IsAny<IReadOnlyList<string>>(),
+        _unbuilt.Setup(q => q.QueueLeftUnbuiltAsync(It.IsAny<BuildTarget>(), It.IsAny<string>(), It.IsAny<string?>(),
                 It.IsAny<BuildOrigin?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("index busy"));
 
