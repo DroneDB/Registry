@@ -17,7 +17,7 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
     // The viewer pages of a dataset (/r/{org}/{ds}/view/{encoded path}/{viewer}) and its saved views
     // (/r/{org}/{ds}/views/{id}), in the raw form they are requested in: the encoded path of a file may hold %2F, %2B or %3D,
     // which one segment of it still matches. Agreed with the Hub (its router lets the same routes be embedded)
-    [GeneratedRegex(@"^/r/[^/]+/[^/]+/(view/[^/]+/(map|pointcloud|markdown|model|unified|splat|panorama)|views/[^/]+)/?$",
+    [GeneratedRegex(@"^/r/[^/]+/[^/]+/(view/[^/]+/(map|pointcloud|markdown|model|unified|splat|panorama|drawing)|views/[^/]+)/?$",
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 200)]
     private static partial Regex EmbeddablePagePattern();
 

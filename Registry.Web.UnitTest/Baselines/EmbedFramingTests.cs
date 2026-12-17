@@ -53,6 +53,7 @@ public class EmbedFramingTests
     [TestCase("/r/acme/site/view/" + EncodedPath + "/map")]
     [TestCase("/r/acme/site/view/" + EncodedPath + "/pointcloud/")]
     [TestCase("/r/acme/site/view/abc/unified")]
+    [TestCase("/r/acme/site/view/abc/drawing")]
     [TestCase("/r/acme/site/views/9f3a")]
     public async Task AViewerPageWithEmbed_CanBeFramedByAnySite(string path)
     {
