@@ -373,7 +373,7 @@ public class Program
             return false;
         }
 
-        var errors = RegistryOptions.Validate(configuration, role);
+        var errors = RegistryOptions.Validate(configuration, role).Concat(LoggingSettings.Validate(configuration)).ToList();
         foreach (var error in errors)
             log.Error("Invalid setting: {Error}", error);
 

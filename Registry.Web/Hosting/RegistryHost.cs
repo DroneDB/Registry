@@ -117,13 +117,17 @@ public static class RegistryHost
     /// save that lost a race for a unique key is not (<see cref="UniqueKeyRaceLogFilter"/>): the code answers it.
     /// </summary>
     internal static void ConfigureSerilog(HostBuilderContext context, IServiceProvider services,
-        LoggerConfiguration configuration) =>
+        LoggerConfiguration configuration)
+    {
+        LoggingSettings.EnsureValid(context.Configuration);
+
         configuration
             .ReadFrom.Configuration(InstanceLogPaths.Apply(context.Configuration))
             .ReadFrom.Services(services)
             .Filter.ByExcluding(UniqueKeyRaceLogFilter.IsEntityFrameworkLineOfALostRace)
             .Enrich.FromLogContext()
             .MinimumLevel.Override(StartupLogCategory, LogEventLevel.Information);
+    }
 
     /// <summary>
     /// The logger used before a host exists (the command line, the storage folder setup, a host that

@@ -12,6 +12,7 @@ using Registry.Test.Common;
 using Registry.Web.Hosting;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Test.Support;
+using Serilog;
 using Shouldly;
 
 namespace Registry.Web.Test.Baselines;
@@ -69,6 +70,53 @@ public class ConfigurationCompatibilityTests
 
         foreach (var role in roles)
             RegistryOptions.Validate(configuration, role).ShouldBeEmpty($"{source} as {role}");
+        LoggingSettings.Validate(configuration).ShouldBeEmpty(source);
+    }
+
+    /// <summary>
+    /// The Serilog section of a deployment: the one hub.dronedb.app ran on 2.7.1 (Console, File and Seq, the Seq
+    /// sink its own addition) passes the check and builds a logger, and an assembly the Registry does not ship
+    /// is named by the check, as <c>--check</c> and the start report it.
+    /// </summary>
+    [TestCase("[\"Serilog.Sinks.Console\", \"Serilog.Sinks.File\", \"Serilog.Sinks.Seq\"]", "",
+        TestName = "LoggingSection_OfA27ProductionDeploymentWithSeq_IsValidAndBuildsALogger")]
+    [TestCase("[\"Serilog.Sinks.Console\", \"Serilog.Sinks.Elasticsearch\"]",
+        "Serilog:Using names Serilog.Sinks.Elasticsearch, which this Registry does not ship: remove it, and the " +
+        "Serilog:WriteTo or Serilog:Enrich entries that use it",
+        TestName = "LoggingSection_NamingAnAssemblyThatIsNotShipped_IsReportedByName")]
+    public void LoggingSection_IsCheckedBeforeTheLoggerIsBuilt(string usingList, string expectedError)
+    {
+        using var area = new TestArea(nameof(LoggingSection_IsCheckedBeforeTheLoggerIsBuilt));
+        var logPath = Path.Combine(area.TestFolder, "registry.txt").Replace("\\", "/");
+        var settings = Parse($$"""
+            {
+              "Serilog": {
+                "LevelSwitches": { "$controlSwitch": "Information" },
+                "MinimumLevel": { "ControlledBy": "$controlSwitch" },
+                "Using": {{usingList}},
+                "WriteTo": [
+                  { "Name": "Console" },
+                  { "Name": "File", "Args": { "path": "{{logPath}}", "rollingInterval": "Day", "shared": true } },
+                  { "Name": "Seq", "Args": { "controlLevelSwitch": "$controlSwitch", "serverUrl": "http://localhost:5341", "apiKey": "key" } }
+                ],
+                "Enrich": [ "FromLogContext", "WithMachineName", "WithThreadId" ],
+                "Properties": { "Application": "Registry" }
+              }
+            }
+            """);
+        var configuration = new ConfigurationBuilder().AddJsonStream(Stream(settings)).Build();
+
+        var errors = LoggingSettings.Validate(configuration);
+
+        if (expectedError.Length > 0)
+        {
+            errors.ShouldBe([expectedError]);
+            return;
+        }
+
+        errors.ShouldBeEmpty();
+        using var logger = new LoggerConfiguration().ReadFrom.Configuration(configuration).CreateLogger();
+        logger.Information("built");
     }
 
     /// <summary>A first-start file has an empty secret; the start generates it before any host runs (in memory here, as --check does).</summary>
