@@ -47,7 +47,7 @@ jobs:
           dotnet publish -p:PublishProfile=linux-x64.pubxml Registry.Web
           dotnet publish -p:PublishProfile=linux-arm.pubxml Registry.Web
           dotnet publish -p:PublishProfile=linux-arm64.pubxml Registry.Web
-          dotnet publish -p:PublishProfile=osx-x64.pubxml Registry.Web
+          # No macOS package: DroneDB (libddb) has no macOS build, so on macOS the Registry runs in Docker
 
       # Registry.Web/app.manifest makes the Windows executable long path aware; the manifest is stored
       # as plain XML in the executable's resources
@@ -72,8 +72,6 @@ jobs:
         run: cd registry/Registry.Web/bin/Release/net10.0/publish/linux-arm/ && zip -r ../../../../../../../Registry-${{ env.VERSION }}-LinuxArm.zip *
       - name: Zip linux-arm64
         run: cd registry/Registry.Web/bin/Release/net10.0/publish/linux-arm64/ && zip -r ../../../../../../../Registry-${{ env.VERSION }}-LinuxArm64.zip *
-      - name: Zip osx-x64
-        run: cd registry/Registry.Web/bin/Release/net10.0/publish/osx-x64/ && zip -r ../../../../../../../Registry-${{ env.VERSION }}-Osx64.zip *
 
       - name: Release
         uses: softprops/action-gh-release@v3
@@ -87,4 +85,3 @@ jobs:
             Registry-${{ env.VERSION }}-Linux64.zip
             Registry-${{ env.VERSION }}-LinuxArm.zip
             Registry-${{ env.VERSION }}-LinuxArm64.zip
-            Registry-${{ env.VERSION }}-Osx64.zip
