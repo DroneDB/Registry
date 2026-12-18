@@ -60,8 +60,11 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-16): the DroneDB v2.18.0 release (ABI 2.18, no export added; the handshake requires ABI 2.17:
-        DdbAbi.Minor 17, for DDBClipPointCloud). 2.18.0 keeps the style of each feature of a CAD drawing (OGR_STYLE in
+        Pinned now (2026-12-18): the DroneDB v2.18.1 release (ABI 2.18, no export added; the handshake requires ABI 2.17:
+        DdbAbi.Minor 17, for DDBClipPointCloud). 2.18.1 builds the bm3d files of models with bm3d 1.5.0, which builds a
+        model with a texture of more than 2 GiB of pixels (an OpenDroneMap atlas of 24576 x 24576 pixels, refused before
+        with "too large") and refuses a texture with a side longer than 65536 pixels.
+        2.18.0 keeps the style of each feature of a CAD drawing (OGR_STYLE in
         its GeoPackage and MVT) and the DXF that the build of a DWG made (role vector.dxf), reads a DXF without a
         coordinate system as lon/lat only when its units allow it, places the blocks of a model exported in blocks by
         their metadata.xml (georefSource names the sidecar), takes no sidecar from outside the dataset, and verifies
@@ -140,9 +143,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.18.0</DdbVersion>
-        <DdbDebSha256>210d7f056ce67e7c97d121900a3661f5f3f4616e9c11a88ae1b1a2a7b0dfed23</DdbDebSha256>
-        <DdbWindowsZipSha256>a88fe52eaf864f459c7422d65ecc9050bd5cc64cec83934ddeb66ae244af3dad</DdbWindowsZipSha256>
+        <DdbVersion>2.18.1</DdbVersion>
+        <DdbDebSha256>0cc1da41fc36c212f91d04902d0e5c7fc295d49fd22f68601b492197a15e6899</DdbDebSha256>
+        <DdbWindowsZipSha256>494dffbdcb658b66c0b966d3540eec3fab897b0cb3f1fa3e7bbf3251921a9893</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>

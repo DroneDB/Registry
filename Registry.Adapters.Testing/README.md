@@ -286,3 +286,7 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   `Contract/README.md` has the 2.18.0 entry (CAD drawings: the lon/lat rule, `vector.is3d`,
   `vector.crs.metresPerUnit`, `OGR_STYLE`; the `metadata.xml` sidecar and `georefSource`). No other fixture or vector
   changed.
+* 2026-12-18: DroneDB `675cb0fa9f122e735aa46e502f5bb320f6f70b7c` (the v2.18.1 release, libddb 2.18.1, ABI 2.18, the
+  pinned build): `Contract/README.md` has the 2.18.1 entry (the bm3d files of models are built by bm3d 1.5.0, which
+  builds a model with a texture of more than 2 GiB of pixels and refuses a side longer than 65536 pixels). No fixture,
+  schema or vector changed.
