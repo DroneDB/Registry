@@ -50,8 +50,12 @@ internal static class LoggingSettings
             Assembly.Load(new AssemblyName(assemblyName));
             return true;
         }
-        catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException
-                                      or ArgumentException)
+        catch (IOException)
+        {
+            // FileNotFoundException (not shipped) and FileLoadException (an invalid name, or a version that does not load)
+            return false;
+        }
+        catch (BadImageFormatException)
         {
             return false;
         }
