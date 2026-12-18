@@ -48,6 +48,8 @@ public static class RegistryHost
             {
                 services.AddNativeDdbRuntime();
                 services.AddStartupTaskRunner();
+                services.AddFileSystemAdapter();
+                services.AddStartupTask<StoragePathMountCheck>();
             });
 
     /// <summary>The web server (and the all-in-one instance): <see cref="Startup"/> composes the web modules.</summary>

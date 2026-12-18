@@ -34,6 +34,9 @@ public interface IBackgroundStartupTask
 /// <summary>The order of the startup tasks: one table instead of registration order.</summary>
 public static class StartupTaskOrder
 {
+    /// <summary>The warning about a <c>StoragePath</c> in a container's own filesystem (every host), first.</summary>
+    public const int StorageMounts = -100;
+
     /// <summary>Thread pool minimum (web).</summary>
     public const int ThreadPool = 0;
 

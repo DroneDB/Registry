@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Registry.Adapters;
 using Registry.Adapters.DroneDB;
@@ -34,10 +35,10 @@ public static class AdapterServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>The file system behind <see cref="IFileSystem"/>.</summary>
+    /// <summary>The file system behind <see cref="IFileSystem"/> (once: every host adds it for its start-up checks).</summary>
     public static IServiceCollection AddFileSystemAdapter(this IServiceCollection services)
     {
-        services.AddSingleton<IFileSystem, FileSystem>();
+        services.TryAddSingleton<IFileSystem, FileSystem>();
         return services;
     }
 
