@@ -46,9 +46,10 @@ public sealed class OrganizationQueries
 
     /// <summary>
     /// The organizations the current user can see, with its permissions in each, by name. <paramref name="ownedOnly"/>:
-    /// the user's own list, the organizations it owns or belongs to and the Public ones; otherwise every organization
-    /// it can read (all of them, for an administrator). A Public organization is listed to those who are not its
-    /// members while its owner is active, the rule that lets them read it (D-003). The dataset count and the last
+    /// the user's own list, the organizations it owns or belongs to (the Public ones of others are readable, but not
+    /// its own: on a server with many of them they would bury the user's); otherwise every organization it can read,
+    /// the Public ones too (all of them, for an administrator). A Public organization is listed to those who are not
+    /// its members while its owner is active, the rule that lets them read it. The dataset count and the last
     /// modified date are shown for the organizations the user owns, administers or belongs to; they are null for the
     /// others (the datasets of an organization are not public knowledge).
     /// </summary>
@@ -67,8 +68,7 @@ public sealed class OrganizationQueries
         // We compute the raw permission level in the query, then derive boolean permissions in memory
         Expression<Func<Organization, bool>> isVisible = org => ownedOnly
             ? org.OwnerId == currentUser.Id ||
-              org.Users.Any(u => u.UserId == currentUser.Id) ||
-              org.IsPublic
+              org.Users.Any(u => u.UserId == currentUser.Id)
             : isAdmin ||
               org.OwnerId == currentUser.Id ||
               org.Users.Any(u => u.UserId == currentUser.Id) ||

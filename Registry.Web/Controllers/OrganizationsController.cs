@@ -29,8 +29,11 @@ public class OrganizationsController : ControllerBaseEx
     }
 
     /// <summary>
-    /// Gets all organizations.
+    /// Gets the organizations the user can read.
     /// </summary>
+    /// <remarks>The public ones are included; a server administrator gets all of them.</remarks>
+    /// <param name="ownedOnly">Only the organizations the user owns or belongs to.</param>
+    /// <param name="ct">The cancellation token of the request.</param>
     /// <returns>A list of organizations.</returns>
     [HttpGet(Name = nameof(GetAll))]
     [ProducesResponseType(StatusCodes.Status200OK)]

@@ -997,10 +997,10 @@ public class OrganizationManagerTest : TestBase
         organizations.ShouldNotContain(o => o.Slug == "private-org");
     }
 
-    // FR-ORG-11, D-003: ownedOnly is the user's own list, the organizations it owns or belongs to and the Public ones
-    // (it was the owned ones only: a new member could not find its organization)
+    // ownedOnly is the user's own list, the organizations it owns or belongs to (a new member finds its organization);
+    // the Public ones of others are only in the full list
     [Test]
-    public async Task List_OwnedOnly_ReturnsOwnedMemberAndPublicOrganizations()
+    public async Task List_OwnedOnly_ReturnsOwnedAndMemberOrganizations()
     {
         // Arrange
         var user = SetupStandardUser("filter-user");
@@ -1033,8 +1033,8 @@ public class OrganizationManagerTest : TestBase
         var ownedOrgs = (await _organizationsManager.List(ownedOnly: true)).ToArray();
 
         // Assert
-        // For a user who is not a server administrator both lists are the organizations it can read
-        allOrgs.Select(o => o.Slug).ShouldBe(ownedOrgs.Select(o => o.Slug), ignoreOrder: true);
+        // For a user who is not a server administrator the full list adds the Public organizations it can read
+        allOrgs.Select(o => o.Slug).ShouldBe(ownedOrgs.Select(o => o.Slug).Append("others-public-org"), ignoreOrder: true);
         allOrgs.ShouldContain(o => o.Slug == "member-only-org");
         allOrgs.ShouldContain(o => o.Slug == "others-public-org");
         allOrgs.ShouldNotContain(o => o.Slug == "others-private-org");
@@ -1043,21 +1043,20 @@ public class OrganizationManagerTest : TestBase
         ownedOrgs.ShouldContain(o => o.Slug == "my-org-1");
         ownedOrgs.ShouldContain(o => o.Slug == "my-org-2");
         ownedOrgs.ShouldContain(o => o.Slug == "member-only-org");
-        ownedOrgs.ShouldContain(o => o.Slug == "others-public-org");
+        ownedOrgs.ShouldNotContain(o => o.Slug == "others-public-org");
         ownedOrgs.ShouldNotContain(o => o.Slug == "others-private-org");
         // The default organization has no owner: not readable by those who are not members, so not in their list
         ownedOrgs.ShouldNotContain(o => o.Slug == MagicStrings.PublicOrganizationSlug);
     }
 
-    // FR-ORG-02, D-003: a Public organization is listed to every signed-in user, read-only, without its activity
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task List_PublicOrganizationOfAnotherUser_IsListedReadOnly(bool ownedOnly)
+    // The full list has the Public organizations for every signed-in user, read-only, without their activity
+    [Test]
+    public async Task List_PublicOrganizationOfAnotherUser_IsListedReadOnly()
     {
         SetupStandardUser("public-reader");
         await CreateOrganizationForUser("someone-else", "others-public-org", isPublic: true);
 
-        var listed = (await _organizationsManager.List(ownedOnly)).Single(o => o.Slug == "others-public-org");
+        var listed = (await _organizationsManager.List()).Single(o => o.Slug == "others-public-org");
 
         var permissions = listed.Permissions.ShouldNotBeNull();
         permissions.CanRead.ShouldBeTrue();
@@ -1094,7 +1093,9 @@ public class OrganizationManagerTest : TestBase
 
         organizations.ShouldNotContain(o => o.Slug == "gone-public-org");
         organizations.ShouldContain(o => o.Slug == "gone-public-member-org");
-        _authManagerMock.Verify(x => x.IsOwnerActive("gone-owner"), Times.Once, "one look-up per owner");
+        // The user's own list has no organization listed only because it is Public: nothing to look up
+        _authManagerMock.Verify(x => x.IsOwnerActive("gone-owner"), ownedOnly ? Times.Never() : Times.Once(),
+            "one look-up per owner");
     }
 
     [Test]
@@ -1122,6 +1123,7 @@ public class OrganizationManagerTest : TestBase
         };
         await _context.Organizations.AddRangeAsync(adminOwnedOrg, otherOrg);
         await _context.SaveChangesAsync();
+        await CreateOrganizationForUser("other-id", "other-public", isPublic: true);
 
         // Act
         var allOrgs = (await _organizationsManager.List()).ToArray();
@@ -1130,10 +1132,12 @@ public class OrganizationManagerTest : TestBase
         // Assert - admin sees all without ownedOnly
         allOrgs.ShouldContain(o => o.Slug == "admin-owned");
         allOrgs.ShouldContain(o => o.Slug == "other-owned");
+        allOrgs.ShouldContain(o => o.Slug == "other-public");
 
         // With ownedOnly, only owned orgs
         ownedOrgs.ShouldContain(o => o.Slug == "admin-owned");
         ownedOrgs.ShouldNotContain(o => o.Slug == "other-owned");
+        ownedOrgs.ShouldNotContain(o => o.Slug == "other-public");
     }
 
     [Test]

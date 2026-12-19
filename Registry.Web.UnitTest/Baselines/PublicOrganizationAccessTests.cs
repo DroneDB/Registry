@@ -15,10 +15,10 @@ using Shouldly;
 namespace Registry.Web.Test.Baselines;
 
 /// <summary>
-/// Public organizations through HTTP (FR-ORG-02, FR-ORG-11, D-003, §7.1 <c>GET /orgs</c> and <c>GET /orgs/{org}</c>):
+/// Public organizations through HTTP (<c>GET /orgs</c> and <c>GET /orgs/{org}</c>):
 /// a signed-in user who is not a member reads a Public organization of another user (200, read-only permissions) and
-/// finds it in <c>GET /orgs</c> with and without <c>ownedOnly</c>; a member finds its organization in
-/// <c>GET /orgs?ownedOnly=true</c>; a Public organization whose owner is deactivated is neither readable nor listed by
+/// finds it in <c>GET /orgs</c>, but not in its own list (<c>GET /orgs?ownedOnly=true</c>), where a member finds its
+/// organization; a Public organization whose owner is deactivated is neither readable nor listed by
 /// those who are not members; a private organization still answers 403.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~PublicOrganizationAccessTests"
 /// </summary>
@@ -68,12 +68,12 @@ public sealed class PublicOrganizationAccessTests : DatasetAccessFixture
         permissions["canManageMembers"]!.GetValue<bool>().ShouldBeFalse();
     }
 
-    [TestCase(null)]
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task PublicOrganizationOfAnotherUser_IsListed(bool? ownedOnly)
+    [TestCase(null, true)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public async Task PublicOrganizationOfAnotherUser_IsInTheFullListOnly(bool? ownedOnly, bool listed)
     {
-        (await ListAsync(Caller.Stranger, ownedOnly)).ShouldContain(PublicOrg);
+        (await ListAsync(Caller.Stranger, ownedOnly)).Contains(PublicOrg).ShouldBe(listed);
     }
 
     [Test]
