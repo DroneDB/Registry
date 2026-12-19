@@ -41,10 +41,15 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: dronedb/registry
+          # latest is the newest release, never a build of master: the install docs and
+          # docker/production pull it. auto adds it for a version tag, except a pre-release.
+          flavor: latest=auto
           tags: |
             type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern=v{{version}}
+            # v3: the newest 3.x release, for a server that must not move to the next major version
+            type=semver,pattern=v{{major}}
             # Adds dronedb/registry:dev only on push to the develop branch
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/develop' }}
 
@@ -61,9 +66,7 @@ jobs:
           # DroneDB CI build needs this token (scripts/ddb-release.sh). Build secrets never reach a layer.
           secrets: |
             dronedb_artifact_token=${{ secrets.DRONEDB_ARTIFACT_TOKEN }}
-          tags: |
-            ${{ steps.docker_meta.outputs.tags }}
-            ${{ github.ref == 'refs/heads/master' && 'dronedb/registry:latest' || '' }}
+          tags: ${{ steps.docker_meta.outputs.tags }}
 
       - name: Image digest
         run: echo ${{ steps.docker_build.outputs.digest }}
