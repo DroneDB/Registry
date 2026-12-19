@@ -39,7 +39,10 @@ public sealed class JobScheduleOptions
         public const string CacheCleanupCron = "30 4 * * *";
     }
 
-    /// <summary>Cleanup of expired Hangfire jobs. Default: "0 0 * * *" (daily at midnight).</summary>
+    /// <summary>
+    /// Removal of abandoned recurring jobs (created more than 30 days ago, with a failed last run), never the
+    /// application's own. Default: "0 0 * * *" (daily at midnight).
+    /// </summary>
     public string? CleanupExpiredJobsCron { get; set; }
 
     /// <summary>

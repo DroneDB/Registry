@@ -555,7 +555,7 @@
             "currentValue": null,
             "defaultValue": "0 0 * * *",
             "isSet": false,
-            "description": "Cron expression for cleaning up expired Hangfire jobs. Default: '0 0 * * *' (daily at midnight). Set to 'disabled' to remove.",
+            "description": "Cron expression for removing abandoned recurring jobs: created more than 30 days ago, with a failed last run. The jobs of Registry itself are never removed. Default: '0 0 * * *' (daily at midnight). Set to 'disabled' to remove.",
             "fieldType": "cron",
             "enumOptions": null,
             "sensitive": false,

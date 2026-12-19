@@ -38,7 +38,7 @@ public sealed class JobScheduleSections : IConfigurationSectionBuilder
             "Recurring background job schedules (cron expressions) and retention periods.",
             [
                 StringField("CleanupExpiredJobsCron", "Cleanup Expired Jobs Cron",
-                    $"Cron expression for cleaning up expired Hangfire jobs. Default: '{Default.CleanupExpiredJobsCron}' (daily at midnight). Set to 'disabled' to remove.",
+                    $"Cron expression for removing abandoned recurring jobs: created more than 30 days ago, with a failed last run. The jobs of Registry itself are never removed. Default: '{Default.CleanupExpiredJobsCron}' (daily at midnight). Set to 'disabled' to remove.",
                     jobs.CleanupExpiredJobsCron, Default.CleanupExpiredJobsCron, "cron"),
 
                 StringField("SyncJobIndexStatesCron", "Sync Job Index States Cron",
