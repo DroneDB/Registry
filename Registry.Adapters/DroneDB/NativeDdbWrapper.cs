@@ -125,12 +125,19 @@ public class NativeDdbWrapper : IDdbWrapper
     public List<Entry> Info(string path, bool recursive = false, int maxRecursionDepth = 0, bool withHash = false) =>
         Info([path], recursive, maxRecursionDepth, withHash);
 
-    public List<Entry> Info(string[] paths, bool recursive = false, int maxRecursionDepth = 0, bool withHash = false)
+    public List<Entry> Info(string[] paths, bool recursive = false, int maxRecursionDepth = 0, bool withHash = false) =>
+        ReadInfo(paths, recursive, maxRecursionDepth, withHash, stopOnError: true);
+
+    public List<Entry> InfoOfFiles(string[] paths) =>
+        ReadInfo(paths, recursive: false, maxRecursionDepth: 0, withHash: false, stopOnError: false);
+
+    private List<Entry> ReadInfo(string[] paths, bool recursive, int maxRecursionDepth, bool withHash,
+        bool stopOnError)
     {
         ArgumentNullException.ThrowIfNull(paths);
         return NativeCall.Invoke<List<Entry>>(nameof(NativeDdb.DDBInfo),
             (out IntPtr output) => NativeDdb.DDBInfo(paths, paths.Length, out output, "json", recursive,
-                maxRecursionDepth, "auto", withHash, true));
+                maxRecursionDepth, "auto", withHash, stopOnError));
     }
 
     public int ReleaseConnections(string path)

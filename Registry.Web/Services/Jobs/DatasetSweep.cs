@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Registry.Web.Data;
+using Registry.Web.Models;
 
 namespace Registry.Web.Services.Jobs;
 
@@ -23,7 +24,8 @@ public readonly record struct DatasetSweepResult(int Datasets, int Failed)
 /// <summary>
 /// The loop of the recurring dataset sweeps: one query, one dataset at a time, the token checked
 /// between datasets, and a dataset whose visit fails logged on the job console and counted
-/// without stopping the sweep. Cancellation is not a failure: it ends the sweep.
+/// without stopping the sweep. Cancellation is not a failure: it ends the sweep. A sweep visits every dataset, or
+/// those of a <see cref="DatasetScope"/>.
 /// </summary>
 public sealed class DatasetSweep
 {
@@ -46,13 +48,14 @@ public sealed class DatasetSweep
     /// <param name="operation">What the sweep does, for the failure line ("Cleanup").</param>
     /// <param name="visit">The work on one dataset.</param>
     /// <param name="ct">Stops the sweep before the next dataset (and inside a visit that honours it).</param>
+    /// <param name="scope">The datasets to visit; null for every dataset.</param>
     public async Task<DatasetSweepResult> ForEachAsync(JobConsole console, string operation,
-        Func<SweptDataset, CancellationToken, Task> visit, CancellationToken ct)
+        Func<SweptDataset, CancellationToken, Task> visit, CancellationToken ct, DatasetScope? scope = null)
     {
         ArgumentNullException.ThrowIfNull(console);
         ArgumentNullException.ThrowIfNull(visit);
 
-        var datasets = await _context.Datasets
+        var datasets = await (scope?.Apply(_context.Datasets) ?? _context.Datasets)
             .AsNoTracking()
             .Select(d => new SweptDataset(d.Organization.Slug, d.Slug, d.InternalRef))
             .ToArrayAsync(ct);

@@ -39,6 +39,7 @@ namespace Registry.Web.Utilities;
 [JsonSerializable(typeof(BuildPendingStatusDto))]
 [JsonSerializable(typeof(ChangePasswordResult))]
 [JsonSerializable(typeof(ChangeUserPasswordRequestDto))]
+[JsonSerializable(typeof(CheckImageMetadataRequestDto))]
 [JsonSerializable(typeof(ChunkStatusDto))]
 [JsonSerializable(typeof(ChunkUploadDto))]
 [JsonSerializable(typeof(ChunkUploadResultDto))]

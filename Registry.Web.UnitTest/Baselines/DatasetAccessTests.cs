@@ -435,6 +435,7 @@ public sealed class AdminOnlyPolicyTests : DatasetAccessFixture
         (HttpMethod.Post, "/sys/cleanupdatasets"),
         (HttpMethod.Post, "/sys/cleanup"),
         (HttpMethod.Post, "/sys/rescan"),
+        (HttpMethod.Post, "/sys/check-image-metadata"),
         (HttpMethod.Post, "/sys/migratevisibility"),
         (HttpMethod.Post, "/sys/fix-invalid-slugs"),
         (HttpMethod.Post, "/sys/import-dataset"),

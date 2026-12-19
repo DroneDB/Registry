@@ -19,7 +19,7 @@ namespace Registry.Web.Services.Maintenance;
 
 /// <summary>
 /// Build and index maintenance across datasets (admin): the build cleanup, the system rescan, the job index
-/// retention.
+/// retention, the image metadata check.
 /// </summary>
 public sealed class BuildMaintenance
 {
@@ -173,5 +173,26 @@ public sealed class BuildMaintenance
         _logger.LogInformation("Enqueued system rescan ({Filter}) of {Scope} as job {JobId}", filter, scope, jobId);
 
         return new RescanJobDto { JobId = jobId };
+    }
+
+    /// <summary>
+    /// Starts the check of the image metadata of every dataset of a scope (all organizations, one organization or one
+    /// dataset) as a background job: <see cref="ImageMetadataCheckService"/>.
+    /// </summary>
+    /// <returns>The id of the background job.</returns>
+    public async Task<JobAcceptedDto> CheckImageMetadataAsync(CheckImageMetadataRequestDto? request,
+        CancellationToken ct = default)
+    {
+        var scope = DatasetScope.Parse(request?.OrganizationSlug, request?.DatasetSlug);
+        scope.EnsureFound(await scope.Apply(_context.Datasets).CountAsync(ct));
+
+        var orgSlug = scope.OrganizationSlug;
+        var dsSlug = scope.DatasetSlug;
+        var jobId = _backgroundJob.Enqueue<ImageMetadataCheckService>(s =>
+            s.CheckAsync(orgSlug, dsSlug, null, CancellationToken.None));
+
+        _logger.LogInformation("Enqueued the check of the image metadata of {Scope} as job {JobId}", scope, jobId);
+
+        return new JobAcceptedDto(jobId);
     }
 }

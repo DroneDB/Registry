@@ -290,3 +290,7 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   pinned build): `Contract/README.md` has the 2.18.1 entry (the bm3d files of models are built by bm3d 1.5.0, which
   builds a model with a texture of more than 2 GiB of pixels and refuses a side longer than 65536 pixels). No fixture,
   schema or vector changed.
+* 2026-12-19: DroneDB `8c1bc2c48d71278eaac8e564d7e552889a179656` (the v2.19.0 release, libddb 2.19.0, ABI 2.19, the
+  pinned build): `capabilities` has `abi.minor` 19 with the same `symbols`; the description of `warningCode` in
+  `entry.schema.json` names `xmp-damaged` and `metadata-unreadable`; `Contract/README.md` has the 2.19.0 entry (photos
+  with damaged or unreadable metadata). No other fixture or vector changed.

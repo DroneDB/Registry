@@ -305,6 +305,31 @@ public class DDB : IDDB
         return entry ?? throw new InvalidOperationException("Cannot get ddb info of dataset");
     }
 
+    public IReadOnlyDictionary<string, Entry> GetFilesInfo(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+
+        // libddb answers "file://" plus the path as it was given, not normalized: ask with the absolute path (the same
+        // text on every OS) and find each answer by it
+        var asked = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var path in paths)
+            asked[Absolute(path)] = path;
+
+        var entries = Wrap(() => Wrapper.InfoOfFiles([.. asked.Keys]),
+            ex => $"Cannot read the metadata of {paths.Count} file(s) in ddb '{DatasetFolderPath}'");
+
+        var result = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+            if (entry.Path.StartsWith(FilePathPrefix, StringComparison.Ordinal) &&
+                asked.TryGetValue(entry.Path[FilePathPrefix.Length..], out var path))
+                result[path] = entry;
+        return result;
+    }
+
+    private const string FilePathPrefix = "file://";
+
+    private string Absolute(string path) => Path.GetFullPath(GetLocalPath(path)).ToDdbPath();
+
     public byte[] GenerateThumbnail(string imagePath, int size)
     {
         return Wrap(() =>

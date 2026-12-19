@@ -36,6 +36,7 @@ public class AdminPolicyTests
 {
     private const string ConfigUrl = "/sys/config";
     private const string CompletenessUrl = "/sys/check-artifact-completeness";
+    private const string ImageMetadataUrl = "/sys/check-image-metadata";
     private const string QuickHealthUrl = "/quickhealth";
     private const string RegularUser = "adminpolicy-regular-user";
 
@@ -124,6 +125,58 @@ public class AdminPolicyTests
         job.ShouldNotBeNull();
         job.Job.Type.ShouldBe(typeof(ArtifactCompletenessCheckerService));
         job.Job.Method.Name.ShouldBe(nameof(ArtifactCompletenessCheckerService.CheckAndQueueAsync));
+    }
+
+    private async Task<HttpResponseMessage> PostAsAdminAsync(string url, string? json)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.AsUser(RegistryWebFactory.AdminUserName, true);
+        if (json != null)
+            request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        return await _client.SendAsync(request);
+    }
+
+    [TestCase(null)]
+    [TestCase("{}")]
+    [TestCase("""{"organizationSlug":null,"datasetSlug":null}""")]
+    public async Task CheckImageMetadata_Admin_EnqueuesTheJob_WithoutABodyOrASlug(string? json)
+    {
+        using var response = await PostAsAdminAsync(ImageMetadataUrl, json);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+        var jobId = (string?)JObject.Parse(await response.Content.ReadAsStringAsync())["jobId"];
+        jobId.ShouldNotBeNullOrEmpty();
+        using var connection = JobStorage.Current.GetConnection();
+        var job = connection.GetJobData(jobId!).Job;
+        job.Type.ShouldBe(typeof(ImageMetadataCheckService));
+        job.Method.Name.ShouldBe(nameof(ImageMetadataCheckService.CheckAsync));
+        job.Args[0].ShouldBeNull();
+        job.Args[1].ShouldBeNull();
+    }
+
+    [Test]
+    public async Task CheckImageMetadata_DatasetSlugWithoutOrganizationSlug_IsABadRequest()
+    {
+        using var response = await PostAsAdminAsync(ImageMetadataUrl, """{"datasetSlug":"d"}""");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Test]
+    public async Task CheckImageMetadata_UnknownScope_IsAnsweredAsTheSystemRescanAnswersIt()
+    {
+        using var check = await PostAsAdminAsync(ImageMetadataUrl, """{"organizationSlug":"nobody","datasetSlug":"nothing"}""");
+        using var rescan = await PostAsAdminAsync("/sys/rescan",
+            """{"organizationSlug":"nobody","datasetSlug":"nothing","types":["image"]}""");
+
+        check.StatusCode.ShouldNotBe(HttpStatusCode.Accepted);
+        check.StatusCode.ShouldBe(rescan.StatusCode);
+        // The problem is the same but for the trace id of the request
+        var checkProblem = JObject.Parse(await check.Content.ReadAsStringAsync());
+        var rescanProblem = JObject.Parse(await rescan.Content.ReadAsStringAsync());
+        foreach (var member in new[] { "title", "status", "detail", "type" })
+            checkProblem[member].ShouldBe(rescanProblem[member], member);
     }
 
     // The predicate itself: the claim values every authentication path issues

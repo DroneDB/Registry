@@ -1,17 +1,17 @@
 # libddb contract fixtures vendored from DroneDB. Do not edit the vendored files:
 # run Registry.Adapters.Testing/update-contract.sh <DroneDB clone> <commit> instead.
 repository: https://github.com/DroneDB/DroneDB
-commit: 675cb0fa9f122e735aa46e502f5bb320f6f70b7c
+commit: 8c1bc2c48d71278eaac8e564d7e552889a179656
 path: tests/contract
 # sha256 and path relative to Contract/ (sha256sum format), one line per vendored file
-0bd04986b2753557a2db50769a2b4bcbd148f68826d611dfc971ff1676f7c79a  README.md
+dcf67495cc65890f2a5ff8b326d495f63bfd9a26d80332efaead4300e9de2a57  README.md
 f90c6b91994f9cb0c4b1fd3c4245a98f353d8fb3b7aff025ebccb94f425a6164  fixtures/add.json
 0abcbb343032b20d02a3f15ba0a93d80cc73b83c29478eea26865c1834758772  fixtures/build-artifacts-pending.json
 fb06cf05210fd83ba38373144884fe1accb1d09d3d4ff3f46c42c84a929d3b53  fixtures/build-artifacts-pointcloud.json
 d85ffa40a509ade4ace2f1d2da616990d40491eb55a7b6fd310bf911c42fd035  fixtures/build-artifacts.json
 d2c21f116f1007b33f66fa1f12001f51acb46a16913e0f97a329740f409c130e  fixtures/build-status.json
 572fcd3beac9377d675f22fb23d206d9cef301ec602d236f630f3731da7d962e  fixtures/cache-cleanup.json
-29dda71b1aa8ead409c2ec144102d5149700b4183499e3a933fa94ce17f41b00  fixtures/capabilities.json
+af7bd74217e6b59c71c757d9f104729c23f7f54bac1ed248a5844ec6fc463379  fixtures/capabilities.json
 d0e723bb79a56b4eefa553a88bd903c3e0de24349c0873e441441d5d65d2e003  fixtures/copy-build-artifacts.json
 a11b2d0592c2eae3789683dee65d24f81f4d5a6a89616938235d6b75beb62313  fixtures/effective-config.json
 c0ee68dc574963bdc179d6e0a0977c1589c46c62b25d2147695035063cd5608e  fixtures/entry-types.json
@@ -68,7 +68,7 @@ f19e1b7ee80de8bd6bd9591b9f7698ef5cefa10643126f5c0ec4b25cc24491c0  schemas/capabi
 8fa9c3c0818bbc2615281724f080761f0f34a843fe66dc55cd85e7785270d120  schemas/entries.schema.json
 cd7869c505d71a5ffc440799eed7040d278b9ade0f3296107a21c04f322d1dc8  schemas/entry-summaries.schema.json
 9710b614d370f9599238cc1475ca2b1242d3fdeb6c3aa88adab24dfc9df61808  schemas/entry-types.schema.json
-c24f7f743befb825ffb7bcb87e193220a55c721610ae1ff7622e48b29761cb70  schemas/entry.schema.json
+22b1751d4f1b57fe72dad4b62f7cb2aa8a8e30d413d11ca88ea2b26ca68b399c  schemas/entry.schema.json
 16a95843626c9f08773009e2febdd39486b1de0fcbd62452b9f76df21c127ed0  schemas/gdal-util-probe.schema.json
 330996bf1e217779e3ab4a95e9b7d7b87576233b14573947846374e0b0b1c8ec  schemas/list-entries-ex.schema.json
 6259344ac1298ca1442efc3b01d0171911299a222f03a85398181a6ad0af1a97  schemas/meta-count.schema.json

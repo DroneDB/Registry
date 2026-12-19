@@ -178,6 +178,7 @@ GET /stac/search -> none [open] @ StacController.SearchGet
 POST /stac/search -> none [open] @ StacController.SearchPost
 GET /sys/build-pending-status -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.GetBuildPendingStatus
 POST /sys/check-artifact-completeness -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.CheckArtifactCompleteness
+POST /sys/check-image-metadata -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.CheckImageMetadata
 POST /sys/cleanup -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.Cleanup
 POST /sys/cleanup-jobindices -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.CleanupJobIndices
 POST /sys/cleanupbatches -> Authorize + Authorize(Policy=Admin) [admin] @ SystemController.CleanupBatches

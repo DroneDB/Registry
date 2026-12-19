@@ -30,6 +30,13 @@ public interface IDdbWrapper
     public List<Entry> Info(string path, bool recursive = false, int maxRecursionDepth = 0, bool withHash = false);
 
     /// <summary>
+    /// <c>DDBInfo</c> of files, without the hash and without stopping at a file libddb cannot parse (the check
+    /// of the metadata of many photos): such a file is left out of the result, and each entry's
+    /// <c>path</c> is "file://" plus the path as given (libddb does not normalize it).
+    /// </summary>
+    public List<Entry> InfoOfFiles(string[] paths);
+
+    /// <summary>
     /// Closes the idle pooled index connections of the datasets under a folder
     /// (DDBReleaseConnections). Returns how many were closed.
     /// </summary>

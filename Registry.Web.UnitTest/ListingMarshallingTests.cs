@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using Moq;
@@ -194,5 +195,28 @@ public class ListingMarshallingTests : TestBase
     {
         Should.Throw<Exception>(() => new DDB(_root, _wrapper.Object).Find(EntryQuery.Under("../other")));
         _wrapper.VerifyNoOtherCalls();
+    }
+
+    // ---- DDB.GetFilesInfo: libddb answers "file://" plus the path as asked, so the dataset path is found by it ----
+
+    [Test]
+    public void GetFilesInfo_AsksWithAbsolutePaths_AndKeysTheAnswersByTheDatasetPath()
+    {
+        // A dataset folder given relative to the working folder (a relative DatasetsPath), as libddb gets no folder here
+        var relative = System.IO.Path.GetRelativePath(Directory.GetCurrentDirectory(), _root);
+        var absolute = System.IO.Path.GetFullPath(relative).Replace('\\', '/');
+        string[]? asked = null;
+        _wrapper.Setup(w => w.InfoOfFiles(It.IsAny<string[]>())).Callback<string[]>(p => asked = p)
+            .Returns(() =>
+            [
+                new Entry { Path = "file://" + absolute + "/dir/a.jpg" },
+                new Entry { Path = "file://" + absolute + "/c.jpg" }
+            ]);
+
+        var info = new DDB(relative, _wrapper.Object).GetFilesInfo(["dir/a.jpg", "b.jpg", "c.jpg"]);
+
+        asked.ShouldBe([absolute + "/dir/a.jpg", absolute + "/b.jpg", absolute + "/c.jpg"]);
+        info.Keys.OrderBy(k => k).ShouldBe(["c.jpg", "dir/a.jpg"]);
+        info["dir/a.jpg"].Path.ShouldBe("file://" + absolute + "/dir/a.jpg");
     }
 }

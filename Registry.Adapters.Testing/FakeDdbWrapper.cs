@@ -111,12 +111,21 @@ public class FakeDdbWrapper : IDdbWrapper
         if (paths.Length != 1 || recursive || maxRecursionDepth != 0 || !withHash)
             throw NoFixture(call);
 
-        var path = Generic(paths[0]);
-        var (file, fixture) = InfoFixtures.FirstOrDefault(f => path.EndsWith("/" + f.Key, StringComparison.Ordinal));
+        return InfoFixture(paths[0], call);
+    }
+
+    /// <summary>The recorded info of each file, as the entry of a file libddb can parse: one with no recording is a missing fixture.</summary>
+    public virtual List<Entry> InfoOfFiles(string[] paths) =>
+        [.. paths.SelectMany(path => InfoFixture(path, $"InfoOfFiles([{string.Join(", ", paths)}])"))];
+
+    private static List<Entry> InfoFixture(string file, string call)
+    {
+        var path = Generic(file);
+        var (name, fixture) = InfoFixtures.FirstOrDefault(f => path.EndsWith("/" + f.Key, StringComparison.Ordinal));
         if (fixture == null)
             throw NoFixture(call);
 
-        var root = path[..^(file.Length + 1)];
+        var root = path[..^(name.Length + 1)];
         var output = WithRoot(ContractFixture.Load(fixture).Output, root);
         foreach (var entry in output.AsArray().OfType<JsonObject>())
             entry["depth"] = PathDepth(((string)entry["path"]!)[FilePrefix.Length..]);

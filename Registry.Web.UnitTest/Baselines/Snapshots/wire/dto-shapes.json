@@ -1344,6 +1344,16 @@
       "newPassword": null
     }
   },
+  "Registry.Web.Models.DTO.CheckImageMetadataRequestDto": {
+    "full": {
+      "organizationSlug": "OrganizationSlug-text",
+      "datasetSlug": "DatasetSlug-text"
+    },
+    "sparse": {
+      "organizationSlug": null,
+      "datasetSlug": null
+    }
+  },
   "Registry.Web.Models.DTO.ChunkStatusDto": {
     "full": {
       "fileId": "FileId-text",

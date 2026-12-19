@@ -132,7 +132,7 @@ public sealed class FakeDdbWrapperTests
     {
         var capabilities = new FakeDdbRuntime().Capabilities;
 
-        (capabilities.AbiMajor, capabilities.AbiMinor).ShouldBe((2, 18));
+        (capabilities.AbiMajor, capabilities.AbiMinor).ShouldBe((2, 19));
         capabilities.AbiMajor.ShouldBe(DdbAbi.Major);
         capabilities.AbiMinor.ShouldBeGreaterThanOrEqualTo(DdbAbi.Minor);
         DdbAbi.RequiredSymbols.Where(s => !capabilities.Symbols.Contains(s)).ShouldBeEmpty();
@@ -230,6 +230,15 @@ public sealed class FakeDdbWrapperTests
         entry.Path.ShouldBe("file://" + GenericRoot + "/a.txt");
         entry.Depth.ShouldBe(FakeDdbWrapper.PathDepth(path));
         entry.Hash.ShouldBe("457ca8f0e0b21bbad706ae2c3f7bfaace967212b6c8cbf5cfeb478e388560ff7");
+    }
+
+    [Test]
+    public void InfoOfFiles_ServesTheRecordedEntryOfEachFile_UnderTheCallersPath()
+    {
+        var entries = _ddb.InfoOfFiles([Path.Combine(Root, "a.txt"), Path.Combine(Root, "sub", "img.jpg")]);
+
+        entries.Select(e => e.Path).ShouldBe(["file://" + GenericRoot + "/a.txt", "file://" + GenericRoot + "/sub/img.jpg"]);
+        Should.Throw<NotSupportedException>(() => _ddb.InfoOfFiles([Path.Combine(Root, "unknown.xyz")]));
     }
 
     [TestCase("/a.txt", 0)]

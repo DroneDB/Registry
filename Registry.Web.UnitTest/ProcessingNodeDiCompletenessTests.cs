@@ -271,6 +271,7 @@ public class ProcessingNodeDiCompletenessTests
 
     [TestCase(typeof(Registry.Web.Services.Jobs.DdbJobs))]
     [TestCase(typeof(Registry.Web.Services.Jobs.FileJobs))]
+    [TestCase(typeof(Registry.Web.Services.Adapters.ImageMetadataCheckService))] // The manual check of the image metadata, on the default queue
     [TestCase(typeof(Registry.Web.Services.Jobs.ExpiredRecurringJobsSweep))]
     [TestCase(typeof(Registry.Web.Services.Jobs.HealthCheckJob))]
     [TestCase(typeof(HangfireUtils))]

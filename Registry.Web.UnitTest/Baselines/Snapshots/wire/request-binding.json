@@ -659,6 +659,15 @@
       "stopOnError": true
     }
   },
+  "sys-check-image-metadata": {
+    "type": "CheckImageMetadataRequestDto",
+    "input": "{\"organizationSlug\":\"o\",\"datasetSlug\":null}",
+    "outcome": "bound",
+    "model": {
+      "organizationSlug": "o",
+      "datasetSlug": null
+    }
+  },
   "sys-email-test": {
     "type": "TestEmailRequestDto",
     "input": "{\"to\":\"admin@example.com\"}",
