@@ -76,7 +76,7 @@ public sealed class UserSessions : IUserSessions
             return null;
         }
 
-        await _provisioning.SyncFromProviderAsync(user, res.Metadata);
+        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally);
 
         // authentication successful so generate jwt token
         return await IssueSessionAsync(user);
@@ -106,7 +106,7 @@ public sealed class UserSessions : IUserSessions
             return null;
         }
 
-        await _provisioning.SyncFromProviderAsync(user, res.Metadata);
+        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally);
 
         // Authentication successful so generate jwt token
         return await IssueSessionAsync(user);

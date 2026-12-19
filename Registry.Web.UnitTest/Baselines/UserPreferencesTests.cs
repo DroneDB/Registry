@@ -343,7 +343,7 @@ public sealed class UserPreferencesTests
                 ["displayName"] = "Mario Rossi",
                 ["roles"] = new List<object> { EditorRole },
                 ["authProvider"] = "ldap"
-            });
+            }, managesProfile: true);
         }
 
         var after = await Snapshot(userId);
@@ -363,7 +363,7 @@ public sealed class UserPreferencesTests
             await request.Service.Patch(Body("""{"map":{"zoom":3}}"""), default);
 
         using (var login = Open(userId))
-            await login.Provisioning.SyncFromProviderAsync((await login.Manager.FindByIdAsync(userId))!, null!);
+            await login.Provisioning.SyncFromProviderAsync((await login.Manager.FindByIdAsync(userId))!, null!, managesProfile: true);
 
         using var fresh = Open(userId);
         (await fresh.Service.Get()).ShouldContainKey("map");

@@ -286,11 +286,11 @@ public class UserMetadataTests
         counter.Saves = 0;
 
         await provisioning.SyncFromProviderAsync(loaded,
-            Dict(("displayName", "Mario"), ("groups", new List<object> { "staff", "gis" })));
+            Dict(("displayName", "Mario"), ("groups", new List<object> { "staff", "gis" })), managesProfile: true);
         counter.Saves.ShouldBe(0, "the provider sent what is stored: nothing to write");
 
         await provisioning.SyncFromProviderAsync(loaded,
-            Dict(("displayName", "Mario"), ("groups", new List<object> { "staff", "gis", "admins" })));
+            Dict(("displayName", "Mario"), ("groups", new List<object> { "staff", "gis", "admins" })), managesProfile: true);
         counter.Saves.ShouldBe(1, "a group was added: one write");
     }
 

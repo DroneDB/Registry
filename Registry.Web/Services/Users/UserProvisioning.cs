@@ -12,6 +12,7 @@ using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models.Email;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
@@ -62,19 +63,51 @@ public sealed class UserProvisioning
     /// Stores the metadata the login provider returned for <paramref name="user"/>, saving only when it
     /// changed. A provider may return none: <see cref="User.Metadata"/> stores null as empty.
     /// </summary>
-    public async Task SyncFromProviderAsync(User user, Dictionary<string, object>? metadata)
-    {
-        await SyncMetadata(user, metadata);
-        await SyncRolesAsync(user);
-    }
-
-    private async Task SyncMetadata(User user, Dictionary<string, object>? metadata)
+    /// <param name="user">The user who signed in.</param>
+    /// <param name="metadata">What the provider returned.</param>
+    /// <param name="managesProfile">
+    /// The provider owns the profile (<see cref="AuthProviderCapabilities.ManagesProfileExternally"/>): the e-mail
+    /// address in the metadata becomes the address of the user. The local provider returns the stored metadata, which
+    /// says nothing about the address an administrator gave the user.
+    /// </param>
+    public async Task SyncFromProviderAsync(User user, Dictionary<string, object>? metadata, bool managesProfile)
     {
         var previous = user.Metadata;
         user.Metadata = metadata;
 
-        if (!previous.IsSameAs(user.Metadata))
+        var emailChanged = managesProfile && SyncEmail(user);
+
+        if (emailChanged || !previous.IsSameAs(user.Metadata))
             await _applicationDbContext.SaveChangesAsync();
+
+        await SyncRolesAsync(user);
+    }
+
+    /// <summary>The length of the address column: a longer address must not make the sign-in fail.</summary>
+    private const int MaxEmailLength = 256;
+
+    /// <summary>
+    /// Takes the address from the metadata of <paramref name="user"/>. A provider that sends none, or a blank one (a
+    /// directory without the attribute), changes nothing; an address that cannot be written to is skipped.
+    /// </summary>
+    /// <returns>Whether the address changed.</returns>
+    private bool SyncEmail(User user)
+    {
+        var email = (user.Metadata.SafeGetValue(MagicStrings.EmailKey) as string)?.Trim();
+
+        if (string.IsNullOrEmpty(email) || string.Equals(email, user.Email, StringComparison.Ordinal))
+            return false;
+
+        if (email.Length > MaxEmailLength || !EmailAddress.IsValid(email))
+        {
+            _logger.LogWarning("The login provider sent an invalid e-mail address for user {UserName}: the stored one is kept",
+                user.UserName);
+            return false;
+        }
+
+        user.Email = email;
+        user.NormalizedEmail = _userManager.NormalizeEmail(email);
+        return true;
     }
 
     /// <summary>Applies the roles listed in the metadata of <paramref name="user"/> (none listed: unchanged).</summary>

@@ -108,7 +108,7 @@ public class LdapLoginManager : ILoginManager
                 UserName = userName,
                 Metadata = new Dictionary<string, object>
                 {
-                    ["email"] = userEmail ?? string.Empty,
+                    [MagicStrings.EmailKey] = userEmail ?? string.Empty,
                     ["displayName"] = displayName ?? userName,
                     ["roles"] = roles,
                     ["authProvider"] = "ldap"

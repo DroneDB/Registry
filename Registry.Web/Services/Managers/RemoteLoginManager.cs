@@ -55,12 +55,15 @@ public class RemoteLoginManager : ILoginManager
 
             var obj = PlainValue.ObjectFrom(JsonDocument.Parse(result).RootElement);
 
-            _logger.LogInformation("CheckAccess (token): {Result}", result);
+            var userName = obj?.SafeGetValue("username") as string;
+
+            // The answer holds personal data (the e-mail address): only the user name goes to the log
+            _logger.LogInformation("CheckAccess (token): user {User} accepted", userName);
 
             return new LoginResultDto
             {
                 Success = true,
-                UserName = obj?.SafeGetValue("username") as string,
+                UserName = userName,
                 Metadata = obj
             };
         }
@@ -104,7 +107,7 @@ public class RemoteLoginManager : ILoginManager
             }
 
             var result = await res.Content.ReadAsStringAsync();
-            _logger.LogInformation("CheckAccess for user {User}: {Result}", userName, result);
+            _logger.LogInformation("CheckAccess for user {User}: accepted", userName);
 
             var obj = PlainValue.ObjectFrom(JsonDocument.Parse(result).RootElement);
 

@@ -8,6 +8,9 @@ public static class MagicStrings
     public const string AnonymousUserName = "anonymous";
     public const string MaxStorageKey = "maxStorageMB";
 
+    /// <summary>The e-mail address in the metadata an external login provider returns.</summary>
+    public const string EmailKey = "email";
+
     public const string TileCacheSeed = "tile";
     public const string ThumbnailCacheSeed = "thumb";
     public const string BuildPendingTrackerCacheSeed = "build-pending-tracker";
