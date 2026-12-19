@@ -154,6 +154,8 @@ public sealed class RequestBindingTests : IDisposable
         yield return new BindingCase("sys-cleanup-builds", typeof(CleanupBuildRequestDto), """{"organizationSlug":"o","datasetSlug":"d"}""");
         yield return new BindingCase("sys-rescan", typeof(RescanRequestDto),
             """{"organizationSlug":"o","datasetSlug":null,"types":["image"],"extensions":[".jpg"],"stopOnError":true}""");
+        yield return new BindingCase("sys-check-image-metadata", typeof(CheckImageMetadataRequestDto),
+            """{"organizationSlug":"o","datasetSlug":null}""");
         yield return new BindingCase("sys-email-test", typeof(TestEmailRequestDto), """{"to":"admin@example.com"}""");
         // PUT sys/email/templates/{name} and its preview and test: the editor's subject and body
         yield return new BindingCase("sys-email-template", typeof(EmailTemplateTextDto),

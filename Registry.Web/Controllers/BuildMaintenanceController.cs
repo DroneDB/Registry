@@ -15,7 +15,8 @@ namespace Registry.Web.Controllers;
 
 /// <summary>
 /// Build and index maintenance across datasets: the build cleanup,
-/// the system rescan, the pending-build sweep status, the job index retention, the artifact completeness check.
+/// the system rescan, the pending-build sweep status, the job index retention, the artifact completeness check,
+/// the image metadata check.
 /// Admin only.
 /// </summary>
 /// <remarks>Moved out of <see cref="SystemController"/>.</remarks>
@@ -123,5 +124,29 @@ public class BuildMaintenanceController : ControllerBaseEx
             s => s.CheckAndQueueAsync(null, CancellationToken.None));
 
         return Accepted(new JobAcceptedDto(jobId));
+    }
+
+    /// <summary>
+    /// Rescans the photos of a scope whose image metadata is damaged or unreadable. Admin only.
+    /// A background job checks the metadata of the photos of every dataset of the scope (all organizations, one
+    /// organization or one dataset) and rescans the photos whose metadata is damaged or unreadable, so that the index
+    /// gets what DroneDB can recover from them. It runs one dataset at a time, in batches of 100 photos, does not lock
+    /// the datasets (a dataset that becomes busy is left incomplete) and queues no build. Only one run works at a time:
+    /// a run started while another one works ends at once, and the call has to be repeated.
+    /// </summary>
+    /// <param name="request">
+    /// Optional scope (OrganizationSlug, DatasetSlug; both null, or no body, for every dataset).
+    /// </param>
+    /// <returns>The id of the background job.</returns>
+    [HttpPost("check-image-metadata", Name = SystemRoutes.Prefix + nameof(CheckImageMetadata))]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(typeof(JobAcceptedDto), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<JobAcceptedDto>> CheckImageMetadata([FromBody] CheckImageMetadataRequestDto? request,
+        CancellationToken ct)
+    {
+        return Accepted(await _maintenance.CheckImageMetadataAsync(request, ct));
     }
 }

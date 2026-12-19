@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Registry.Ports.DroneDB;
 
 /// <summary>
@@ -8,6 +10,15 @@ public interface IDdbMeta
     IMetaManager Meta { get; }
 
     Entry GetInfo();
+
+    /// <summary>
+    /// The metadata of the files at <paramref name="paths"/> as libddb reads them from the files now, without the hash
+    /// and without the index (<see cref="IDdbWrapper.InfoOfFiles"/>): a file libddb cannot parse has no item in the
+    /// result, and nothing is written.
+    /// </summary>
+    /// <param name="paths">Dataset-relative paths of files.</param>
+    /// <returns>The entries by the dataset path they were asked for.</returns>
+    IReadOnlyDictionary<string, Entry> GetFilesInfo(IReadOnlyList<string> paths);
     Stamp GetStamp();
 
     /// <summary>
