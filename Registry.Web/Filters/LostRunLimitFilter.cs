@@ -2,6 +2,7 @@ using System;
 using Hangfire.Common;
 using Hangfire.States;
 using Microsoft.Extensions.Logging;
+using Registry.Common;
 using Registry.Web.Services.Jobs;
 
 namespace Registry.Web.Filters;
@@ -30,22 +31,17 @@ public sealed class LostRunLimitFilter : JobFilterAttribute, IElectStateFilter
             return;
 
         var jobId = context.BackgroundJob.Id;
-        int crashes;
-        try
-        {
-            if (LostRun.EndedWithServerStop(LostRun.StopOf(context.Connection, jobId),
-                    LostRun.StartOf(context.Connection, jobId)))
-                return;
-
-            crashes = LostRun.CountCrash(context.Connection, jobId);
-        }
-        catch (Exception ex)
-        {
-            // The job runs: a count that cannot be kept is no reason to fail it
-            _log.LogWarning(ex, "Cannot count the runs of job {JobId} lost to a failure of its server", jobId);
-            return;
-        }
-
+        // 0 after a planned stop. The job runs when the count cannot be kept: that is no reason to fail it
+        var crashes = BestEffort.Get(
+            () => LostRun.EndedWithServerStop(LostRun.StopOf(context.Connection, jobId),
+                LostRun.StartOf(context.Connection, jobId))
+                ? 0
+                : LostRun.CountCrash(context.Connection, jobId),
+            ex =>
+            {
+                _log.LogWarning(ex, "Cannot count the runs of job {JobId} lost to a failure of its server", jobId);
+                return 0;
+            });
         if (crashes < LostRun.MaxCrashes)
             return;
 
