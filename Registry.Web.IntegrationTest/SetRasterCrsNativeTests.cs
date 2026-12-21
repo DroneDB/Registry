@@ -88,7 +88,7 @@ public class SetRasterCrsNativeTests
         new("set-raster-crs", "1", Org, Ds, null, JsonSerializer.SerializeToElement(
             new Dictionary<string, object> { ["paths"] = paths, ["crs"] = crs }));
 
-    private Task Run(HeavyToolRequest request)
+    private Task<HeavyToolArtifact?> Run(HeavyToolRequest request)
     {
         var ctx = new HeavyToolExecutionContext(_ddb, new DatasetKey(Org, Guid.NewGuid()), NullLogger.Instance,
             new TaskRun("task-1", null, null!), TestJobs.Scheduler(_builds, artifacts: _artifacts),
