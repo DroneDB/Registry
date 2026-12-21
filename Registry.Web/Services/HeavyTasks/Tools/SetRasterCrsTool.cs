@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +27,8 @@ namespace Registry.Web.Services.HeavyTasks.Tools;
 /// anyway; the files not reached stay as they were. A task that the server lost runs again from the first file: a
 /// file that has the coordinate system already is not written again (libddb answers <c>changed: false</c>), it is
 /// indexed and built if it needs it. A file that fails does not stop the others: the task ends failed and names
-/// each file and why.</para>
+/// each file and why. A failure of the index or of the queue of a build that passes (<see cref="DdbRetriedJob.IsRetried"/>)
+/// is not one file's: it ends the run, for the retry policy of the task to run it again from the first file.</para>
 /// <para>The tool declares its files as outputs only, so a task that writes one of them refuses a second one with 409;
 /// it adds no file (<see cref="IHeavyTool.AddsDatasetFiles"/> is false), so a full storage quota does not refuse it.</para>
 /// </summary>
@@ -130,11 +132,26 @@ public sealed class SetRasterCrsTool(DatasetPathPolicy paths, TaskFileIndexer in
             var path = files[i];
             var fraction = (double)i / files.Count;
 
+            // libddb's answer for the file, once it has one: from there the failure is the index's
+            RasterCrsChange? change = null;
             await BestEffort.RunAsync(
-                () => SetAsync(request, ctx, path, crs, fraction, progress, ct),
+                async () =>
+                {
+                    change = await SetAsync(ctx, path, crs, fraction, progress, ct);
+                    await IndexAsync(request, ctx, path, change, progress, ct);
+                },
                 ex =>
                 {
+                    // The index or the queue of the build failed with an error that passes (the index or the build lock
+                    // busy, a retryable error of libddb): the retry policy of the task runs it again from the first file,
+                    // which writes no file a second time and indexes and builds this one. Kept as a failure of this file,
+                    // it would leave a replaced file with the entry of its old content, and no build
+                    if (change is not null && DdbRetriedJob.IsRetried(ex))
+                        ExceptionDispatchInfo.Throw(ex);
+
                     var reason = JobLogText.UserMessage(ex, ctx.Ddb.DatasetFolderPath);
+                    if (change is { Changed: true })
+                        reason = $"the coordinate system was set, but the file could not be indexed: {reason}";
                     failures.Add($"'{path}': {reason}");
                     progress.Report(new HeavyToolProgress(fraction, "failed", LogChunk: $"{path}: failed: {reason}"));
                 }, ct);
@@ -148,9 +165,8 @@ public sealed class SetRasterCrsTool(DatasetPathPolicy paths, TaskFileIndexer in
         return null;
     }
 
-    // One file: libddb writes it, then it is indexed and its build is queued. The file is replaced by a rename, so a call
-    // that returns changed has replaced it: from there nothing stops the index and the build, a cancel included
-    private async Task SetAsync(HeavyToolRequest request, IHeavyToolExecutionContext ctx, string path, string crs,
+    // One file: libddb writes it. The file is replaced by a rename, so a call that returns changed has replaced it
+    private static async Task<RasterCrsChange> SetAsync(IHeavyToolExecutionContext ctx, string path, string crs,
         double fraction, IProgress<HeavyToolProgress> progress, CancellationToken ct)
     {
         progress.Report(new HeavyToolProgress(fraction, "setting", LogChunk: $"{path}: setting the coordinate system"));
@@ -159,7 +175,13 @@ public sealed class SetRasterCrsTool(DatasetPathPolicy paths, TaskFileIndexer in
         progress.Report(new HeavyToolProgress(fraction, "indexing", LogChunk: change.Changed
             ? $"{path}: {Describe(change.Previous)} -> {Describe(change.Current)}"
             : $"{path}: already {Describe(change.Current)}, not written"));
+        return change;
+    }
 
+    // Then the file is indexed and its build is queued: once it was replaced nothing stops them, a cancel included
+    private async Task IndexAsync(HeavyToolRequest request, IHeavyToolExecutionContext ctx, string path,
+        RasterCrsChange change, IProgress<HeavyToolProgress> progress, CancellationToken ct)
+    {
         // A file as it was has its build already: it gets one only when it has none (the run of a task that was lost
         // after the rename of this file, and before its index, finds it so)
         await indexer.IndexAsync(new TaskFiles(ctx.Ddb, ctx.Dataset, request.OrgSlug, request.DsSlug, [path],

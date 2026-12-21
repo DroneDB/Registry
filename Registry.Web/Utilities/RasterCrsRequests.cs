@@ -31,8 +31,9 @@ public static class RasterCrsRequests
     private static readonly EntryType[] Types = [EntryType.GeoRaster, EntryType.Image, EntryType.Panorama];
 
     /// <summary>
-    /// The normalized, distinct paths of a request (a path that differs only in letter case is the same file: the first
-    /// spelling stays), in the order the request gave them, each with the extension of a GeoTIFF.
+    /// The normalized, distinct paths of a request (the same path twice is one file; the paths of a dataset tell letter
+    /// case apart, so a path that differs only in letter case is another file), in the order the request gave them, each
+    /// with the extension of a GeoTIFF.
     /// </summary>
     /// <param name="policy">The path rule of libddb.</param>
     /// <param name="requested">The paths as the request has them.</param>
@@ -47,7 +48,7 @@ public static class RasterCrsRequests
             throw new InvalidFieldException("paths", $"paths can name at most {MaxPaths} files.");
 
         var files = requested.Select(p => policy.Normalize(p, "path"))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.Ordinal)
             .ToArray();
         foreach (var file in files.Where(f => !HasGeoTiffExtension(f)))
             throw new BadRequestException(

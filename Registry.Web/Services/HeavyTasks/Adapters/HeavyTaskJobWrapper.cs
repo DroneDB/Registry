@@ -400,9 +400,7 @@ public sealed class HeavyTaskJobWrapper : DdbRetriedJob
     {
         var policy = GetType().GetMethod(nameof(Run))?.GetCustomAttribute<AutomaticRetryAttribute>()
                      ?? GetType().GetCustomAttribute<AutomaticRetryAttribute>(inherit: true);
-        if (policy is null || policy.Attempts <= 0)
-            return false;
-        if (policy.OnlyOn is { Length: > 0 } onlyOn && !onlyOn.Any(type => type.IsInstanceOfType(error)))
+        if (policy is null || !Retries(policy, error))
             return false;
 
         // Cannot tell: the failure is taken as final, so it is recorded

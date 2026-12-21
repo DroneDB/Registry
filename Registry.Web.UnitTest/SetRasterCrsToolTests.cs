@@ -39,10 +39,12 @@ public class SetRasterCrsToolTests
     private SetRasterCrsTool _tool = null!;
     private List<string> _log = null!;
 
-    // What libddb reads in each file now, the build state each entry has and the files whose write fails
+    // What libddb reads in each file now, the build state each entry has, the files whose write fails and the ones whose
+    // index fails
     private Dictionary<string, RasterCrsInfo> _crs = null!;
     private HashSet<string> _built = null!;
     private Dictionary<string, Exception> _failing = null!;
+    private Dictionary<string, Exception> _indexFailing = null!;
 
     [SetUp]
     public void SetUp()
@@ -53,6 +55,7 @@ public class SetRasterCrsToolTests
         _crs = [];
         _built = [];
         _failing = [];
+        _indexFailing = [];
 
         _h.Ddb.Setup(d => d.SetRasterCrs(It.IsAny<string>(), It.IsAny<string>())).Returns((string path, string crs) =>
         {
@@ -69,7 +72,13 @@ public class SetRasterCrsToolTests
         });
         _h.Ddb.Setup(d => d.AddRawBatch(It.IsAny<IReadOnlyList<string>>())).Returns((IReadOnlyList<string> paths) =>
         {
-            foreach (var p in paths) _h.Calls.Add("index " + p);
+            foreach (var p in paths)
+            {
+                if (_indexFailing.TryGetValue(p, out var failure))
+                    throw failure;
+                _h.Calls.Add("index " + p);
+            }
+
             return [.. paths.Select(p => new Entry { Path = p, Hash = "h-" + p, Type = EntryType.GeoRaster })];
         });
         _h.Ddb.Setup(d => d.GetBuildArtifacts(It.IsAny<IReadOnlyList<string>>())).Returns(
@@ -134,10 +143,11 @@ public class SetRasterCrsToolTests
     [Test]
     public void ItDeclaresItsFilesAsOutputsOnly_HasNoWriteRecord_AndNeedsTheRightToEdit()
     {
-        var request = Request("EPSG:2193", "./ortho/a.tif", "Ortho/A.TIF", "ortho/b.tif");
+        var request = Request("EPSG:2193", "./ortho/a.tif", "ortho/a.tif", "ortho/A.tif", "ortho/b.tif");
 
         _tool.Id.ShouldBe("set-raster-crs");
-        _tool.OutputPaths(request).ShouldBe(["ortho/a.tif", "ortho/b.tif"], "a file named twice is one file");
+        _tool.OutputPaths(request).ShouldBe(["ortho/a.tif", "ortho/A.tif", "ortho/b.tif"],
+            "a file named twice is one file; a path in another letter case is another file of the dataset");
         _tool.InputPaths(request).ShouldBeEmpty("a task that reads what it writes would be refused");
         _tool.AddsDatasetFiles.ShouldBeFalse("the storage quota does not apply: the file grows by its metadata");
         _tool.CommitsItsResult.ShouldBeFalse();
@@ -318,13 +328,16 @@ public class SetRasterCrsToolTests
     public async Task EachFile_IsWritten_Indexed_AndBuiltAsAChildOfTheTask_BeforeTheNext()
     {
         var files = Files(3);
+        // The paths of a dataset tell letter case apart: the same name in capitals is a file of its own
+        Image("ortho/F01.tif");
 
-        await Execute(Request("EPSG:2193", files));
+        await Execute(Request("EPSG:2193", [.. files, "./ortho/f01.tif", "ortho/F01.tif"]));
 
         _h.Calls.ShouldBe([
             "set ortho/f01.tif", "index ortho/f01.tif", "build ortho/f01.tif",
             "set ortho/f02.tif", "index ortho/f02.tif", "build ortho/f02.tif",
-            "set ortho/f03.tif", "index ortho/f03.tif", "build ortho/f03.tif"]);
+            "set ortho/f03.tif", "index ortho/f03.tif", "build ortho/f03.tif",
+            "set ortho/F01.tif", "index ortho/F01.tif", "build ortho/F01.tif"]);
         _builds.ShouldAllBe(b => b.ParentJobId == "task-1", "the builds are rows under the task, with their own names");
     }
 
@@ -430,6 +443,50 @@ public class SetRasterCrsToolTests
         ex.Message.ShouldContain("'ortho/f01.tif': The file has no georeference");
         ex.Message.ShouldContain("'ortho/f03.tif': No space left on the device");
         ex.Message.ShouldNotContain("f02");
+        _h.Calls.ShouldContain("build ortho/f02.tif");
+    }
+
+    // The index of a replaced file meets an error that passes: the run ends with it, for the retry policy of the task, and
+    // the run after it writes nothing a second time, and indexes and builds the file
+    [TestCase(typeof(DdbBusyException))]
+    [TestCase(typeof(DdbBuildInProgressException))]
+    [TestCase(typeof(DdbRetryableException))]
+    public async Task AnIndexErrorThatPasses_EndsTheRunForItsRetry_WhichIndexesAndBuildsTheReplacedFile(Type error)
+    {
+        var files = Files(2);
+        var request = Request("EPSG:2193", files);
+        _indexFailing[files[0]] = (Exception)Activator.CreateInstance(error, "the index is busy")!;
+
+        var ex = await Should.ThrowAsync<Exception>(() => Execute(request));
+
+        ex.ShouldBeOfType(error);
+        DdbRetriedJob.IsRetried(ex).ShouldBeTrue("the task runs again");
+        _crs[files[0]].Epsg.ShouldBe(2193, "libddb replaced the file before its index failed");
+        _h.Calls.ShouldBe(["set ortho/f01.tif"], "the run stops at the file: its retry starts from the first");
+
+        _indexFailing.Clear();
+        _h.Calls.Clear();
+
+        await Execute(request);
+
+        _h.Calls.ShouldBe([
+            "set ortho/f01.tif", "index ortho/f01.tif", "build ortho/f01.tif",
+            "set ortho/f02.tif", "index ortho/f02.tif", "build ortho/f02.tif"]);
+    }
+
+    [TestCase(true, "'ortho/f01.tif': the coordinate system was set, but the file could not be indexed: the index is damaged")]
+    [TestCase(false, "'ortho/f01.tif': the index is damaged")]
+    public async Task AnIndexErrorThatDoesNotPass_IsAFailureOfThatFile_ThatSaysWhetherItWasChanged(bool changed,
+        string expected)
+    {
+        var files = Files(2);
+        if (!changed)
+            _crs[files[0]] = Epsg("EPSG:2193");
+        _indexFailing[files[0]] = new InvalidOperationException("the index is damaged");
+
+        var ex = await Should.ThrowAsync<RasterCrsFailedException>(() => Execute(Request("EPSG:2193", files)));
+
+        ex.Message.ShouldBe($"Failed for 1 of 2 file(s). {expected}");
         _h.Calls.ShouldContain("build ortho/f02.tif");
     }
 
