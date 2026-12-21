@@ -105,7 +105,11 @@ public sealed class FakeDdbWrapperTests
         "info-pointcloud-no-footprint",
         // Not an output of the C API: the response of the helper program libddb starts to read files of users,
         // which Registry never reads
-        "gdal-util-probe"
+        "gdal-util-probe",
+        // The coordinate system of rasters: the tool and the endpoints pass the JSON of libddb through or read
+        // three fields of it, and their tests give it inline; the native tests run them on the real library
+        "preview-raster-crs", "preview-raster-crs-current", "set-raster-crs", "set-raster-crs-unchanged",
+        "suggest-raster-crs", "suggest-raster-crs-none"
     ];
 
     [Test]
@@ -132,7 +136,7 @@ public sealed class FakeDdbWrapperTests
     {
         var capabilities = new FakeDdbRuntime().Capabilities;
 
-        (capabilities.AbiMajor, capabilities.AbiMinor).ShouldBe((2, 20));
+        (capabilities.AbiMajor, capabilities.AbiMinor).ShouldBe((2, 21));
         capabilities.AbiMajor.ShouldBe(DdbAbi.Major);
         capabilities.AbiMinor.ShouldBeGreaterThanOrEqualTo(DdbAbi.Minor);
         DdbAbi.RequiredSymbols.Where(s => !capabilities.Symbols.Contains(s)).ShouldBeEmpty();
