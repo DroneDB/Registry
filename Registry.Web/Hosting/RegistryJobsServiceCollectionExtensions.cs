@@ -135,7 +135,7 @@ public static class RegistryJobsServiceCollectionExtensions
         typeof(TaskNotificationFilter),
         typeof(BuildOgcCacheFilter),
         typeof(BuildQueueRoutingFilter), typeof(JobOperationFilter), typeof(OneRunAtATimeFilter),
-        typeof(FetchedJobHeartbeat), typeof(RunStopMarkFilter)
+        typeof(FetchedJobHeartbeat), typeof(RunStopMarkFilter), typeof(LostRunLimitFilter)
     ];
 
     /// <summary>

@@ -27,6 +27,9 @@ public sealed class JobIndexStateFilter(IServiceScopeFactory scopes, ILogger<Job
             if (!LostRun.Follows(context.OldStateName, context.NewState.Name))
             {
                 writer.UpdateStateAsync(jobId, context.NewState.Name, DateTime.UtcNow).GetAwaiter().GetResult();
+                // No run of the job is there to say why it failed
+                if (context.NewState is FailedState { Exception: ServerFailedWhileRunningException failure })
+                    writer.UpdateErrorAsync(jobId, failure.GetType().Name, failure.Message).GetAwaiter().GetResult();
                 return;
             }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -244,6 +245,82 @@ public class LostRunTests
         log.TruncatedFromTail.ShouldBe(4);
         LogRingBuffer.Continuing(null).Snapshot().Lines.ShouldBeEmpty();
         LogRingBuffer.Continuing("not json").Snapshot().Cursor.ShouldBe(0);
+    }
+
+    // A job store and its state machine with the filters of a host that take part, the global retry policy included
+    private (InMemoryStorage Storage, BackgroundJobClient Client, string JobId) QueuedJob()
+    {
+        var storage = new InMemoryStorage(new InMemoryStorageOptions { IdType = InMemoryStorageIdType.Guid });
+        var client = new BackgroundJobClient(storage, new JobFilterCollection
+        {
+            new AutomaticRetryAttribute { Attempts = 10 }, new JobIndexStateFilter(Scopes, _log),
+            new LostRunLimitFilter(NullLogger<LostRunLimitFilter>.Instance)
+        });
+        var jobId = client.Create(() => LostRunProbe.Run(CancellationToken.None), new EnqueuedState());
+        AddRow(state: EnqueuedState.StateName, jobId: jobId);
+        return (storage, client, jobId);
+    }
+
+    // A worker takes the job, as Hangfire does it; returns the state the job got
+    private static string? Take(InMemoryStorage storage, BackgroundJobClient client, string jobId, DateTime start)
+    {
+        client.ChangeState(jobId, new StartedState(start));
+        using var connection = storage.GetConnection();
+        return connection.GetStateData(jobId).Name;
+    }
+
+    private sealed class StartedState(DateTime start) : IState
+    {
+        public string Name => ProcessingState.StateName;
+        public string Reason => "test";
+        public bool IsFinal => false;
+        public bool IgnoreJobLoadException => false;
+        public Dictionary<string, string> SerializeData() => new() { ["StartedAt"] = JobHelper.SerializeDateTime(start) };
+    }
+
+    [Test]
+    public void AJobWhoseServerFailsEachTimeItRuns_RunsOnceMore_AndThenFailsWithTheReason()
+    {
+        var (storage, client, jobId) = QueuedJob();
+        using var _ = storage;
+
+        Take(storage, client, jobId, FirstStart).ShouldBe(ProcessingState.StateName);
+        Take(storage, client, jobId, FirstStart.AddHours(4)).ShouldBe(ProcessingState.StateName,
+            "another job may have ended the server");
+        Take(storage, client, jobId, FirstStart.AddHours(8)).ShouldBe(FailedState.StateName,
+            "not Scheduled: the retry policy does not queue it once more");
+
+        var row = Row(jobId);
+        row.CurrentState.ShouldBe(FailedState.StateName);
+        row.ErrorType.ShouldBe(nameof(ServerFailedWhileRunningException));
+        row.ErrorMessage!.ShouldStartWith("The server failed 2 times while this task ran");
+
+        // Somebody runs it again: it gets its run, and the next failure of the server is the last
+        client.ChangeState(jobId, new EnqueuedState()).ShouldBeTrue();
+        Take(storage, client, jobId, FirstStart.AddHours(9)).ShouldBe(ProcessingState.StateName);
+        Take(storage, client, jobId, FirstStart.AddHours(13)).ShouldBe(FailedState.StateName);
+    }
+
+    [Test]
+    public void PlannedStopsOfTheServer_AreNotCounted()
+    {
+        var (storage, client, jobId) = QueuedJob();
+        using var _ = storage;
+        var start = FirstStart;
+        Take(storage, client, jobId, start);
+
+        for (var restart = 0; restart < 5; restart++)
+        {
+            using (var connection = storage.GetConnection())
+                connection.SetJobParameter(jobId, LostRun.StoppedAtParameter,
+                    start.AddMinutes(1).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            start = start.AddMinutes(2);
+            Take(storage, client, jobId, start).ShouldBe(ProcessingState.StateName);
+        }
+
+        // The mark of the last stop is older than this run: the server failed
+        Take(storage, client, jobId, start.AddHours(4)).ShouldBe(ProcessingState.StateName);
+        Take(storage, client, jobId, start.AddHours(8)).ShouldBe(FailedState.StateName);
     }
 
     /// <summary>

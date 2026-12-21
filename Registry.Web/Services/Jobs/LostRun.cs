@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Hangfire.Common;
 using Hangfire.Server;
 using Hangfire.States;
 using Hangfire.Storage;
@@ -26,6 +27,15 @@ public static class LostRun
 
     /// <summary>The job parameter that holds when the last run its server's stop ended stopped (UTC, round-trip format).</summary>
     public const string StoppedAtParameter = "RunStoppedWithServerAt";
+
+    /// <summary>The job parameter that holds how many runs of the job ended with a failure of their server.</summary>
+    public const string CrashesParameter = "RunsLostInACrash";
+
+    /// <summary>
+    /// How many runs of a job may be lost to a failure of their server. The first may be the fault of another job in the
+    /// same process, so the job runs again; a job that is running each time its server fails is the likely cause.
+    /// </summary>
+    public const int MaxCrashes = 2;
 
     /// <summary>Whether a change from <paramref name="oldStateName"/> to <paramref name="newStateName"/> starts a run after a lost one.</summary>
     public static bool Follows(string? oldStateName, string? newStateName) =>
@@ -55,4 +65,28 @@ public static class LostRun
     /// </summary>
     public static bool EndedWithServerStop(DateTime? stoppedAtUtc, DateTime? lostRunStartUtc) =>
         stoppedAtUtc is { } stop && lostRunStartUtc is { } start && stop >= start;
+
+    /// <summary>When the current run of the job started, from its Processing state, or null when the job has no such state.</summary>
+    public static DateTime? StartOf(IStorageConnection connection, string jobId) =>
+        connection.GetStateData(jobId) is { Data: { } data } state && state.Name == ProcessingState.StateName &&
+        data.TryGetValue("StartedAt", out var started)
+            ? JobHelper.DeserializeNullableDateTime(started)
+            : null;
+
+    /// <summary>Counts one more run of the job lost to a failure of its server, and returns how many there are now.</summary>
+    public static int CountCrash(IStorageConnection connection, string jobId)
+    {
+        _ = int.TryParse(connection.GetJobParameter(jobId, CrashesParameter), NumberStyles.None,
+            CultureInfo.InvariantCulture, out var crashes);
+        connection.SetJobParameter(jobId, CrashesParameter, (++crashes).ToString(CultureInfo.InvariantCulture));
+        return crashes;
+    }
 }
+
+/// <summary>
+/// Why a job is not run again after its server failed <see cref="LostRun.MaxCrashes"/> times while it ran. The message is
+/// shown to the user of the task.
+/// </summary>
+public sealed class ServerFailedWhileRunningException(int runs) : Exception(
+    $"The server failed {runs} times while this task ran, so it is not run again. " +
+    "The file may need more memory than the server has.");
