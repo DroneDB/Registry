@@ -60,8 +60,12 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-19): the DroneDB v2.19.0 release (ABI 2.19, no export added; the handshake requires ABI 2.19:
-        DdbAbi.Minor 19, for the warningCode values that the check of the image metadata looks for). 2.19.0 recovers the
+        Pinned now (2026-12-21): the DroneDB v2.20.0 release (ABI 2.20, no export added; the handshake requires ABI 2.19:
+        DdbAbi.Minor 19). 2.20.0 reads the triangles and bounds of a model without loading it and converts a glTF in a
+        gdal-util process of its own, so a large model no longer takes the memory of Registry (an OBJ of 3.6 GB took
+        14 GB, a GLB of 365 MB 10 GB); it builds 3D Tiles with Obj2Tiles 1.13.0, which tiles a model of more than 5
+        million triangles in parts and gives levels of detail of one size (a ratio of 0.25 between levels: the coarsest level is four
+        tiles whatever the size of the model), and bm3d files with bm3d 1.5.1 (quoted mtllib names). 2.19.0 recovers the
         camera data of photos with a damaged XMP packet, draws no guessed footprint for them, keeps the packet when EXIF
         tags are written, and needs its own metadata-util (protocol 1.1), which the packages contain. 2.18.1 builds the bm3d files of models with bm3d 1.5.0, which builds a
         model with a texture of more than 2 GiB of pixels (an OpenDroneMap atlas of 24576 x 24576 pixels, refused before
@@ -145,9 +149,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.19.0</DdbVersion>
-        <DdbDebSha256>8de471ab09352bd8526d88ad746512b6de09a0605ec4e4616636ad6a01744dd0</DdbDebSha256>
-        <DdbWindowsZipSha256>3ac6f3a716a45336c0fa67753ccd5538011ae6963d80e0e600e268e212bf9df7</DdbWindowsZipSha256>
+        <DdbVersion>2.20.0</DdbVersion>
+        <DdbDebSha256>0c079f13029e00708abc6d5fe607f2f13489a309820504f87196fb1cab6b74b8</DdbDebSha256>
+        <DdbWindowsZipSha256>c7595a7b576d43da4f269ae21a311590792bf2c12cd80b8e4568524aadd30fc6</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>

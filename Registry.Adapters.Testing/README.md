@@ -294,3 +294,7 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   pinned build): `capabilities` has `abi.minor` 19 with the same `symbols`; the description of `warningCode` in
   `entry.schema.json` names `xmp-damaged` and `metadata-unreadable`; `Contract/README.md` has the 2.19.0 entry (photos
   with damaged or unreadable metadata). No other fixture or vector changed.
+* 2026-12-21: DroneDB `ed45a77f5665b4480c439a7da6f3a872b19d3703` (the v2.20.0 release, libddb 2.20.0, ABI 2.20, the
+  pinned build): `capabilities` has `abi.minor` 20 with the same `symbols`; `Contract/README.md` has the 2.20.0 entry
+  (models read without loading them, the glTF conversion in gdal-util, levels of detail of one size from Obj2Tiles
+  1.13.0, bm3d 1.5.1). No other fixture or vector changed.
