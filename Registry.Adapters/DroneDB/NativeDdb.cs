@@ -502,6 +502,31 @@ internal static unsafe partial class NativeDdb
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial DdbResult DDBMakeCadPrj(string crs, out IntPtr output);
+
+    // ------------------------------------------------------------------ raster coordinate system (ABI 2.21)
+
+    /// <summary>
+    /// <c>DDBPreviewRasterCrs</c> (ABI 2.21; cancellable): where the rasters would be with <paramref name="crs"/>, or
+    /// the coordinate system they have now when it is null. No path and a <paramref name="crs"/> only check the text.
+    /// </summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial DdbResult DDBPreviewRasterCrs(string ddbPath, string[] paths, int numPaths, string? crs,
+        out IntPtr output);
+
+    /// <summary>
+    /// <c>DDBSuggestRasterCrs</c> (ABI 2.21; cancellable): the coordinate systems the rasters may have, each with its
+    /// evidence, from the index of the dataset.
+    /// </summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial DdbResult DDBSuggestRasterCrs(string ddbPath, string[] paths, int numPaths,
+        out IntPtr output);
+
+    /// <summary>
+    /// <c>DDBSetRasterCrs</c> (ABI 2.21; cancellable): the file at <paramref name="path"/> gets the coordinate system
+    /// <paramref name="crs"/>, in one rename of a copy; <c>{"changed": false}</c> when it has it already.
+    /// </summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial DdbResult DDBSetRasterCrs(string path, string crs, out IntPtr output);
 }
 
 /// <summary>

@@ -1201,6 +1201,32 @@ public class NativeDdbWrapper : IDdbWrapper
         }
     }
 
+    // ---------------------------------------------------------------- raster coordinate system
+
+    public string PreviewRasterCrs(string ddbPath, string[] paths, string? crs)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var normalized = NormalizeSeparators(paths);
+        return NativeCall.InvokeRequiredString(nameof(NativeDdb.DDBPreviewRasterCrs),
+            (out IntPtr output) => NativeDdb.DDBPreviewRasterCrs(ddbPath, normalized, normalized.Length, crs, out output));
+    }
+
+    public string SuggestRasterCrs(string ddbPath, string[] paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var normalized = NormalizeSeparators(paths);
+        return NativeCall.InvokeRequiredString(nameof(NativeDdb.DDBSuggestRasterCrs),
+            (out IntPtr output) => NativeDdb.DDBSuggestRasterCrs(ddbPath, normalized, normalized.Length, out output));
+    }
+
+    public RasterCrsChange SetRasterCrs(string path, string crs)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(crs);
+        return NativeCall.Invoke<RasterCrsChange>(nameof(NativeDdb.DDBSetRasterCrs),
+            (out IntPtr output) => NativeDdb.DDBSetRasterCrs(path, crs, out output));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     // DDBNormalizePath's output: {"path": "a/b"} or {"rejected": "<code>"}

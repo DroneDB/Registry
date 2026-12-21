@@ -544,6 +544,10 @@ public class FakeDdbWrapper : IDdbWrapper
     public virtual string DescribeVector(string vectorPath, string? layerName = null) => throw Unsupported();
     public virtual string MakeCadPrj(string crs) => throw Unsupported();
 
+    public virtual string PreviewRasterCrs(string ddbPath, string[] paths, string? crs) => throw Unsupported();
+    public virtual string SuggestRasterCrs(string ddbPath, string[] paths) => throw Unsupported();
+    public virtual RasterCrsChange SetRasterCrs(string path, string crs) => throw Unsupported();
+
     // ---------------------------------------------------------------- helpers
 
     /// <summary>

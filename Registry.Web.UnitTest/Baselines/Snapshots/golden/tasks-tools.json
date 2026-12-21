@@ -487,6 +487,42 @@
       "disabledMessage": null
     },
     {
+      "id": "set-raster-crs",
+      "version": "1",
+      "title": "Set Coordinate System",
+      "requiredAccess": "Write",
+      "producesArtifact": false,
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "paths",
+          "crs"
+        ],
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Dataset-relative paths of the GeoTIFF files (.tif, .tiff, .cog) that get the coordinate system."
+          },
+          "crs": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "description": "The coordinate system: an EPSG code (EPSG:2193), WKT or a PROJ string. It must put the files on the earth (projected or geographic)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "hidden": false,
+      "disabled": false,
+      "disabledMessage": null
+    },
+    {
       "id": "rescan-index",
       "version": "1",
       "title": "Rescan index",

@@ -890,6 +890,42 @@
       "isEmpty": true
     }
   },
+  "Registry.Ports.DroneDB.RasterCrsChange": {
+    "full": {
+      "changed": true,
+      "previous": {
+        "kind": "Kind-text",
+        "name": "Name-text",
+        "epsg": 42,
+        "wkt": "Wkt-text"
+      },
+      "current": {
+        "kind": "Kind-text",
+        "name": "Name-text",
+        "epsg": 42,
+        "wkt": "Wkt-text"
+      }
+    },
+    "sparse": {
+      "changed": false,
+      "previous": null,
+      "current": null
+    }
+  },
+  "Registry.Ports.DroneDB.RasterCrsInfo": {
+    "full": {
+      "kind": "Kind-text",
+      "name": "Name-text",
+      "epsg": 42,
+      "wkt": "Wkt-text"
+    },
+    "sparse": {
+      "kind": null,
+      "name": null,
+      "epsg": null,
+      "wkt": null
+    }
+  },
   "Registry.Ports.DroneDB.RasterStatisticsResult": {
     "full": {
       "status": "Status-text"
@@ -4016,6 +4052,28 @@
       "neededMeta": null,
       "pullRequired": false,
       "token": null
+    }
+  },
+  "Registry.Web.Models.DTO.RasterCrsPreviewRequestDto": {
+    "full": {
+      "paths": [
+        "Paths-text"
+      ],
+      "crs": "Crs-text"
+    },
+    "sparse": {
+      "paths": null,
+      "crs": null
+    }
+  },
+  "Registry.Web.Models.DTO.RasterCrsSuggestionsRequestDto": {
+    "full": {
+      "paths": [
+        "Paths-text"
+      ]
+    },
+    "sparse": {
+      "paths": null
     }
   },
   "Registry.Web.Models.DTO.RasterInfoDto": {

@@ -640,4 +640,40 @@ public interface IDdbWrapper
     /// </summary>
     /// <exception cref="System.ArgumentException"><paramref name="crs"/> is not a coordinate system.</exception>
     public string MakeCadPrj(string crs);
+
+    /// <summary>
+    /// Where the rasters <paramref name="paths"/> of the dataset would be with the coordinate system
+    /// <paramref name="crs"/> (<c>DDBPreviewRasterCrs</c>, ABI 2.21), or only what coordinate system they have now when
+    /// <paramref name="crs"/> is null: one JSON document, <c>{"requested": ..., "files": [...]}</c>, passed through. With no
+    /// path and a <paramref name="crs"/> it only checks the text and answers <c>{"requested": ..., "files": []}</c>. It
+    /// writes nothing; a file that cannot be placed is a <c>placeable: false</c> answer, not an error. Cancellable.
+    /// </summary>
+    /// <param name="ddbPath">Path to the DroneDB database</param>
+    /// <param name="paths">Dataset paths of the rasters: at most 100</param>
+    /// <param name="crs">An EPSG code, WKT or PROJ text, or null for the current coordinate system only</param>
+    /// <exception cref="DdbInvalidArgumentsException">The text is not a coordinate system a raster can have, or the number of paths is not allowed.</exception>
+    /// <exception cref="DdbNotFoundException">A path is not in the index.</exception>
+    public string PreviewRasterCrs(string ddbPath, string[] paths, string? crs);
+
+    /// <summary>
+    /// The coordinate systems that the rasters <paramref name="paths"/> may have, each with its evidence
+    /// (<c>DDBSuggestRasterCrs</c>, ABI 2.21): one JSON document, <c>{"files": [...]}</c>, passed through. Reads only the
+    /// index of this dataset. Cancellable.
+    /// </summary>
+    /// <param name="ddbPath">Path to the DroneDB database</param>
+    /// <param name="paths">Dataset paths of the rasters: at most 100</param>
+    /// <exception cref="DdbInvalidArgumentsException">The number of paths is not allowed.</exception>
+    /// <exception cref="DdbNotFoundException">A path is not in the index.</exception>
+    public string SuggestRasterCrs(string ddbPath, string[] paths);
+
+    /// <summary>
+    /// Writes the coordinate system <paramref name="crs"/> into the GeoTIFF file <paramref name="path"/>
+    /// (<c>DDBSetRasterCrs</c>, ABI 2.21): the file is replaced by a copy that only has another coordinate system, or
+    /// not written at all when it has this one already. Cancellable: a canceled call leaves the file as it was.
+    /// </summary>
+    /// <param name="path">The full path of the file</param>
+    /// <param name="crs">An EPSG code, WKT or PROJ text</param>
+    /// <exception cref="DdbInvalidArgumentsException">The text is not a coordinate system a raster can have, or the file has no georeference or cannot be placed in it.</exception>
+    /// <exception cref="DdbCanceledException">The call was canceled.</exception>
+    public RasterCrsChange SetRasterCrs(string path, string crs);
 }

@@ -823,4 +823,26 @@ public class DDB : IDDB
             Wrapper.MaskBorders(fullInput, fullOutput, nearDist, white, overwrite);
         }, ex => $"Cannot mask borders of '{input}'");
     }
+
+    public string PreviewRasterCrs(IReadOnlyList<string> paths, string? crs)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var normalized = paths.Select(p => p.ToDdbPath()).ToArray();
+        return Wrap(() => Wrapper.PreviewRasterCrs(DatasetFolderPath, normalized, crs),
+            ex => $"Cannot preview a coordinate system for rasters in ddb '{DatasetFolderPath}'");
+    }
+
+    public string SuggestRasterCrs(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var normalized = paths.Select(p => p.ToDdbPath()).ToArray();
+        return Wrap(() => Wrapper.SuggestRasterCrs(DatasetFolderPath, normalized),
+            ex => $"Cannot suggest a coordinate system for rasters in ddb '{DatasetFolderPath}'");
+    }
+
+    public RasterCrsChange SetRasterCrs(string path, string crs)
+    {
+        return Wrap(() => Wrapper.SetRasterCrs(GetLocalPath(path), crs),
+            ex => $"Cannot set the coordinate system of '{path}'");
+    }
 }

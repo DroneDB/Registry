@@ -160,6 +160,8 @@ namespace Registry.Web.Utilities;
 [JsonSerializable(typeof(ProcessingNodeStatusDto))]
 [JsonSerializable(typeof(PushInitResultDto))]
 [JsonSerializable(typeof(PushSession))]
+[JsonSerializable(typeof(RasterCrsPreviewRequestDto))]
+[JsonSerializable(typeof(RasterCrsSuggestionsRequestDto))]
 [JsonSerializable(typeof(RasterInfoDto))]
 [JsonSerializable(typeof(RasterProfileRequestDto))]
 [JsonSerializable(typeof(RemoteImportJobDto))]

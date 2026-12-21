@@ -24,7 +24,7 @@ public static class DdbAbi
     public const int Major = 2;
 
     /// <summary>
-    /// <c>DDB_ABI_MINOR</c> Registry needs at least: 19 (DroneDB 2.19.0). ABI 2.4 brought the output options of align,
+    /// <c>DDB_ABI_MINOR</c> Registry needs at least: 21 (DroneDB 2.21.0). ABI 2.4 brought the output options of align,
     /// merge multispectral and mask borders (<c>DDBAlignRasterEx</c>, <c>DDBMergeMultispectralEx</c>,
     /// <c>DDBMaskBordersEx</c>), the raster value exports with a <c>DDBRasterOptions</c> (with the unit of the rescale,
     /// <c>rescaleUnit</c>), the build key (<c>key</c>, <c>buildKey</c>, <c>buildKeyChanged</c>, the key argument of
@@ -46,11 +46,14 @@ public static class DdbAbi
     /// ABI 2.17 adds <c>DDBClipPointCloud</c>, the LAZ file of the points of a built point cloud that clip volumes select;
     /// ABI 2.18 adds no export; ABI 2.19 adds no export either, but gives an entry two more values of
     /// <c>properties.warningCode</c>, <c>xmp-damaged</c> and <c>metadata-unreadable</c>, which the check of the image
-    /// metadata (<c>POST /sys/check-image-metadata</c>) looks for: with an older libddb it would report no problem.
-    /// Every export <see cref="NativeDdb"/> declares is in ABI 2.17; an older libddb is refused, so no code path depends
+    /// metadata (<c>POST /sys/check-image-metadata</c>) looks for: with an older libddb it would report no problem;
+    /// ABI 2.20 adds no export; ABI 2.21 adds <c>DDBPreviewRasterCrs</c>, <c>DDBSuggestRasterCrs</c> and
+    /// <c>DDBSetRasterCrs</c>, the three exports of the coordinate system of a GeoTIFF (what a file would have, what it may
+    /// have, and the change of the file), all cancellable.
+    /// Every export <see cref="NativeDdb"/> declares is in ABI 2.21; an older libddb is refused, so no code path depends
     /// on the ABI minor.
     /// </summary>
-    public const int Minor = 19;
+    public const int Minor = 21;
 
     private const string Library = "ddb";
 

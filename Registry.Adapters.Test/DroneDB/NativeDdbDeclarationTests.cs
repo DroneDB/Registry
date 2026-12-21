@@ -93,17 +93,17 @@ public class NativeDdbDeclarationTests
     }
 
     /// <summary>
-    /// libddb 2.19 is the only libddb the Registry runs: every export it calls since 2.0 is required by the startup
-    /// handshake (ABI 2.19), with no optional export and no fallback for an older library: the Ex variants of align, merge
+    /// libddb 2.21 is the only libddb the Registry runs: every export it calls since 2.0 is required by the startup
+    /// handshake (ABI 2.21), with no optional export and no fallback for an older library: the Ex variants of align, merge
     /// and mask, the raster value exports with a <c>DDBRasterOptions</c>, the renders and the export with options
     /// (U-202, U-406), the build and the contours with progress (FR-PRC-42, U-413), the visualization tile encoded
     /// by libddb in the format asked for (<c>DDBMemoryTileEx3</c>, ABI 2.5), the only tile-ex export Registry calls, and
     /// the region and index renders with options (<c>DDBRenderRasterRegionEx2</c>, <c>DDBRenderRasterIndexEx</c>).
     /// </summary>
     [Test]
-    public void TheExportsOfLibddb_AreRequired_WithTheRequiredAbi219()
+    public void TheExportsOfLibddb_AreRequired_WithTheRequiredAbi221()
     {
-        DdbAbi.Minor.ShouldBe(19);
+        DdbAbi.Minor.ShouldBe(21);
         DdbAbi.RequiredSymbols.ShouldContain("DDBBuildEx2");
         DdbAbi.RequiredSymbols.ShouldContain("DDBGenerateContoursEx2");
         DdbAbi.RequiredSymbols.ShouldContain("DDBExportRaster3");
@@ -134,6 +134,10 @@ public class NativeDdbDeclarationTests
         DdbAbi.RequiredSymbols.ShouldContain("DDBCleanupCache");
         // ABI 2.17: the LAZ file of the points that clip volumes select
         DdbAbi.RequiredSymbols.ShouldContain("DDBClipPointCloud");
+        // ABI 2.21: the coordinate system of a GeoTIFF, what a file would have, what it may have, and the change
+        DdbAbi.RequiredSymbols.ShouldContain("DDBPreviewRasterCrs");
+        DdbAbi.RequiredSymbols.ShouldContain("DDBSuggestRasterCrs");
+        DdbAbi.RequiredSymbols.ShouldContain("DDBSetRasterCrs");
         typeof(NativeDdb).Assembly.GetType("Registry.Adapters.DroneDB.NativeDdbOptional").ShouldBeNull();
         typeof(NativeDdbWrapper).GetProperty("BuildProgressSupported",
             BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).ShouldBeNull();

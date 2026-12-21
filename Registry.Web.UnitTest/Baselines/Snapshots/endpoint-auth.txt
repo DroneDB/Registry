@@ -89,6 +89,8 @@ POST /orgs/{orgSlug}/ds/{dsSlug}/push/init -> none [open] @ PushController.Init
 POST /orgs/{orgSlug}/ds/{dsSlug}/push/meta -> none [open] @ PushController.Meta
 POST /orgs/{orgSlug}/ds/{dsSlug}/push/upload -> none [open] @ PushController.Upload
 GET /orgs/{orgSlug}/ds/{dsSlug}/raster-area-stats -> none [open] @ RasterAnalysisController.GetRasterAreaStats
+POST /orgs/{orgSlug}/ds/{dsSlug}/raster-crs/preview -> none [open] @ RasterCrsController.Preview
+POST /orgs/{orgSlug}/ds/{dsSlug}/raster-crs/suggestions -> none [open] @ RasterCrsController.Suggest
 GET /orgs/{orgSlug}/ds/{dsSlug}/raster-info -> none [open] @ RasterAnalysisController.GetRasterInfo
 GET /orgs/{orgSlug}/ds/{dsSlug}/raster-metadata -> none [open] @ RasterAnalysisController.GetRasterMetadata
 GET /orgs/{orgSlug}/ds/{dsSlug}/raster-point-value -> none [open] @ RasterAnalysisController.GetRasterPointValue

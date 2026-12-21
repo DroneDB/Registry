@@ -126,6 +126,13 @@ public sealed class RequestBindingTests : IDisposable
             """{"geometry":{"type":"Polygon","coordinates":[[[11.0,45.0],[11.1,45.0],[11.1,45.1],[11.0,45.0]]]},"limit":20}""");
         yield return new BindingCase("hub-coverage-default-limit", typeof(CoverageRequestDto),
             """{"geometry":{"type":"Point","coordinates":[11.0,45.0]}}""");
+        // dataset.js (coordinate system of GeoTIFF files): the preview with and without a text, the suggestions
+        yield return new BindingCase("hub-raster-crs-preview", typeof(RasterCrsPreviewRequestDto),
+            """{"paths":["ortho/a.tif","ortho/b.tif"],"crs":"EPSG:2193"}""");
+        yield return new BindingCase("hub-raster-crs-preview-current", typeof(RasterCrsPreviewRequestDto),
+            """{"paths":["ortho/a.tif"]}""");
+        yield return new BindingCase("hub-raster-crs-suggestions", typeof(RasterCrsSuggestionsRequestDto),
+            """{"paths":["ortho/a.tif","ortho/b.tif"]}""");
         yield return new BindingCase("hub-mask-borders", typeof(MaskBordersRequestDto), """{"path":"ortho.tif","near":15,"white":false,"overwrite":true}""");
         yield return new BindingCase("hub-mask-borders-check", typeof(MaskBordersRequestDto), """{"path":"ortho.tif"}""");
         yield return new BindingCase("hub-stockpile-detect-all", typeof(StockpileBatchDetectionRequestDto),

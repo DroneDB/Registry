@@ -213,6 +213,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<BuildQueryService>();
         services.AddScoped<RasterAnalysisService>();
         services.AddScoped<CoverageService>();
+        services.AddScoped<RasterCrsService>();
         services.AddScoped<RasterProcessingService>();
 
         services.AddScoped<IObjectsManager, ObjectsManager>();

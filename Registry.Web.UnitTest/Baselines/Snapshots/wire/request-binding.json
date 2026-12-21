@@ -459,6 +459,40 @@
       "limit": null
     }
   },
+  "hub-raster-crs-preview": {
+    "type": "RasterCrsPreviewRequestDto",
+    "input": "{\"paths\":[\"ortho/a.tif\",\"ortho/b.tif\"],\"crs\":\"EPSG:2193\"}",
+    "outcome": "bound",
+    "model": {
+      "paths": [
+        "ortho/a.tif",
+        "ortho/b.tif"
+      ],
+      "crs": "EPSG:2193"
+    }
+  },
+  "hub-raster-crs-preview-current": {
+    "type": "RasterCrsPreviewRequestDto",
+    "input": "{\"paths\":[\"ortho/a.tif\"]}",
+    "outcome": "bound",
+    "model": {
+      "paths": [
+        "ortho/a.tif"
+      ],
+      "crs": null
+    }
+  },
+  "hub-raster-crs-suggestions": {
+    "type": "RasterCrsSuggestionsRequestDto",
+    "input": "{\"paths\":[\"ortho/a.tif\",\"ortho/b.tif\"]}",
+    "outcome": "bound",
+    "model": {
+      "paths": [
+        "ortho/a.tif",
+        "ortho/b.tif"
+      ]
+    }
+  },
   "hub-mask-borders": {
     "type": "MaskBordersRequestDto",
     "input": "{\"path\":\"ortho.tif\",\"near\":15,\"white\":false,\"overwrite\":true}",
