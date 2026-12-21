@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace Registry.Ports.DroneDB;
@@ -205,4 +206,29 @@ public interface IDdbRaster
     /// it was); without it, libddb refuses it.
     /// </summary>
     void MaskBorders(string input, string output, int nearDist = 15, bool white = false, bool overwrite = false);
+
+    /// <summary>
+    /// Where the rasters <paramref name="paths"/> would be with the coordinate system <paramref name="crs"/>, or what
+    /// coordinate system they have now when it is null (<see cref="IDdbWrapper.PreviewRasterCrs"/>): libddb's JSON,
+    /// passed through. With no path and a <paramref name="crs"/> it only checks the text. Writes nothing.
+    /// </summary>
+    /// <exception cref="DdbInvalidArgumentsException">The text is not a coordinate system a raster can have.</exception>
+    /// <exception cref="DdbNotFoundException">A path is not in the index.</exception>
+    string PreviewRasterCrs(IReadOnlyList<string> paths, string? crs);
+
+    /// <summary>
+    /// The coordinate systems that the rasters <paramref name="paths"/> may have, with their evidence
+    /// (<see cref="IDdbWrapper.SuggestRasterCrs"/>): libddb's JSON, passed through.
+    /// </summary>
+    /// <exception cref="DdbNotFoundException">A path is not in the index.</exception>
+    string SuggestRasterCrs(IReadOnlyList<string> paths);
+
+    /// <summary>
+    /// Writes the coordinate system <paramref name="crs"/> into the raster at the dataset path <paramref name="path"/>
+    /// (<see cref="IDdbWrapper.SetRasterCrs"/>): the file is replaced in one rename, or not written when it has this
+    /// coordinate system already. The index is not changed: the caller indexes the file.
+    /// </summary>
+    /// <exception cref="DdbInvalidArgumentsException">The text is not a coordinate system a raster can have, or the file has no georeference or cannot be placed in it.</exception>
+    /// <exception cref="DdbCanceledException">The call was canceled.</exception>
+    RasterCrsChange SetRasterCrs(string path, string crs);
 }

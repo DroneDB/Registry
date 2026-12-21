@@ -108,7 +108,7 @@ public unsafe class LibddbContractTests : TestBase
 
     // fixtures/capabilities.json: entries of lists that only ever grow
     private static readonly string[] ErrorReasons = ["idleTimeout", "lowDiskSpace", "noSpaceOnDevice", "outputTooLarge"];
-    private static readonly string[] CancellableExports = ["DDBBuild", "DDBBuildEx", "DDBClipPointCloud", "DDBExportRaster2", "DDBExportSplatSpz", "DDBExportSplatTrainingData"];
+    private static readonly string[] CancellableExports = ["DDBBuild", "DDBBuildEx", "DDBClipPointCloud", "DDBExportRaster2", "DDBExportSplatSpz", "DDBExportSplatTrainingData", "DDBPreviewRasterCrs", "DDBSuggestRasterCrs", "DDBSetRasterCrs"];
 
     private static readonly NativeDdbWrapper DdbWrapper = new();
 

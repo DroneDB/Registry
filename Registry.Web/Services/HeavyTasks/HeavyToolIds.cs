@@ -20,4 +20,7 @@ public static class HeavyToolIds
 
     /// <summary>Mask Borders: the masked copy of a georaster (FR-PRC-12, D-013).</summary>
     public const string MaskBorders = "mask-borders";
+
+    /// <summary>Set Coordinate System: the coordinate system of GeoTIFF files, written into the files themselves.</summary>
+    public const string SetRasterCrs = "set-raster-crs";
 }

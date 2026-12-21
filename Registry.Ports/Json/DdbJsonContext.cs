@@ -35,6 +35,8 @@ namespace Registry.Ports.Json;
 [JsonSerializable(typeof(NormalizedEntryPath))]
 [JsonSerializable(typeof(PendingBuildInfo))]
 [JsonSerializable(typeof(RasterAnalysisOptions))]
+[JsonSerializable(typeof(RasterCrsChange))]
+[JsonSerializable(typeof(RasterCrsInfo))]
 [JsonSerializable(typeof(PointCloudClipResult))]
 [JsonSerializable(typeof(RescanResult))]
 [JsonSerializable(typeof(SplatSpzExport))]

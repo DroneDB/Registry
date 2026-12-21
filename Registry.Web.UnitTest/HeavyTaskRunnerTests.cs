@@ -424,6 +424,49 @@ public class HeavyTaskRunnerTests
         payload.TargetLabel.ShouldBe("→ ortho/black_masked.tif");
     }
 
+    // ---- Set Coordinate System: its files are its outputs, and it adds none ----
+
+    private static HeavyTaskSubmitRequest SubmitCrs(string crs, params string[] paths) =>
+        new(Org, Ds, "set-raster-crs", null, null, JsonSerializer.SerializeToElement(new { paths, crs }), false, "user", null);
+
+    private void CrsToolOver(params string[] files)
+    {
+        var ddb = new Mock<IDDB>();
+        foreach (var file in files)
+            ddb.Setup(d => d.GetEntry(file)).Returns(new Registry.Ports.DroneDB.Entry { Path = file, Type = EntryType.Image, Size = 10 });
+        _dataset = ddb.Object;
+        _tools["set-raster-crs"] = new SetRasterCrsTool(TestPaths.Policy, TestJobs.FileIndexer());
+    }
+
+    [Test]
+    public async Task ASecondCoordinateSystemForAFileAnUnfinishedTaskWrites_Is409()
+    {
+        CrsToolOver("ortho/a.tif", "ortho/b.tif");
+        ActiveTask("running", "set-raster-crs", "ortho/A.tif");
+
+        var ex = await Should.ThrowAsync<ConflictException>(() =>
+            Runner().SubmitAsync(SubmitCrs("EPSG:2113", "ortho/a.tif", "ortho/b.tif")));
+
+        ex.StatusCode.ShouldBe(409);
+        ex.Message.ShouldBe("Another task of this dataset that has not finished writes 'ortho/a.tif': " +
+                            "wait for it to end, or choose another output path.");
+        _enqueued.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task ACoordinateSystemForAnOwnerWithNoStorageLeft_IsQueued_WithItsFilesAndItsLabel()
+    {
+        CrsToolOver("ortho/a.tif", "ortho/b.tif");
+        OwnerHas(0);
+
+        await Runner().SubmitAsync(SubmitCrs("EPSG:2113", "ortho/a.tif", "ortho/b.tif"));
+
+        var payload = _enqueued.ShouldHaveSingleItem();
+        payload.ToolId.ShouldBe("set-raster-crs");
+        payload.OutputPathsJson.ShouldBe("[\"ortho/a.tif\",\"ortho/b.tif\"]");
+        payload.TargetLabel.ShouldBe("2 files");
+    }
+
     // ---- Quota ----
 
     [Test]

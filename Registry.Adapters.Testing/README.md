@@ -298,3 +298,8 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   pinned build): `capabilities` has `abi.minor` 20 with the same `symbols`; `Contract/README.md` has the 2.20.0 entry
   (models read without loading them, the glTF conversion in gdal-util, levels of detail of one size from Obj2Tiles
   1.13.0, bm3d 1.5.1). No other fixture or vector changed.
+* 2026-12-21: DroneDB `ae04a2f9b2e14f5be75ea64aab1ca76f9c39e376` (the v2.21.0 release, libddb 2.21.0, ABI 2.21, the
+  pinned build): `capabilities` has `abi.minor` 21 and `DDBPreviewRasterCrs`, `DDBSuggestRasterCrs` and `DDBSetRasterCrs`
+  in `symbols` and `cancellable`; the schemas `preview-raster-crs`, `suggest-raster-crs` and `set-raster-crs` and their
+  fixtures (two each) are new; `Contract/README.md` has the 2.20.1 and 2.21.0 entries (the coordinate system of
+  rasters). No other fixture or vector changed.

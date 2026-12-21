@@ -69,14 +69,18 @@ public sealed class TaskFileIndexer
         var queued = 0;
         var target = new BuildTarget(files.Ddb, files.Dataset, files.OrgSlug, files.DsSlug);
         var origin = BuildOrigin.ChildOf(files.ParentJobId);
-        foreach (var chunk in indexed.Chunk(ChunkSize))
+        // Files indexed again as they were are asked about by the names the caller gave: the index may not answer them
+        IReadOnlyList<string> queueable = files.OnlyUnbuilt ? paths : [.. indexed.Select(e => e.Path)];
+        foreach (var chunk in queueable.Chunk(ChunkSize))
         {
             ct.ThrowIfCancellationRequested();
-            queued += (await files.Builds.QueueBuildableAsync(target, [.. chunk.Select(e => e.Path)], origin, ct)).Count;
+            queued += (files.OnlyUnbuilt
+                ? await files.Builds.QueueUnbuiltAsync(target, chunk, origin, ct)
+                : await files.Builds.QueueBuildableAsync(target, chunk, origin, ct)).Count;
         }
 
         // Once for all the files (not per chunk): the builds that waited for one of them are due now
-        if (indexed.Count > 0)
+        if (queueable.Count > 0)
             await files.Builds.RetryPendingAsync(target);
 
         _logger.LogInformation("Enqueued {Count} build job(s) for {What} in {Org}/{Ds}",
@@ -110,7 +114,10 @@ public sealed class TaskFileIndexer
 /// <param name="What">What the files are, for the log ("extracted files").</param>
 /// <param name="ProgressFrom">Task progress when indexing starts.</param>
 /// <param name="ProgressTo">Task progress when the last file is indexed.</param>
+/// <param name="OnlyUnbuilt">Queue a build only for a file that has none (no artifacts and no build of it queued or
+/// running), as <see cref="BuildScheduler.QueueUnbuiltAsync"/> does: for files that were indexed again as they were,
+/// whose build is still good. By default every buildable file gets a build.</param>
 public sealed record TaskFiles(
     IDDB Ddb, DatasetKey Dataset, string OrgSlug, string DsSlug, IReadOnlyList<string> Paths,
     BuildScheduler Builds, string ParentJobId, string What,
-    double ProgressFrom = 0, double ProgressTo = 1);
+    double ProgressFrom = 0, double ProgressTo = 1, bool OnlyUnbuilt = false);

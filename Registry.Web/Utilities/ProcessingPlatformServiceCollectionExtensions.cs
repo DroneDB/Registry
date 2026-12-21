@@ -90,6 +90,7 @@ public static class ProcessingPlatformServiceCollectionExtensions
         services.AddSingleton<IHeavyTool, MergeMultispectralTool>();
         services.AddSingleton<IHeavyTool, AlignRasterTool>();
         services.AddSingleton<IHeavyTool, MaskBordersTool>();
+        services.AddSingleton<IHeavyTool, SetRasterCrsTool>();
         services.AddSingleton<IHeavyTool, RescanIndexTool>();
         services.AddSingleton<IHeavyTool, RescanEntriesTool>();
         services.AddSingleton<IHeavyTool, ArchiveExtractTool>();

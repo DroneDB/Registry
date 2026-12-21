@@ -516,6 +516,22 @@ GET /orgs/{orgSlug}/ds/{dsSlug}/raster-area-stats
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+POST /orgs/{orgSlug}/ds/{dsSlug}/raster-crs/preview
+  body application/json RasterCrsPreviewRequestDto
+  200
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  413 application/problem+json ProblemDetails
+POST /orgs/{orgSlug}/ds/{dsSlug}/raster-crs/suggestions
+  body application/json RasterCrsSuggestionsRequestDto
+  200
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  413 application/problem+json ProblemDetails
 GET /orgs/{orgSlug}/ds/{dsSlug}/raster-info
   200
   400 application/problem+json ProblemDetails
@@ -1490,6 +1506,8 @@ schema ProblemDetails { type:string, title:string, status:integer(int32), detail
 schema ProcessingNodeDto { id:string, title:string }
 schema ProcessingNodeStatusDto { id:string, reachable:boolean, version:string, engine:string, engineVersion:string, taskQueueCount:integer(int32), maxParallelTasks:integer(int32), errorMessage:string }
 schema PushInitResultDto { neededFiles:array<string>, neededMeta:array<string>, pullRequired:boolean, token:string, datasetId:string }
+schema RasterCrsPreviewRequestDto { paths:array<string>, crs:string }
+schema RasterCrsSuggestionsRequestDto { paths:array<string> }
 schema RasterProfileRequestDto { path:string, lineString:string, samples:integer(int32), nodata:number(double), formula:string }
 schema RemoteImportJobDto { jobId:string, statusUrl:string }
 schema RemoteImportStatusDto { jobId:string, state:string, result:ImportResultDto, error:string }
