@@ -110,6 +110,7 @@ GET /orgs/{orgSlug}/ds/{dsSlug}/tasks -> none [open] @ TasksController.List
 POST /orgs/{orgSlug}/ds/{dsSlug}/tasks -> none [open] @ TasksController.Submit
 POST /orgs/{orgSlug}/ds/{dsSlug}/tasks/clear -> none [open] @ TasksController.Clear
 GET /orgs/{orgSlug}/ds/{dsSlug}/tasks/events -> none [open] @ TasksController.Events
+POST /orgs/{orgSlug}/ds/{dsSlug}/tasks/photogrammetry/preview -> none [open] @ PhotogrammetryController.Preview
 GET /orgs/{orgSlug}/ds/{dsSlug}/tasks/tools -> none [open] @ TasksController.GetTools
 DELETE /orgs/{orgSlug}/ds/{dsSlug}/tasks/{id} -> none [open] @ TasksController.Cancel
 GET /orgs/{orgSlug}/ds/{dsSlug}/tasks/{id} -> none [open] @ TasksController.GetStatus

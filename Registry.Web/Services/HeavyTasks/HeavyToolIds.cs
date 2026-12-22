@@ -9,6 +9,9 @@ public static class HeavyToolIds
     /// <summary>Dataset build tool (matches the JobIndex.ToolId default).</summary>
     public const string Build = "build";
 
+    /// <summary>Remote photogrammetry tool.</summary>
+    public const string Photogrammetry = "photogrammetry";
+
     /// <summary>Index rescan tool.</summary>
     public const string RescanIndex = "rescan-index";
 

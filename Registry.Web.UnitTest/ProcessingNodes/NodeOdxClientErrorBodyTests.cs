@@ -64,7 +64,7 @@ public class NodeOdxClientErrorBodyTests
         {
             // On a thread of its own: the stub answers at once, so the call would otherwise run to its end before the wait
             var ex = await Should.ThrowAsync<InvalidOperationException>(async () =>
-                await Task.Run(() => NodeClients.Over(handler).CreateTaskAsync(Node, "t", [image], null, CancellationToken.None))
+                await Task.Run(() => NodeClients.Over(handler).CreateTaskAsync(Node, "t", [image], null, null, CancellationToken.None))
                     .WaitAsync(TimeSpan.FromSeconds(20)));
 
             ex.Message.ShouldStartWith("NodeODX task/new failed (500): ");

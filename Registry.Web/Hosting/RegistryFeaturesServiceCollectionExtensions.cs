@@ -13,6 +13,7 @@ using Registry.Web.Services.Configuration;
 using Registry.Web.Services.Datasets;
 using Registry.Web.Services.Features;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Services.HeavyTasks.Photogrammetry;
 using Registry.Web.Services.Import;
 using Registry.Web.Services.Initialization;
 using Registry.Web.Services.Maintenance;
@@ -106,6 +107,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<AdminTasksManager>();
         services.AddScoped<ITasksManager, TasksManager>();
         services.AddScoped<TaskSubmission>();
+        services.AddScoped<PhotogrammetryPreviewService>();
         services.AddScoped<TaskHistory>();
         services.AddScoped<BuildTaskWaits>();
         services.AddScoped<BuildTurns>();

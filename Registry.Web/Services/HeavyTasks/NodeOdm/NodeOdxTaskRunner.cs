@@ -41,7 +41,8 @@ public sealed partial class NodeOdxTaskRunner
     }
 
     /// <summary>
-    /// Runs <paramref name="imagePaths"/> on <paramref name="node"/> to the end, reporting the node's progress and log,
+    /// Runs <paramref name="filePaths"/>, of which <paramref name="imageCount"/> are photos, on <paramref name="node"/> to
+    /// the end, reporting the upload and the node's progress and log,
     /// and returns the result bundle (<c>all.zip</c>) as a scratch file: the caller disposes it when done. The task
     /// is canceled on the node when <paramref name="ct"/> is, and removed from it once the bundle is downloaded, or when
     /// it failed or was canceled (unless <see cref="ProcessingPlatformSettings.KeepFailedNodeTasks"/>; FR-PRC-36): the
@@ -52,28 +53,29 @@ public sealed partial class NodeOdxTaskRunner
     /// <exception cref="TimeoutException">The node did not answer a request in time, or could not be reached for longer than
     /// the request timeout (not a cancel: the node task stays).</exception>
     /// <exception cref="OperationCanceledException">The task was canceled (here or on the node).</exception>
-    public async Task<ScratchFile> RunAsync(NodeOdxEndpoint node, string taskName, IReadOnlyList<string> imagePaths,
-        string? optionsJson, IProgress<HeavyToolProgress> progress, CancellationToken ct)
+    public async Task<ScratchFile> RunAsync(NodeOdxEndpoint node, string taskName, IReadOnlyList<string> filePaths,
+        int imageCount, string? optionsJson, IProgress<HeavyToolProgress> progress, CancellationToken ct)
     {
         // Before anything is uploaded: a task over the node's cap would only fail there, after the whole upload
-        await EnsureWithinImageLimitAsync(node, imagePaths.Count, ct);
+        await EnsureWithinImageLimitAsync(node, imageCount, ct);
 
         progress.Report(new HeavyToolProgress(0, "submitting",
-            LogChunk: $"Submitting {imagePaths.Count} images to NodeODX node '{node.Id}'"));
+            LogChunk: $"Submitting {Describe(filePaths.Count, imageCount)} to NodeODX node '{node.Id}'"));
 
+        var upload = new UploadReport(progress);
         string uuid;
         try
         {
-            uuid = await _client.CreateTaskAsync(node, taskName, imagePaths, optionsJson, ct);
+            uuid = await _client.CreateTaskAsync(node, taskName, filePaths, optionsJson, upload, ct);
         }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw NoAnswer(node, ex);
+            throw NoAnswer(node);
         }
-        progress.Report(new HeavyToolProgress(0, "queued", LogChunk: $"NodeODX task created: {uuid}",
+        progress.Report(new HeavyToolProgress(upload.Fraction, "queued", LogChunk: $"NodeODX task created: {uuid}",
             WaitingForNode: true));
 
-        var poll = new PollState();
+        var poll = new PollState { Fraction = upload.Fraction };
         try
         {
             await PollUntilDoneAsync(node, uuid, poll, progress, ct);
@@ -92,10 +94,10 @@ public sealed partial class NodeOdxTaskRunner
             await RemoveUnlessKeptAsync(node, uuid);
             throw;
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException)
         {
             // A request of the node timed out: a failure, not a cancel. The node task is left as it is
-            throw NoAnswer(node, ex);
+            throw NoAnswer(node);
         }
         catch (NodeTaskFailedException)
         {
@@ -112,9 +114,9 @@ public sealed partial class NodeOdxTaskRunner
             {
                 await _client.DownloadAssetAsync(node, uuid, "all.zip", bundle.Path, ct);
             }
-            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw NoAnswer(node, ex);
+                throw NoAnswer(node);
             }
 
             var info = new FileInfo(bundle.Path);
@@ -134,6 +136,37 @@ public sealed partial class NodeOdxTaskRunner
         }
     }
 
+    private static string Describe(int files, int images) => (files - images) switch
+    {
+        0 => $"{images} images",
+        1 => $"{images} images and 1 other file",
+        var others => $"{images} images and {others} other files"
+    };
+
+    /// <summary>
+    /// The upload in the progress of the task: the first part of the bar, and a log line each tenth of the bytes. Reported
+    /// on the thread that sends.
+    /// </summary>
+    private sealed class UploadReport(IProgress<HeavyToolProgress> progress) : IProgress<NodeOdxUploadProgress>
+    {
+        private const double Share = 0.05;
+        private const int Steps = 10;
+        private int _step;
+
+        public double Fraction => Share * _step / Steps;
+
+        public void Report(NodeOdxUploadProgress value)
+        {
+            var step = value.TotalBytes > 0 ? (int)(value.SentBytes * Steps / value.TotalBytes) : 0;
+            if (step <= _step)
+                return;
+
+            _step = step;
+            progress.Report(new HeavyToolProgress(Fraction, "submitting",
+                LogChunk: $"Uploaded {step * 100 / Steps}% of {CommonUtils.GetBytesReadable(value.TotalBytes)}"));
+        }
+    }
+
     // The cap on the images of a task: the node's own, asked here once per run, else the configured one. A node that does not
     // answer /info is not a refusal: the upload that follows fails by itself, with the reason of the node
     private async Task EnsureWithinImageLimitAsync(NodeOdxEndpoint node, int imageCount, CancellationToken ct)
@@ -148,9 +181,14 @@ public sealed partial class NodeOdxTaskRunner
     /// <summary>The node says its task was canceled (there, not here): the run ends canceled.</summary>
     private sealed class NodeTaskCanceledException(string message) : OperationCanceledException(message);
 
-    /// <summary>A request of the node timed out (<see cref="System.Net.Http.HttpClient.Timeout"/>): the run fails.</summary>
-    private static TimeoutException NoAnswer(NodeOdxEndpoint node, Exception inner) =>
-        new($"NodeODX node '{node.Id}' did not answer in time.", inner);
+    /// <summary>
+    /// A request of the node timed out (<see cref="System.Net.Http.HttpClient.Timeout"/>): the run fails. The failure of the
+    /// request is not kept inside, because the user is shown the innermost message.
+    /// </summary>
+    /// <param name="node">The node that did not answer.</param>
+    /// <param name="reason">Why it could not be reached, when a request failed and did not just take too long.</param>
+    private static TimeoutException NoAnswer(NodeOdxEndpoint node, string? reason = null) =>
+        new($"NodeODX node '{node.Id}' did not answer in time{(reason is null ? string.Empty : $" ({reason})")}.");
 
     /// <summary>Where the poll of a run is: the output lines read so far, and the last progress reported.</summary>
     private sealed class PollState
@@ -200,7 +238,8 @@ public sealed partial class NodeOdxTaskRunner
         var stage = (string?)null;
         var stageIndex = -1;
         double? lastNodeProgress = null;
-        var reported = 0.0;
+        // The node's run starts where the upload left the bar
+        var reported = poll.Fraction / 0.95;
         var unreachable = new Unreachable();
         while (true)
         {
@@ -219,11 +258,12 @@ public sealed partial class NodeOdxTaskRunner
                 // hours behind it: the poll goes on with growing waits until the node has been unreachable for longer
                 // than a request may take, which fails the run as a request that timed out does
                 var wait = unreachable.Failed(_time, _pollInterval, _maxBackoff);
+                var reason = NodeTokenScrubber.Scrub(ex.Message, node.Token);
                 if (_time.GetElapsedTime(unreachable.Since) >= _unreachableLimit)
-                    throw NoAnswer(node, ex);
+                    throw NoAnswer(node, reason);
 
                 progress.Report(new HeavyToolProgress(poll.Fraction, poll.Phase, LogChunk:
-                    $"NodeODX node '{node.Id}' did not answer ({NodeTokenScrubber.Scrub(ex.Message, node.Token)}); trying again in {wait.TotalSeconds:0} s"));
+                    $"NodeODX node '{node.Id}' did not answer ({reason}); trying again in {wait.TotalSeconds:0} s"));
                 await Task.Delay(wait, _time, ct);
                 continue;
             }

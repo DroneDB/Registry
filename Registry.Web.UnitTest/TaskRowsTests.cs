@@ -728,7 +728,7 @@ public class TaskRowsTests
     {
         var client = new Mock<INodeOdxClient>();
         client.Setup(c => c.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), "run", It.IsAny<System.Collections.Generic.IReadOnlyList<string>>(),
-            null, It.IsAny<CancellationToken>())).ReturnsAsync("uuid-1");
+            null, It.IsAny<IProgress<NodeOdxUploadProgress>?>(), It.IsAny<CancellationToken>())).ReturnsAsync("uuid-1");
         client.SetupSequence(c => c.GetTaskInfoAsync(It.IsAny<NodeOdxEndpoint>(), "uuid-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new NodeOdxTaskInfo("uuid-1", NodeOdxTaskStatusCode.Queued, null, 0, 2))
             .ReturnsAsync(new NodeOdxTaskInfo("uuid-1", NodeOdxTaskStatusCode.Running, null, 10, 2))
@@ -746,7 +746,7 @@ public class TaskRowsTests
         var runner = new NodeOdxTaskRunner(client.Object, TestScratch.Provider, platform);
         var reports = new Reports();
 
-        using (await runner.RunAsync(new NodeOdxEndpoint("n1", "http://node", null, null), "run", ["a.jpg", "b.jpg"],
+        using (await runner.RunAsync(new NodeOdxEndpoint("n1", "http://node", null, null), "run", ["a.jpg", "b.jpg"], 2,
                    null, reports, CancellationToken.None))
         {
         }
@@ -763,7 +763,7 @@ public class TaskRowsTests
     [Test]
     public void APhotogrammetryRun_IsLabelledByItsName_Folder_Output_AndProfile()
     {
-        var tool = new PhotogrammetryTool(null!, null!, null!, TestPaths.Policy);
+        var tool = new PhotogrammetryTool(null!, null!, null!, TestPaths.Policy, TestPhotogrammetry.Sources);
 
         tool.Label(Request("photogrammetry", null, new
         {

@@ -20,6 +20,7 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Datasets;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Services.HeavyTasks.Photogrammetry;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -29,7 +30,8 @@ namespace Registry.Web.Services.HeavyTasks.Tools;
 
 /// <summary>
 /// Remote photogrammetry tool backed by a NodeODX (OpenDroneMap) processing node.
-/// Collects the dataset's images, submits them to NodeODX, streams progress/log,
+/// Collects the files of the source (the selection, or the images of a folder), submits them to NodeODX, streams
+/// progress/log,
 /// downloads the result bundle (<c>all.zip</c>) and extracts it directly into the
 /// dataset (or into a newly created dataset). Extracted files are indexed and
 /// per-file build jobs are enqueued automatically. No downloadable artifact is produced.
@@ -38,7 +40,7 @@ namespace Registry.Web.Services.HeavyTasks.Tools;
 public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parameters>
 {
     /// <summary>The tool's parameters as the request carries them (absent or ill-typed: null).</summary>
-    public sealed record Parameters(string? NodeId, string? Folder, List<string>? Images, bool? CreateNewDataset, string? DestPath, string? NewDatasetName, string? NewDatasetOrgSlug, string? NewDatasetVisibility, string? Name, string? Options, string? Profile = null);
+    public sealed record Parameters(string? NodeId, string? Folder, List<string>? Images, bool? CreateNewDataset, string? DestPath, string? NewDatasetName, string? NewDatasetOrgSlug, string? NewDatasetVisibility, string? Name, string? Options, string? Profile = null, JsonElement? Paths = null, JsonElement? Exclude = null);
 
     protected override Parameters ReadParams(ToolParameters p) => new(
         p.Text("nodeId"),
@@ -51,7 +53,10 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         p.Text("newDatasetVisibility"),
         p.Text("name"),
         p.RawArray("options"),
-        p.Text("profile"));
+        p.Text("profile"),
+        // Raw: a value of the wrong kind is refused, never read as absent (the whole dataset would be sent)
+        p.Value("paths"),
+        p.Value("exclude"));
 
     private static readonly JsonDocument Schema = JsonDocument.Parse(
         """
@@ -59,8 +64,10 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "properties": {
-            "folder": { "type": ["string", "null"], "description": "Dataset folder to scan for images (default: whole dataset)." },
-            "images": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Explicit list of image entry paths." },
+            "paths": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Files and folders to send, of any type (\"\" = whole dataset). Cannot be combined with folder or images." },
+            "exclude": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Files and folders left out of paths; the nearest listed folder of a file decides." },
+            "folder": { "type": ["string", "null"], "description": "Without paths: dataset folder whose images are sent (default: whole dataset)." },
+            "images": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Without paths: explicit list of image entry paths." },
             "nodeId": { "type": ["string", "null"], "description": "Target NodeODX node id (default: first configured)." },
             "name": { "type": ["string", "null"], "description": "Task name shown on the node." },
             "profile": { "type": ["string", "null"], "description": "Name of the processing profile the options come from, shown in the task's label." },
@@ -82,28 +89,32 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
     private readonly PhotogrammetryResultsImport _results;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DatasetPathPolicy _paths;
+    private readonly PhotogrammetrySourceResolver _sources;
     private readonly ILogger<PhotogrammetryTool> _log;
 
     /// <param name="node">Runs the task on a NodeODX node and downloads its result bundle.</param>
     /// <param name="results">Extracts the result bundle into the target dataset and indexes it.</param>
     /// <param name="scopeFactory">Resolves the scoped services of a dataset the results go into.</param>
-    /// <param name="paths">The dataset path rule (image folder, destination folder).</param>
+    /// <param name="paths">The dataset path rule (source, destination folder).</param>
+    /// <param name="sources">Lists the files of a source.</param>
     /// <param name="log">The log of the tool.</param>
     public PhotogrammetryTool(
         NodeOdxTaskRunner node,
         PhotogrammetryResultsImport results,
         IServiceScopeFactory scopeFactory,
         DatasetPathPolicy paths,
+        PhotogrammetrySourceResolver sources,
         ILogger<PhotogrammetryTool>? log = null)
     {
         _log = log ?? NullLogger<PhotogrammetryTool>.Instance;
         _node = node;
         _paths = paths;
+        _sources = sources;
         _results = results;
         _scopeFactory = scopeFactory;
     }
 
-    public override string Id => "photogrammetry";
+    public override string Id => HeavyToolIds.Photogrammetry;
     public override string Version => "2";
     public override string Title => "Photogrammetry (NodeODX)";
     public override HeavyToolPermission RequiredAccess => HeavyToolPermission.Write;
@@ -114,13 +125,14 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
     public override JsonDocument InputSchema => Schema;
 
     /// <summary>
-    /// The label of a run, so that runs can be told apart in the task lists (FR-PRC-22): the task name, the image
-    /// folder (or the number of images), the output and the profile, as in
+    /// The label of a run, so that runs can be told apart in the task lists (FR-PRC-22): the task name, the source (the
+    /// selected paths, the image folder or the number of images), the output and the profile, as in
     /// "limit-1 · images/ → photogrammetry_output (Fast Orthophoto)".
     /// </summary>
     protected override string? Label(Parameters p)
     {
-        var source = !string.IsNullOrWhiteSpace(p.Folder) ? p.Folder.Trim().TrimEnd('/') + "/"
+        var source = p.Paths is { ValueKind: JsonValueKind.Array } selected ? SelectionLabel(selected)
+            : !string.IsNullOrWhiteSpace(p.Folder) ? p.Folder.Trim().TrimEnd('/') + "/"
             : p.Images is { Count: > 0 } images ? $"{images.Count} images" : null;
         var head = string.Join(" \u00b7 ",
             new[] { p.Name?.Trim(), source }.Where(part => !string.IsNullOrEmpty(part)));
@@ -131,6 +143,23 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         if (!string.IsNullOrWhiteSpace(p.Profile))
             label = $"{label} ({p.Profile.Trim()})".Trim();
         return string.IsNullOrWhiteSpace(label) ? null : label;
+    }
+
+    // The first selected paths, folders first (their stored spelling ends with '/'), and how many more there are. The
+    // root is the whole dataset, which the label does not name
+    private static string? SelectionLabel(JsonElement paths)
+    {
+        const int Shown = 3;
+
+        var selected = paths.EnumerateArray()
+            .Where(path => path.ValueKind == JsonValueKind.String)
+            .Select(path => path.GetString()!)
+            .ToList();
+        if (selected.Contains(string.Empty))
+            return null;
+
+        var label = string.Join(", ", selected.OrderByDescending(path => path.EndsWith('/')).Take(Shown));
+        return selected.Count > Shown ? $"{label} +{selected.Count - Shown} more" : label;
     }
 
     /// <summary>
@@ -151,9 +180,12 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
     /// canonical form, is written into the stored parameters (a request without parameters gets an object), so the worker
     /// and a retry run on the same node and never pick another by default; the node is kept in the task's record as it is now
     /// (<see cref="HeavyToolSubmission.Node"/>), so the history outlives the node. Nothing is dialed: a node whose last check
-    /// found its token rejected, or whose URL the rules of the Hub refuse, is refused here.
+    /// found its token rejected, or whose URL the rules of the Hub refuse, is refused here. A selection (<c>paths</c>,
+    /// <c>exclude</c>) is stored normalized, deduplicated and sorted, a folder with a trailing '/' (which the label shows),
+    /// so that two submits of the same selection are the same request.
     /// </summary>
-    /// <exception cref="ArgumentException">The parameters carry an address or a token for the node.</exception>
+    /// <exception cref="ArgumentException">The parameters carry an address or a token for the node, or the selection is
+    /// malformed.</exception>
     public override async Task<HeavyToolSubmission> PrepareSubmitAsync(HeavyToolRequest request,
         IHeavyToolValidationContext ctx, CancellationToken ct)
     {
@@ -163,19 +195,54 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
                 if (EndpointMembers.Contains(member.Name, StringComparer.OrdinalIgnoreCase))
                     throw new ArgumentException($"'{member.Name}' is not a parameter of this tool: the node is named by its id.");
 
-        var node = await ResolveNodeAsync(request, Params(request).NodeId, NodeUse.Submit, ctx, ct);
-        return new HeavyToolSubmission(request with { Params = WithNodeId(request.Params, node.Id) }, node.Record);
+        var args = Params(request);
+        var selection = SelectionOf(request, args);
+        var node = await ResolveNodeAsync(request, args.NodeId, NodeUse.Submit, ctx, ct);
+        return new HeavyToolSubmission(request with { Params = Settled(request.Params, node.Id, selection, ctx.Ddb) },
+            node.Record);
     }
 
-    // The parameters of the request with "nodeId" set; the others are kept as they are. Parameters that are not an object
-    // (absent, null, another kind) carry no parameter to keep
-    private static JsonElement WithNodeId(JsonElement prms, string nodeId)
+    // The selection of the request; null when it names a folder, images or nothing. Refused when it comes with another way
+    // of naming the source
+    private PhotogrammetrySelection? SelectionOf(HeavyToolRequest request, Parameters args)
+    {
+        var selection = PhotogrammetrySelection.Parse(_paths, args.Paths, args.Exclude);
+        if (selection == null)
+            return null;
+
+        var raw = new ToolParameters(request.Params);
+        if (raw.Value("folder") != null || raw.Value("images") != null || !string.IsNullOrEmpty(request.Path))
+            throw new ArgumentException("'paths' cannot be used with 'folder', 'images' or a task path.");
+
+        return selection;
+    }
+
+    // The parameters of the request with "nodeId" set and the selection in its stored form; the others are kept as they
+    // are. Parameters that are not an object (absent, null, another kind) carry no parameter to keep
+    private static JsonElement Settled(JsonElement prms, string nodeId, PhotogrammetrySelection? selection, IDDB ddb)
     {
         var members = new JsonObject();
         if (prms.ValueKind == JsonValueKind.Object)
             foreach (var member in prms.EnumerateObject())
                 members[member.Name] = JsonNode.Parse(member.Value.GetRawText());
         members["nodeId"] = nodeId;
+
+        if (selection != null)
+        {
+            var listing = PhotogrammetryListing.Read(ddb);
+            JsonArray Stored(IEnumerable<string> paths) =>
+            [
+                .. paths.Select(path => (JsonNode?)JsonValue.Create(
+                    path.Length > 0 && listing.IsFolder(path) ? path + "/" : path))
+            ];
+
+            members["paths"] = Stored(selection.Paths);
+            // Nothing left out is the same request whether it says so or not
+            members.Remove("exclude");
+            if (selection.Exclude.Count > 0)
+                members["exclude"] = Stored(selection.Exclude);
+        }
+
         return JsonSerializer.SerializeToElement(members);
     }
 
@@ -199,6 +266,8 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         // rooted paths and traversal so a clean dataset-relative path is required.
         _paths.NormalizeFolder(args.Folder);
 
+        var selection = SelectionOf(request, args);
+
         // Validate explicit image list before collecting.
         var explicitImages = args.Images;
         if (explicitImages is { Count: > 0 })
@@ -209,13 +278,13 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
                     $"The following image paths do not exist in the dataset: {string.Join(", ", missing.Select(p => $"'{p}'"))}");
         }
 
-        var images = CollectImageEntries(request, args, ctx.Ddb);
-        if (images.Count < 2)
-            throw new ArgumentException("Photogrammetry requires at least 2 images.");
+        var source = SourceOf(request, args, selection, ctx.Ddb);
+        if (TooFew(selection, source) is { } refusal)
+            throw new ArgumentException(refusal);
 
         // The cap the operator configured for the node, the only one known without asking the node (a submit never dials
         // it): the task is refused here, before it is queued. The node's own answer is read when the task starts
-        NodeImageLimit.EnsureWithin(images.Count, node.Endpoint.MaxImages);
+        NodeImageLimit.EnsureWithin(source.ImageCount, node.Endpoint.MaxImages);
 
         // Validate output destination parameters.
         var createNewDataset = args.CreateNewDataset ?? false;
@@ -318,8 +387,7 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         long? estimate = null;
         try
         {
-            var images = CollectImageEntries(request, args, ctx.Ddb);
-            var inputBytes = images.Sum(e => Math.Max(0, e.Size));
+            var inputBytes = SourceOf(request, args, SelectionOf(request, args), ctx.Ddb).ImageBytes;
             // ODM products (ortho + DSM/DTM + point cloud + model) are typically a
             // fraction of the raw image payload; rough upper-bound heuristic.
             if (inputBytes > 0) estimate = (long)(inputBytes * 0.75);
@@ -346,16 +414,19 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
         // parameters named one) runs on the first server-token node, as it always did
         var node = await ResolveNodeAsync(request, args.NodeId, NodeUse.Run, ctx, ct);
 
-        var entries = CollectImageEntries(request, args, ctx.Ddb);
-        if (entries.Count < 2)
-            throw new InvalidOperationException("Photogrammetry requires at least 2 images.");
+        var selection = SelectionOf(request, args);
+        var source = SourceOf(request, args, selection, ctx.Ddb);
+        if (TooFew(selection, source) is { } refusal)
+            throw new InvalidOperationException(refusal);
 
-        var imagePaths = entries.Select(e => ctx.Ddb.GetLocalPath(e.Path)).ToList();
+        // Before anything is uploaded
+        var files = _sources.LocalFiles(ctx.Ddb, source);
         var taskName = args.Name ?? $"{request.OrgSlug}/{request.DsSlug}";
         var optionsJson = args.Options;
 
         // Submit, follow the node, download the result bundle (deleted at the end)
-        using var bundle = await _node.RunAsync(node.Endpoint, taskName, imagePaths, optionsJson, progress, ct);
+        using var bundle = await _node.RunAsync(node.Endpoint, taskName, files, source.ImageCount, optionsJson,
+            progress, ct);
         var tempZipPath = bundle.Path;
         await MarkNodeVerifiedAsync(request.OrgSlug, ctx.RequesterId, node);
 
@@ -467,28 +538,16 @@ public sealed class PhotogrammetryTool : HeavyToolBase<PhotogrammetryTool.Parame
                 node.Id, orgSlug));
     }
 
-    private List<Entry> CollectImageEntries(HeavyToolRequest request, Parameters args, IDDB ddb)
-    {
-        var explicitImages = args.Images;
-        IEnumerable<Entry> entries;
+    private PhotogrammetrySource SourceOf(HeavyToolRequest request, Parameters args, PhotogrammetrySelection? selection,
+        IDDB ddb) =>
+        selection != null
+            ? _sources.Resolve(ddb, selection)
+            : _sources.Resolve(ddb, args.Folder, args.Images, request.Path);
 
-        if (explicitImages is { Count: > 0 })
-        {
-            entries = explicitImages
-                .Select(p => ddb.GetEntry(_paths.Normalize(p)))
-                .Where(e => e is not null)
-                .Select(e => e!);
-        }
-        else
-        {
-            var folder = _paths.NormalizeFolder(args.Folder ?? request.Path);
-            entries = ddb.Find(EntryQuery.OfTypes(folder, EntryType.Image, EntryType.GeoImage));
-        }
-
-        return
-        [
-            .. entries
-                .Where(e => e.Type is EntryType.Image or EntryType.GeoImage)
-        ];
-    }
+    // Why the source cannot be run, or null. A selection is what the user chose: only an empty one is refused. A folder or
+    // a list of images keeps the minimum of two
+    private static string? TooFew(PhotogrammetrySelection? selection, PhotogrammetrySource source) =>
+        selection != null
+            ? source.Files.Count == 0 ? "The selected source has no file to send." : null
+            : source.ImageCount < 2 ? "Photogrammetry requires at least 2 images." : null;
 }

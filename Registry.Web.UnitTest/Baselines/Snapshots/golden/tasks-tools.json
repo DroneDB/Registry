@@ -234,12 +234,32 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "paths": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Files and folders to send, of any type (\"\" = whole dataset). Cannot be combined with folder or images."
+          },
+          "exclude": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Files and folders left out of paths; the nearest listed folder of a file decides."
+          },
           "folder": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Dataset folder to scan for images (default: whole dataset)."
+            "description": "Without paths: dataset folder whose images are sent (default: whole dataset)."
           },
           "images": {
             "type": [
@@ -249,7 +269,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Explicit list of image entry paths."
+            "description": "Without paths: explicit list of image entry paths."
           },
           "nodeId": {
             "type": [

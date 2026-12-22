@@ -131,7 +131,7 @@ public class NodeOdxGuardedClientTests
                 HttpStatusCode.TemporaryRedirect));
 
             await Should.ThrowAsync<NodeOdxRefusedException>(async () => await NodeClients.Over(handler)
-                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], "[]", CancellationToken.None));
+                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], "[]", null, CancellationToken.None));
 
             handler.Urls.Count.ShouldBe(1);
             handler.Methods.ShouldBe([HttpMethod.Post]);
@@ -215,7 +215,7 @@ public class NodeOdxGuardedClientTests
                 $"Cannot POST /task/new?token={Token} for {Token}", HttpStatusCode.BadRequest));
 
             var ex = await Should.ThrowAsync<InvalidOperationException>(async () => await NodeClients.Over(handler)
-                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], null, CancellationToken.None));
+                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], null, null, CancellationToken.None));
 
             ex.Message.ShouldStartWith("NodeODX task/new failed (400): ");
             ex.Message.ShouldNotContain(Token);
@@ -237,7 +237,7 @@ public class NodeOdxGuardedClientTests
             var handler = new StubNodeHandler(_ => StubNodeHandler.Json($$"""{"error":"bad token {{Token}}"}"""));
 
             var ex = await Should.ThrowAsync<InvalidOperationException>(async () => await NodeClients.Over(handler)
-                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], null, CancellationToken.None));
+                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], null, null, CancellationToken.None));
 
             ex.Message.ShouldContain("NodeODX rejected the task: bad token");
             ex.Message.ShouldNotContain(Token);

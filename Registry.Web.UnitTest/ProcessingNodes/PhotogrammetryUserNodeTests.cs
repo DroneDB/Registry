@@ -95,6 +95,7 @@ public sealed class PhotogrammetryUserNodeTests
         }
 
         _imageCount = 2;
+        _files = [];
         _protector = new CountingProtector();
         _node = new Mock<INodeOdxClient>();
         _storage = new InMemoryStorage();
@@ -159,11 +160,15 @@ public sealed class PhotogrammetryUserNodeTests
         var results = new PhotogrammetryResultsImport(TestArchives.Extractor(new SharpCompressArchiveExtractor()),
             TestJobs.FileIndexer(), TestSettings.Options<ImportSettings>(MsOptions.Create(appSettings)), platform,
             new Registry.Adapters.FileSystem());
-        return new PhotogrammetryTool(runner, results, provider.GetRequiredService<IServiceScopeFactory>(), TestPaths.Policy);
+        return new PhotogrammetryTool(runner, results, provider.GetRequiredService<IServiceScopeFactory>(), TestPaths.Policy,
+            TestPhotogrammetry.Sources);
     }
 
     // How many images the dataset has: two, unless a test of the cap on images says otherwise
     private int _imageCount = 2;
+
+    // The entries of the dataset a selection is resolved over (paths); a path ending in .jpg is an image
+    private string[] _files = [];
 
     private Mock<IDDB> SourceDdb(string folder)
     {
@@ -172,7 +177,13 @@ public sealed class PhotogrammetryUserNodeTests
         var images = Enumerable.Range(0, _imageCount).Select(i => $"img{i}.jpg")
             .Select(p => new Registry.Ports.DroneDB.Entry { Path = p, Type = EntryType.Image, Size = 100 }).ToList();
         source.Setup(d => d.Find(It.IsAny<EntryQuery>())).Returns(images);
+        TestPhotogrammetry.WriteFiles(Path.Combine(folder, "source"), images.Select(e => e.Path));
         source.Setup(d => d.GetLocalPath(It.IsAny<string>())).Returns<string>(p => Path.Combine(folder, "source", p));
+        source.Setup(d => d.FindSummaries(It.IsAny<EntryQuery>())).Returns([
+            .. _files.Select(p => new EntrySummary
+                { Path = p, Type = p.EndsWith(".jpg", StringComparison.Ordinal) ? EntryType.Image : EntryType.Generic, Size = 100 })
+        ]);
+        TestPhotogrammetry.WriteFiles(Path.Combine(folder, "source"), _files);
         // The results of a run are indexed as they are written
         source.Setup(d => d.AddRawBatch(It.IsAny<IReadOnlyList<string>>())).Returns([]);
         return source;
@@ -542,6 +553,121 @@ public sealed class PhotogrammetryUserNodeTests
         ex.Message.ShouldBe($"NodeODX node '{gone}' is not configured.");
     }
 
+    // ---- A selection of files and folders (paths) ----
+
+    private static readonly string[] ImagesAndControlFile = ["images", "gcp_list.txt"];
+    private static readonly string[] SameSelectionOtherwiseSpelled = ["/gcp_list.txt", "images/", "images"];
+    private static readonly string[] StoredSelection = ["gcp_list.txt", "images/"];
+    private static readonly string[] ImagesFolder = ["images"];
+    private static readonly string[] OneImage = ["images/a.jpg"];
+    private static readonly string[] WholeDataset = [""];
+    private static readonly string[] OnlyNotes = ["notes.json"];
+    private static readonly string[] PhotoControlAndCameras = ["images/", "gcp_list.txt", "cameras.json"];
+    private static readonly string[] SentNames = ["cameras.json", "gcp_list.txt", "a.jpg"];
+
+    [Test]
+    public async Task ASelection_IsStoredNormalizedAndSorted_SoItsOrderDoesNotChangeTheHash()
+    {
+        _files = ["images/a.jpg", "gcp_list.txt", "notes.txt"];
+        var settings = Settings();
+        var runner = Runner(Tool(settings), settings);
+
+        await runner.SubmitAsync(Submit(new
+            { paths = ImagesAndControlFile, exclude = Array.Empty<string>(), destPath = "results" }));
+        await runner.SubmitAsync(Submit(new
+            { paths = SameSelectionOtherwiseSpelled, destPath = "results" }));
+
+        _enqueued.Count.ShouldBe(2);
+        _enqueued[1].Payload.RequestHash.ShouldBe(_enqueued[0].Payload.RequestHash);
+        var stored = JsonSerializer.Deserialize<HeavyToolRequest>(_enqueued[0].RequestJson)!.Params;
+        stored.GetProperty("paths").EnumerateArray().Select(p => p.GetString()).ShouldBe(StoredSelection);
+        stored.TryGetProperty("exclude", out _).ShouldBeFalse();
+        _enqueued[0].Payload.TargetLabel.ShouldBe("images/, gcp_list.txt \u2192 results");
+    }
+
+    [TestCase("folder")]
+    [TestCase("images")]
+    public async Task ASelectionWithAFolderOrImages_IsRefused_AndNothingIsQueued(string other)
+    {
+        _files = ["images/a.jpg"];
+        var settings = Settings();
+        var parameters = new Dictionary<string, object>
+        {
+            ["paths"] = ImagesFolder, ["destPath"] = "results",
+            [other] = other == "images" ? OneImage : "images"
+        };
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            Runner(Tool(settings), settings).SubmitAsync(Submit(parameters)));
+
+        _enqueued.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task ASelectionWithoutImages_Starts_AndOneWithoutAnyFileIsRefused()
+    {
+        _files = ["notes.json"];
+        var settings = Settings();
+        var runner = Runner(Tool(settings), settings);
+
+        await runner.SubmitAsync(Submit(new { paths = WholeDataset, destPath = "results" }));
+        await Should.ThrowAsync<ArgumentException>(() => runner.SubmitAsync(Submit(new
+            { paths = WholeDataset, exclude = OnlyNotes, destPath = "other" })));
+
+        _enqueued.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task TheCapOnImages_CountsTheImagesOfASelection_NotItsOtherFiles()
+    {
+        _files = ["a.jpg", "b.jpg", "gcp_list.txt", "cameras.json"];
+        var settings = Settings(s => s.NodeOdx[0].MaxImages = 2);
+        var runner = Runner(Tool(settings), settings);
+
+        await runner.SubmitAsync(Submit(new { paths = WholeDataset, destPath = "results" }));
+        _files = [.. _files, "c.jpg"];
+        await Should.ThrowAsync<ArgumentException>(() => Runner(Tool(settings), settings)
+            .SubmitAsync(Submit(new { paths = WholeDataset, destPath = "results" })));
+
+        _enqueued.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task ARunOfASelection_SendsEveryFileOfIt_WhateverItsType()
+    {
+        _files = ["images/a.jpg", "gcp_list.txt", "cameras.json"];
+        var settings = Settings();
+        SetUpNode();
+        var log = new List<string>();
+
+        await Tool(settings).ExecuteAsync(Stored(new { paths = PhotoControlAndCameras,
+                destPath = "results" }), Execution().Object,
+            new SyncProgress(p => { if (p.LogChunk != null) log.Add(p.LogChunk); }), CancellationToken.None);
+
+        var sent = (IReadOnlyList<string>)_node.Invocations
+            .Single(i => i.Method.Name == nameof(INodeOdxClient.CreateTaskAsync)).Arguments[2]!;
+        sent.Select(p => Path.GetFileName(p)!).ShouldBe(SentNames);
+        log.ShouldContain(line => line.StartsWith("Submitting 1 images and 2 other files "));
+    }
+
+    [Test]
+    public async Task AFileOfTheIndexThatIsMissingOnDisk_FailsTheRunByItsDatasetPath_BeforeAnythingIsSent()
+    {
+        _files = ["images/a.jpg", "images/b.jpg"];
+        var settings = Settings();
+        var execution = Execution();
+        File.Delete(Path.Combine(_dir, "source", "images", "b.jpg"));
+        SetUpNode();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() => Tool(settings).ExecuteAsync(
+            Stored(new { paths = ImagesFolder, destPath = "results" }), execution.Object,
+            new Progress<HeavyToolProgress>(), CancellationToken.None));
+
+        ex.Message.ShouldContain("'images/b.jpg'");
+        ex.Message.ShouldNotContain(_dir);
+        CreateCalls.ShouldBe(0);
+    }
+
     // ---- The worker ----
 
     private Mock<IHeavyToolExecutionContext> Execution(string? requestedBy = "requester")
@@ -565,8 +691,10 @@ public sealed class PhotogrammetryUserNodeTests
     {
         var dialed = new List<NodeOdxEndpoint>();
         _node.Setup(n => n.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns<NodeOdxEndpoint, string, IReadOnlyList<string>, string?, CancellationToken>((endpoint, _, _, _, _) =>
+                It.IsAny<string?>(), It.IsAny<IProgress<NodeOdxUploadProgress>?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<NodeOdxEndpoint, string, IReadOnlyList<string>, string?, IProgress<NodeOdxUploadProgress>?,
+                CancellationToken>((endpoint, _, _, _, _, _) =>
             {
                 dialed.Add(endpoint);
                 return Task.FromResult("uuid-1");
@@ -735,8 +863,10 @@ public sealed class PhotogrammetryUserNodeTests
         var settings = Settings();
         var id = AddNode("Lightning", token: Token);
         _node.Setup(n => n.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns<NodeOdxEndpoint, string, IReadOnlyList<string>, string?, CancellationToken>((e, _, _, _, _) =>
+                It.IsAny<string?>(), It.IsAny<IProgress<NodeOdxUploadProgress>?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<NodeOdxEndpoint, string, IReadOnlyList<string>, string?, IProgress<NodeOdxUploadProgress>?,
+                CancellationToken>((e, _, _, _, _, _) =>
                 Task.FromResult("uuid-1"));
         _node.Setup(n => n.GetTaskInfoAsync(It.IsAny<NodeOdxEndpoint>(), "uuid-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new NodeOdxTaskInfo("uuid-1", NodeOdxTaskStatusCode.Failed,

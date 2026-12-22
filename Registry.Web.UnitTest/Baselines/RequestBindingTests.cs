@@ -133,6 +133,11 @@ public sealed class RequestBindingTests : IDisposable
             """{"paths":["ortho/a.tif"]}""");
         yield return new BindingCase("hub-raster-crs-suggestions", typeof(RasterCrsSuggestionsRequestDto),
             """{"paths":["ortho/a.tif","ortho/b.tif"]}""");
+        // the Run photogrammetry dialog: the first preview (the defaults), and one of a folder after the user changed ticks
+        yield return new BindingCase("hub-photogrammetry-preview", typeof(PhotogrammetryPreviewRequestDto),
+            """{"paths":[""],"exclude":null,"folder":null,"nodeId":"default"}""");
+        yield return new BindingCase("hub-photogrammetry-preview-folder", typeof(PhotogrammetryPreviewRequestDto),
+            """{"paths":["images","gcp_list.txt"],"exclude":[],"folder":"images"}""");
         yield return new BindingCase("hub-mask-borders", typeof(MaskBordersRequestDto), """{"path":"ortho.tif","near":15,"white":false,"overwrite":true}""");
         yield return new BindingCase("hub-mask-borders-check", typeof(MaskBordersRequestDto), """{"path":"ortho.tif"}""");
         yield return new BindingCase("hub-stockpile-detect-all", typeof(StockpileBatchDetectionRequestDto),

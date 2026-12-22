@@ -8,6 +8,7 @@ using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Services.HeavyTasks.Photogrammetry;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.HeavyTasks.Tools;
 using Registry.Web.Services.Processing;
@@ -68,6 +69,10 @@ public static class ProcessingPlatformServiceCollectionExtensions
 
         // What a task does with the files it wrote: index, queue their builds, invalidate the caches
         services.AddSingleton<TaskFileIndexer>();
+
+        // What the processing engine makes of the files of a photogrammetry source, and the one listing of its files
+        services.AddSingleton<IPhotogrammetryEngine, NodeOdxPhotogrammetryEngine>();
+        services.AddSingleton<PhotogrammetrySourceResolver>();
 
         // The extraction of a photogrammetry result bundle into its dataset (the last step of the photogrammetry tool)
         services.AddSingleton<PhotogrammetryResultsImport>();

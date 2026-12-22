@@ -493,6 +493,33 @@
       ]
     }
   },
+  "hub-photogrammetry-preview": {
+    "type": "PhotogrammetryPreviewRequestDto",
+    "input": "{\"paths\":[\"\"],\"exclude\":null,\"folder\":null,\"nodeId\":\"default\"}",
+    "outcome": "bound",
+    "model": {
+      "paths": [
+        ""
+      ],
+      "exclude": null,
+      "folder": null,
+      "nodeId": "default"
+    }
+  },
+  "hub-photogrammetry-preview-folder": {
+    "type": "PhotogrammetryPreviewRequestDto",
+    "input": "{\"paths\":[\"images\",\"gcp_list.txt\"],\"exclude\":[],\"folder\":\"images\"}",
+    "outcome": "bound",
+    "model": {
+      "paths": [
+        "images",
+        "gcp_list.txt"
+      ],
+      "exclude": [],
+      "folder": "images",
+      "nodeId": null
+    }
+  },
   "hub-mask-borders": {
     "type": "MaskBordersRequestDto",
     "input": "{\"path\":\"ortho.tif\",\"near\":15,\"white\":false,\"overwrite\":true}",

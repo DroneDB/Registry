@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,15 +24,23 @@ public interface INodeOdxClient
     Task<NodeOdxRawResponse> ProbeInfoAsync(NodeOdxEndpoint node, CancellationToken ct);
 
     /// <summary>
-    /// Submits a new processing task uploading the given local image files
+    /// Submits a new processing task uploading the given local files, of any type
     /// (<c>POST /task/new</c>). <paramref name="optionsJson"/> is the NodeODX
     /// options array (<c>[{"name":...,"value":...}]</c>) or null. Returns the task uuid.
+    /// <para>
+    /// The upload may take as long as it needs: it fails when nothing can be sent for the request timeout, and the node
+    /// has the request timeout to answer once everything is sent, and more after a big upload, which a proxy in front of it
+    /// may still have to pass on. <paramref name="upload"/> is told of each piece sent.
+    /// </para>
     /// </summary>
+    /// <exception cref="System.TimeoutException">The upload stalled.</exception>
+    /// <exception cref="System.OperationCanceledException">Canceled, or the node did not answer in time.</exception>
     Task<string> CreateTaskAsync(
         NodeOdxEndpoint node,
         string name,
-        IReadOnlyList<string> imageFilePaths,
+        IReadOnlyList<string> filePaths,
         string? optionsJson,
+        IProgress<NodeOdxUploadProgress>? upload,
         CancellationToken ct);
 
     /// <summary>Reads task status/progress (<c>GET /task/{uuid}/info</c>).</summary>

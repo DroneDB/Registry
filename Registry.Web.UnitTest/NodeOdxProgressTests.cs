@@ -12,6 +12,7 @@ using Registry.Web.Models.DTO;
 using Registry.Web.Data.Models;
 using Registry.Web.Services.HeavyTasks.Models;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Services.Jobs;
 using Registry.Web.Services.PlatformTasks;
 using Registry.Web.Services.Processing;
 using Registry.Web.Test.Support;
@@ -27,6 +28,8 @@ namespace Registry.Web.Test;
 public class NodeOdxProgressTests
 {
     private static readonly string[] QualityChoices = ["ultra", "high", "medium"];
+
+    private static readonly string[] PhotoAndControlFile = ["a.jpg", "gcp_list.txt"];
 
     private static readonly NodeOdxEndpoint Node = new("n1", "http://node", null, null);
 
@@ -45,7 +48,7 @@ public class NodeOdxProgressTests
     {
         var client = new Mock<INodeOdxClient>();
         client.Setup(c => c.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), "run", It.IsAny<IReadOnlyList<string>>(),
-            null, It.IsAny<CancellationToken>())).ReturnsAsync("uuid-1");
+            null, It.IsAny<IProgress<NodeOdxUploadProgress>?>(), It.IsAny<CancellationToken>())).ReturnsAsync("uuid-1");
         client.SetupSequence(c => c.GetTaskInfoAsync(It.IsAny<NodeOdxEndpoint>(), "uuid-1", It.IsAny<CancellationToken>()))
             .Pipe(setup => infos.Aggregate(setup, (s, i) => s.ReturnsAsync(i)));
         var lines = output.GetEnumerator();
@@ -64,6 +67,33 @@ public class NodeOdxProgressTests
         return (new NodeOdxTaskRunner(client.Object, TestScratch.Provider, platform, time), client);
     }
 
+    // The upload has the first part of the bar and a log line for each tenth of the bytes; the node's run, which starts
+    // at 0, does not take the bar back
+    [TestCase(1000, 10)]
+    [TestCase(0, 0)]
+    public async Task TheUpload_ShowsInTheLogAndTheBar_WhichNeverGoesBack(int bytes, int lines)
+    {
+        var (runner, client) = Runner(
+            [Info(NodeOdxTaskStatusCode.Running, 0), Info(NodeOdxTaskStatusCode.Completed, 100)], [[], []]);
+        client.Setup(c => c.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), "run", It.IsAny<IReadOnlyList<string>>(),
+                null, It.IsAny<IProgress<NodeOdxUploadProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns<NodeOdxEndpoint, string, IReadOnlyList<string>, string?, IProgress<NodeOdxUploadProgress>?,
+                CancellationToken>((_, _, _, _, upload, _) =>
+            {
+                for (var sent = 0; sent <= bytes; sent++)
+                    upload!.Report(new NodeOdxUploadProgress(sent, bytes));
+                return Task.FromResult("uuid-1");
+            });
+        var reports = new Reports();
+
+        using (await runner.RunAsync(Node, "run", PhotoAndControlFile, 1, null, reports, CancellationToken.None))
+        {
+        }
+
+        reports.All.Count(r => r.LogChunk?.StartsWith("Uploaded ", StringComparison.Ordinal) == true).ShouldBe(lines);
+        reports.All.Select(r => r.Fraction).ShouldBeInOrder();
+    }
+
     // ---- FR-PRC-32 ----
 
     [Test]
@@ -77,7 +107,7 @@ public class NodeOdxProgressTests
              ["[INFO]    Running odm_meshing stage"], ["[INFO]    Running odm_dem stage"], []]);
         var reports = new Reports();
 
-        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, CancellationToken.None))
+        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, CancellationToken.None))
         {
         }
 
@@ -108,7 +138,7 @@ public class NodeOdxProgressTests
             [["[INFO]    Running openmvs stage"], ["running \"/bin/opensfm/bin/opensfm\" export_visualsfm"], []]);
         var reports = new Reports();
 
-        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, CancellationToken.None))
+        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, CancellationToken.None))
         {
         }
 
@@ -124,7 +154,7 @@ public class NodeOdxProgressTests
             [[], ["[INFO]    Running odm_dem stage"], []]);
         var reports = new Reports();
 
-        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, CancellationToken.None))
+        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, CancellationToken.None))
         {
         }
 
@@ -144,7 +174,7 @@ public class NodeOdxProgressTests
              ["[INFO]    Running opensfm stage"], ["running \"/bin/opensfm/bin/opensfm\" detect_features"], [], []]);
         var reports = new Reports();
 
-        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, CancellationToken.None))
+        using (await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, CancellationToken.None))
         {
         }
 
@@ -164,7 +194,7 @@ public class NodeOdxProgressTests
         var reports = new Reports();
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, CancellationToken.None));
 
         ex.Message.ShouldBe("NodeODX task failed: Cannot process dataset");
         reports.All.Select(r => r.LogChunk).ShouldContain("Traceback: out of memory");
@@ -184,7 +214,7 @@ public class NodeOdxProgressTests
             });
 
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), cts.Token));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), cts.Token));
 
         client.Verify(c => c.CancelTaskAsync(Node, "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
         client.Verify(c => c.RemoveTaskAsync(Node, "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
@@ -221,7 +251,7 @@ public class NodeOdxProgressTests
         var reports = new Reports();
 
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, cts.Token));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, cts.Token));
 
         calls.ShouldBe(["output from 0", "output from 2", "cancel", "output from 2", "remove"]);
         reports.All.Select(r => r.LogChunk).Where(l => l is "line 0" or "line 1" or "line 2" or "Aborted")
@@ -236,7 +266,7 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 30 seconds elapsing."));
 
         var ex = await Should.ThrowAsync<TimeoutException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         ex.Message.ShouldBe("NodeODX node 'n1' did not answer in time.");
         client.Verify(c => c.CancelTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -270,7 +300,7 @@ public class NodeOdxProgressTests
         var reports = new Reports();
         var firstWait = time.WhenTimerArmed(TimeSpan.FromSeconds(2));
 
-        var run = runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, reports, CancellationToken.None);
+        var run = runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, reports, CancellationToken.None);
         await firstWait.WaitAsync(TimeSpan.FromSeconds(10));
         var secondWait = time.WhenTimerArmed(TimeSpan.FromSeconds(4)).WaitAsync(TimeSpan.FromSeconds(10));
         time.Advance(TimeSpan.FromSeconds(2));
@@ -298,13 +328,13 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new HttpRequestException("Connection refused"));
         var firstWait = time.WhenTimerArmed(TimeSpan.FromSeconds(2));
 
-        var run = runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None);
+        var run = runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None);
         // 2 s, then 4 s (the cap) for every other wait, until the node has not answered for the 30 s of a request
         await AdvanceThrough(time, firstWait, 2, 4, 4, 4, 4, 4, 4, 4);
 
         var ex = await Should.ThrowAsync<TimeoutException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
 
-        ex.Message.ShouldBe("NodeODX node 'n1' did not answer in time.");
+        ex.Message.ShouldBe("NodeODX node 'n1' did not answer in time (Connection refused).");
         client.Verify(c => c.CancelTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         client.Verify(c => c.RemoveTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -317,7 +347,7 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound));
 
         await Should.ThrowAsync<HttpRequestException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         client.Verify(c => c.GetTaskInfoAsync(It.IsAny<NodeOdxEndpoint>(), "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -327,10 +357,12 @@ public class NodeOdxProgressTests
     {
         var (runner, client) = Runner([], []);
         client.Setup(c => c.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), "run", It.IsAny<IReadOnlyList<string>>(), null,
-            It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException("timeout"));
+            It.IsAny<IProgress<NodeOdxUploadProgress>?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException("timeout"));
 
-        await Should.ThrowAsync<TimeoutException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+        var ex = await Should.ThrowAsync<TimeoutException>(() =>
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
+
+        JobLogText.UserMessage(ex, null).ShouldBe("NodeODX node 'n1' did not answer in time.");
     }
 
     [Test]
@@ -342,7 +374,7 @@ public class NodeOdxProgressTests
         OperationCanceledException? ex = null;
         try
         {
-            using var _ = await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None);
+            using var _ = await runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None);
         }
         catch (OperationCanceledException e)
         {
@@ -364,7 +396,7 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new InvalidOperationException("NodeODX asset download 'all.zip' failed (500): boom"));
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         ex.Message.ShouldBe("NodeODX asset download 'all.zip' failed (500): boom");
         client.Verify(c => c.RemoveTaskAsync(Node, "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
@@ -379,7 +411,7 @@ public class NodeOdxProgressTests
                 System.IO.File.WriteAllBytesAsync(path, [], ct));
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         ex.Message.ShouldBe("NodeODX produced no downloadable result bundle.");
         client.Verify(c => c.RemoveTaskAsync(Node, "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
@@ -398,7 +430,7 @@ public class NodeOdxProgressTests
             });
 
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), cts.Token));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), cts.Token));
 
         client.Verify(c => c.RemoveTaskAsync(Node, "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -411,7 +443,7 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new TaskCanceledException("timeout"));
 
         await Should.ThrowAsync<TimeoutException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         client.Verify(c => c.RemoveTaskAsync(Node, "uuid-1", It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -424,7 +456,7 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new InvalidOperationException("boom"));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         client.Verify(c => c.RemoveTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -435,7 +467,7 @@ public class NodeOdxProgressTests
         var (runner, client) = Runner([Info(NodeOdxTaskStatusCode.Failed, 10, "boom")], [[]], keepFailed: true);
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         client.Verify(c => c.RemoveTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -448,7 +480,7 @@ public class NodeOdxProgressTests
             .ThrowsAsync(new System.Net.Http.HttpRequestException("gone"));
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], null, new Reports(), CancellationToken.None));
+            runner.RunAsync(Node, "run", ["a.jpg", "b.jpg"], 2, null, new Reports(), CancellationToken.None));
 
         ex.Message.ShouldBe("NodeODX task failed: boom");
     }

@@ -3990,6 +3990,123 @@
       "awaitingFiles": false
     }
   },
+  "Registry.Web.Models.DTO.PhotogrammetryItemDto": {
+    "full": {
+      "path": "Path-text",
+      "name": "Name-text",
+      "type": "Type-text",
+      "files": 42,
+      "images": 42,
+      "size": 1234567890123,
+      "state": "State-text",
+      "hasChildren": true,
+      "reason": {
+        "code": "Code-text",
+        "text": "Text-text"
+      }
+    },
+    "sparse": {
+      "path": null,
+      "name": null,
+      "type": null,
+      "files": 0,
+      "images": 0,
+      "size": 0,
+      "state": null,
+      "hasChildren": false,
+      "reason": null
+    }
+  },
+  "Registry.Web.Models.DTO.PhotogrammetryNoteDto": {
+    "full": {
+      "code": "Code-text",
+      "text": "Text-text"
+    },
+    "sparse": {
+      "code": null,
+      "text": null
+    }
+  },
+  "Registry.Web.Models.DTO.PhotogrammetryPreviewDto": {
+    "full": {
+      "paths": [
+        "Paths-text"
+      ],
+      "exclude": [
+        "Exclude-text"
+      ],
+      "folder": "Folder-text",
+      "items": [
+        {
+          "path": "Path-text",
+          "name": "Name-text",
+          "type": "Type-text",
+          "files": 42,
+          "images": 42,
+          "size": 1234567890123,
+          "state": "State-text",
+          "hasChildren": true,
+          "reason": {
+            "code": "Code-text",
+            "text": "Text-text"
+          }
+        }
+      ],
+      "moreItems": 42,
+      "totals": {
+        "files": 42,
+        "images": 42,
+        "size": 1234567890123
+      },
+      "maxImages": 42,
+      "warnings": [
+        {
+          "code": "Code-text",
+          "text": "Text-text"
+        }
+      ]
+    },
+    "sparse": {
+      "paths": null,
+      "exclude": null,
+      "folder": null,
+      "items": null,
+      "moreItems": 0,
+      "totals": null,
+      "maxImages": null,
+      "warnings": null
+    }
+  },
+  "Registry.Web.Models.DTO.PhotogrammetryPreviewRequestDto": {
+    "full": {
+      "paths": [
+        "Paths-text"
+      ],
+      "exclude": [
+        "Exclude-text"
+      ],
+      "folder": "Folder-text",
+      "nodeId": "NodeId-text"
+    },
+    "sparse": {
+      "paths": null,
+      "exclude": null,
+      "folder": null,
+      "nodeId": null
+    }
+  },
+  "Registry.Web.Models.DTO.PhotogrammetryTotalsDto": {
+    "full": {
+      "files": 42,
+      "images": 42,
+      "size": 1234567890123
+    },
+    "sparse": {
+      "files": 0,
+      "images": 0,
+      "size": 0
+    }
+  },
   "Registry.Web.Models.DTO.PresetDto": {
     "full": {
       "id": "Id-text",

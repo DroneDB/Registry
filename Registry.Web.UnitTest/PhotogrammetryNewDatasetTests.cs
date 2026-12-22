@@ -144,7 +144,7 @@ public class PhotogrammetryNewDatasetTests
             TestJobs.FileIndexer(), TestSettings.Options<ImportSettings>(Microsoft.Extensions.Options.Options.Create(settings)),
             platform, new Registry.Adapters.FileSystem());
         return new PhotogrammetryTool(runner, results, provider.GetRequiredService<IServiceScopeFactory>(),
-            TestPaths.Policy);
+            TestPaths.Policy, TestPhotogrammetry.Sources);
     }
 
     private Mock<IDDB> SourceDdb()
@@ -154,7 +154,9 @@ public class PhotogrammetryNewDatasetTests
         var images = SourceImages
             .Select(p => new Registry.Ports.DroneDB.Entry { Path = p, Type = EntryType.Image, Size = 100 }).ToList();
         source.Setup(d => d.Find(It.IsAny<EntryQuery>())).Returns(images);
-        source.Setup(d => d.GetLocalPath(It.IsAny<string>())).Returns<string>(p => Path.Combine(_dir, "source", p));
+        // Beside the dataset folder, which some tests expect to stay empty
+        TestPhotogrammetry.WriteFiles(Path.Combine(_dir, "images"), SourceImages);
+        source.Setup(d => d.GetLocalPath(It.IsAny<string>())).Returns<string>(p => Path.Combine(_dir, "images", p));
         return source;
     }
 
@@ -667,7 +669,8 @@ public class PhotogrammetryNewDatasetTests
     private void SetUpNodeThatReturnsAResultBundle(params string[] moreEntries)
     {
         _node.Setup(n => n.CreateTaskAsync(It.IsAny<NodeOdxEndpoint>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<IProgress<NodeOdxUploadProgress>?>(),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync("uuid-1");
         _node.Setup(n => n.GetTaskInfoAsync(It.IsAny<NodeOdxEndpoint>(), "uuid-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new NodeOdxTaskInfo("uuid-1", NodeOdxTaskStatusCode.Completed, null, 100, 2));

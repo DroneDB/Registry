@@ -44,6 +44,32 @@ public sealed class TaskSubmission
         }));
     }
 
+    /// <summary>
+    /// The dataset, once the current user may run <paramref name="tool"/> on it: what a submit asks, and what a preview
+    /// of one asks too.
+    /// </summary>
+    /// <exception cref="ForbiddenException">The user lacks the access, or the tool is not available to them.</exception>
+    public async Task<DatasetAccess> AuthorizeAsync(string orgSlug, string dsSlug, IHeavyTool tool,
+        CancellationToken ct = default)
+    {
+        // The access to the dataset first: a refusal of the caller (the end of the session of a deactivated account
+        // among them) comes before what the tool allows, so a client always learns that its session has ended. A tool
+        // that is the surface of a row of the permission matrix takes the row's capability
+        var requiredAccess = tool.RequiredAccess == HeavyToolPermission.Write ? AccessType.Write : AccessType.Read;
+        var dataset = tool.SubmitAction is { } action
+            ? await _access.ResolveAsync(orgSlug, dsSlug, action, ct: ct)
+            : await _access.ResolveAsync(orgSlug, dsSlug, requiredAccess, ct: ct);
+
+        // Feature gating: reject hidden/disabled tools (or role/org-denied) server-side,
+        // independent of the client UI.
+        var gatingState = await _gating.EvaluateAsync(tool.Id, orgSlug);
+        if (!gatingState.Allowed)
+            throw new ForbiddenException(
+                gatingState.DisabledMessage ?? $"Tool '{tool.Id}' is not available.", noRetry: true);
+
+        return dataset;
+    }
+
     /// <summary>Validates and enqueues a tool run, deduplicating against an equivalent in-flight task.</summary>
     public async Task<SubmitTaskResponseDto> SubmitAsync(string orgSlug, string dsSlug, SubmitTaskRequestDto body,
         CancellationToken ct = default)
@@ -55,21 +81,7 @@ public sealed class TaskSubmission
         if (tool is null)
             throw new BadRequestException($"Tool '{body.ToolId}' is not available");
 
-        // The access to the dataset first: a refusal of the caller (the end of the session of a deactivated account
-        // among them) comes before what the tool allows, so a client always learns that its session has ended. A tool
-        // that is the surface of a row of the permission matrix takes the row's capability
-        var requiredAccess = tool.RequiredAccess == HeavyToolPermission.Write ? AccessType.Write : AccessType.Read;
-        if (tool.SubmitAction is { } action)
-            await _access.ResolveAsync(orgSlug, dsSlug, action, ct: ct);
-        else
-            await _access.ResolveAsync(orgSlug, dsSlug, requiredAccess, ct: ct);
-
-        // Feature gating: reject hidden/disabled tools (or role/org-denied) server-side,
-        // independent of the client UI.
-        var gatingState = await _gating.EvaluateAsync(tool.Id, orgSlug);
-        if (!gatingState.Allowed)
-            throw new ForbiddenException(
-                gatingState.DisabledMessage ?? $"Tool '{tool.Id}' is not available.", noRetry: true);
+        await AuthorizeAsync(orgSlug, dsSlug, tool, ct);
 
         // A task without parameters takes an empty object
         var paramsElement = body.Params ?? JsonSerializer.SerializeToElement(new { });

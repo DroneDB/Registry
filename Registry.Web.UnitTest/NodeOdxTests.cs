@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using NUnit.Framework;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
+using Registry.Web.Services.Jobs;
 using Shouldly;
 using Registry.Web.Test.Support;
 
@@ -252,7 +253,7 @@ public class NodeOdxTests
             var client = ClientFor(handler);
             var node = new NodeOdxEndpoint("n", "http://node:3000", null, null);
 
-            var uuid = await client.CreateTaskAsync(node, "my-task", [tempImg], "[]", CancellationToken.None);
+            var uuid = await client.CreateTaskAsync(node, "my-task", [tempImg], "[]", null, CancellationToken.None);
 
             uuid.ShouldBe("task-xyz");
             handler.Requests[0].Method.ShouldBe(HttpMethod.Post);
@@ -262,6 +263,154 @@ public class NodeOdxTests
         {
             File.Delete(tempImg);
         }
+    }
+
+    // ---- The upload: the request timeout covers the time without progress, not the upload ----
+
+    // A node that reads the body as slowly as "perPiece" says: the clock moves before each piece is taken, and by
+    // "beforeAnswer" once it has them all
+    private sealed class SlowReader(FakeTime time, Func<int, TimeSpan> perPiece, TimeSpan beforeAnswer) : HttpMessageHandler
+    {
+        public long Received { get; private set; }
+
+        public long? ContentLength { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            ContentLength = request.Content!.Headers.ContentLength;
+            await request.Content.CopyToAsync(new SlowStream(this, time, perPiece), ct);
+            time.Advance(beforeAnswer);
+            ct.ThrowIfCancellationRequested();
+            return Json("""{"uuid":"task-xyz"}""");
+        }
+
+        private sealed class SlowStream(SlowReader reader, FakeTime time, Func<int, TimeSpan> perPiece) : MemoryStream
+        {
+            private int _pieces;
+
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+            {
+                // The headers and the boundaries of the body are small: only the pieces of the files take time
+                if (buffer.Length >= 1024)
+                    time.Advance(perPiece(_pieces++));
+                ct.ThrowIfCancellationRequested();
+                reader.Received += buffer.Length;
+                return ValueTask.CompletedTask;
+            }
+
+            // The headers of the parts come here
+            public override void Write(byte[] buffer, int offset, int count) => reader.Received += count;
+        }
+    }
+
+    private sealed class Sent : IProgress<NodeOdxUploadProgress>
+    {
+        public readonly List<NodeOdxUploadProgress> All = [];
+        public void Report(NodeOdxUploadProgress value) => All.Add(value);
+    }
+
+    private const int UploadBytes = 300 * 1024;
+
+    // Uploads one file of UploadBytes, or files of the given sizes
+    private static async Task<(string? Uuid, Exception? Failure, Sent Sent, SlowReader Node)> UploadAsync(
+        Func<int, TimeSpan> perPiece, TimeSpan beforeAnswer = default, long[]? sizes = null, CancellationToken ct = default)
+    {
+        var files = new List<string>();
+        try
+        {
+            foreach (var size in sizes ?? [UploadBytes])
+            {
+                files.Add(Path.GetTempFileName());
+                await using var file = File.OpenWrite(files[^1]);
+                file.SetLength(size);
+            }
+
+            var time = new FakeTime(DateTime.UtcNow);
+            var handler = new SlowReader(time, perPiece, beforeAnswer);
+            var client = new NodeOdxClient(new StubFactory(handler), Microsoft.Extensions.Options.Options.Create(
+                    new ProcessingPlatformSettings { RemoteNodeRequestTimeoutSeconds = 30 }),
+                TestHeadroom.Default, NullLogger<NodeOdxClient>.Instance, time);
+            var sent = new Sent();
+            try
+            {
+                var uuid = await client.CreateTaskAsync(new NodeOdxEndpoint("n", "http://node:3000", null, null), "t",
+                    files, null, sent, ct);
+                return (uuid, null, sent, handler);
+            }
+            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+            {
+                return (null, ex, sent, handler);
+            }
+        }
+        finally
+        {
+            files.ForEach(File.Delete);
+        }
+    }
+
+    [Test]
+    public async Task AnUploadLongerThanTheRequestTimeout_Succeeds_WhileItProgresses()
+    {
+        // 4 pieces of 20 seconds each: 80 seconds in all, never 30 without progress
+        var (uuid, failure, sent, node) = await UploadAsync(_ => TimeSpan.FromSeconds(20));
+
+        failure.ShouldBeNull();
+        uuid.ShouldBe("task-xyz");
+        sent.All.Count.ShouldBeGreaterThan(1);
+        sent.All[^1].ShouldBe(new NodeOdxUploadProgress(UploadBytes, UploadBytes));
+        node.Received.ShouldBeGreaterThan(UploadBytes);
+    }
+
+    // A node that takes no chunked request needs the length, which an empty file must not break
+    [TestCase(new long[] { 0, UploadBytes, 0, 5 }, UploadBytes + 5)]
+    [TestCase(new long[] { 0 }, 0)]
+    public async Task AnUpload_SaysItsLength_WithAnEmptyFileInIt(long[] sizes, long bytes)
+    {
+        var (uuid, failure, sent, node) = await UploadAsync(_ => TimeSpan.Zero, sizes: sizes);
+
+        failure.ShouldBeNull();
+        uuid.ShouldBe("task-xyz");
+        node.ContentLength.ShouldBe(node.Received);
+        sent.All.LastOrDefault().ShouldBe(new NodeOdxUploadProgress(bytes, bytes));
+    }
+
+    // 30 seconds of the request timeout, and 10 for a proxy that passes 200 MB on
+    [TestCase(39, true)]
+    [TestCase(41, false)]
+    public async Task TheAnswerToABigUpload_HasTheTimeAProxyNeedsToPassItOn(int seconds, bool inTime)
+    {
+        var (uuid, failure, _, _) = await UploadAsync(_ => TimeSpan.Zero, beforeAnswer: TimeSpan.FromSeconds(seconds),
+            sizes: [10 * NodeOdxClient.ForwardedBytesPerSecond]);
+
+        uuid.ShouldBe(inTime ? "task-xyz" : null);
+        (failure is OperationCanceledException).ShouldBe(!inTime);
+    }
+
+    [Test]
+    public async Task AStalledUpload_Fails()
+    {
+        var (_, failure, sent, _) = await UploadAsync(piece => TimeSpan.FromSeconds(piece == 1 ? 31 : 1));
+
+        failure.ShouldBeOfType<TimeoutException>();
+        JobLogText.UserMessage(failure, null)
+            .ShouldBe("The upload to NodeODX node 'n' stalled: nothing could be sent for 30 s.");
+        sent.All.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task ACancel_StopsTheUploadAtOnce()
+    {
+        using var cts = new CancellationTokenSource();
+
+        var (_, failure, sent, _) = await UploadAsync(piece =>
+        {
+            if (piece == 1)
+                cts.Cancel();
+            return TimeSpan.Zero;
+        }, ct: cts.Token);
+
+        failure.ShouldBeAssignableTo<OperationCanceledException>();
+        sent.All.Count.ShouldBe(1);
     }
 
     [Test]

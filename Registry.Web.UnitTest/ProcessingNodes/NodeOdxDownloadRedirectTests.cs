@@ -183,7 +183,7 @@ public class NodeOdxDownloadRedirectTests
                 StubNodeHandler.Redirect("https://storage.example/task/new", HttpStatusCode.TemporaryRedirect));
 
             await Should.ThrowAsync<NodeOdxRefusedException>(async () => await NodeClients.Over(handler)
-                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], null, CancellationToken.None));
+                .CreateTaskAsync(NodeClients.Guarded(), "t", [image], null, null, CancellationToken.None));
 
             handler.Methods.ShouldBe([HttpMethod.Post]);
         }

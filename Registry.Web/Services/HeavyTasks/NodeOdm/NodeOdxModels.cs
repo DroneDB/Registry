@@ -103,3 +103,8 @@ public sealed class NodeOdxRefusedException : InvalidOperationException
     /// <summary>Why the request was refused.</summary>
     public NodeOdxRefusal Refusal { get; }
 }
+
+/// <summary>How far the upload of the files of a task is.</summary>
+/// <param name="SentBytes">The bytes of the files sent so far.</param>
+/// <param name="TotalBytes">The bytes of all the files.</param>
+public readonly record struct NodeOdxUploadProgress(long SentBytes, long TotalBytes);

@@ -69,6 +69,13 @@ public sealed class NodeOdxClient : INodeOdxClient
     /// </summary>
     internal const int MaxOutputBytes = 16 * 1024 * 1024;
 
+    /// <summary>
+    /// The rate at which the body of an upload is taken to reach the node once the last byte left here: a proxy in front of
+    /// a node (nginx by default) keeps the whole request and passes it on only then, so the answer to a big upload comes
+    /// later. A low rate for a local network, where a proxy and its node usually are.
+    /// </summary>
+    internal const long ForwardedBytesPerSecond = 20L * 1024 * 1024;
+
     /// <summary>How much of one line of the output of a task, or of the error of a task, is kept.</summary>
     internal const int MaxLineChars = 4096;
 
@@ -160,52 +167,78 @@ public sealed class NodeOdxClient : INodeOdxClient
     public async Task<string> CreateTaskAsync(
         NodeOdxEndpoint node,
         string name,
-        IReadOnlyList<string> imageFilePaths,
+        IReadOnlyList<string> filePaths,
         string? optionsJson,
+        IProgress<NodeOdxUploadProgress>? upload,
         CancellationToken ct)
     {
-        if (imageFilePaths.Count == 0)
-            throw new InvalidOperationException("At least one image is required to create a NodeODX task.");
+        if (filePaths.Count == 0)
+            throw new InvalidOperationException("At least one file is required to create a NodeODX task.");
 
+        // The timeout of the client would cover the whole upload: the guard below covers only the time without progress
         using var client = NewClient(node);
+        client.Timeout = Timeout.InfiniteTimeSpan;
+
+        using var stall = new CancellationTokenSource(_requestTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, stall.Token);
+
+        long sent = 0;
+        long total = 0;
+        // Each piece sent gives the next one the request timeout again; after the last one, the answer has that and the time
+        // a proxy needs to pass the body on
+        void Sent(int bytes)
+        {
+            sent += bytes;
+            stall.CancelAfter(sent < total
+                ? _requestTimeout
+                : _requestTimeout + TimeSpan.FromSeconds((double)total / ForwardedBytesPerSecond));
+            upload?.Report(new NodeOdxUploadProgress(sent, total));
+        }
+
         using var form = new MultipartFormDataContent();
-        var streams = new List<Stream>();
+        form.Add(new StringContent(name), "name");
+        if (!string.IsNullOrWhiteSpace(optionsJson))
+            form.Add(new StringContent(optionsJson, Encoding.UTF8, "application/json"), "options");
+
+        foreach (var path in filePaths)
+        {
+            var content = new UploadedFileContent(path, Sent);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            form.Add(content, "images", Path.GetFileName(path));
+            total += content.Length;
+        }
+
+        HttpResponseMessage response;
         try
         {
-            form.Add(new StringContent(name), "name");
-            if (!string.IsNullOrWhiteSpace(optionsJson))
-                form.Add(new StringContent(optionsJson, Encoding.UTF8, "application/json"), "options");
-
-            foreach (var path in imageFilePaths)
-            {
-                var stream = File.OpenRead(path);
-                streams.Add(stream);
-                var content = new StreamContent(stream);
-                content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-                form.Add(content, "images", Path.GetFileName(path));
-            }
-
-            using var resp = await SendAsync(node, client, HttpMethod.Post, BuildUrl(node, "task/new"), form,
-                HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!resp.IsSuccessStatusCode)
-                throw new InvalidOperationException(
-                    $"NodeODX task/new failed ({(int)resp.StatusCode}): {await ErrorBodyAsync(resp.Content, node, ct)}");
-
-            var body = await ReadAnswerAsync(node, resp.Content, MaxAnswerBytes, ct);
-
-            try
-            {
-                return ParseNewTaskUuid(body);
-            }
-            catch (InvalidOperationException ex)
-            {
-                // The node's own words ("rejected the task: ...") may echo what it was sent
-                throw new InvalidOperationException(NodeTokenScrubber.Scrub(ex.Message, node.Token));
-            }
+            response = await SendAsync(node, client, HttpMethod.Post, BuildUrl(node, "task/new"), form,
+                HttpCompletionOption.ResponseHeadersRead, linked.Token);
         }
-        finally
+        catch (OperationCanceledException)
+            when (!ct.IsCancellationRequested && stall.IsCancellationRequested && sent < total)
         {
-            foreach (var s in streams) s.Dispose();
+            // Without the cancellation inside: the user is shown the innermost message
+            throw new TimeoutException(
+                $"The upload to NodeODX node '{node.Id}' stalled: nothing could be sent for {_requestTimeout.TotalSeconds:0} s.");
+        }
+
+        using var resp = response;
+        stall.CancelAfter(Timeout.InfiniteTimeSpan);
+
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"NodeODX task/new failed ({(int)resp.StatusCode}): {await ErrorBodyAsync(resp.Content, node, ct)}");
+
+        var body = await ReadAnswerAsync(node, resp.Content, MaxAnswerBytes, ct);
+
+        try
+        {
+            return ParseNewTaskUuid(body);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The node's own words ("rejected the task: ...") may echo what it was sent
+            throw new InvalidOperationException(NodeTokenScrubber.Scrub(ex.Message, node.Token));
         }
     }
 
@@ -348,6 +381,80 @@ public sealed class NodeOdxClient : INodeOdxClient
     }
 
     #region Sending
+
+    /// <summary>
+    /// A file of an upload, opened only when its turn to be sent comes, so a source of thousands of files holds one open.
+    /// An error names the file, never its place on the server.
+    /// </summary>
+    private sealed class UploadedFileContent : HttpContent
+    {
+        private const int PieceBytes = 80 * 1024;
+
+        private readonly string _path;
+        private readonly Action<int> _sent;
+
+        public UploadedFileContent(string path, Action<int> sent)
+        {
+            _path = path;
+            _sent = sent;
+            Length = Read(() => new FileInfo(path).Length);
+        }
+
+        public long Length { get; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context,
+            CancellationToken cancellationToken)
+        {
+            await using var source = Read(() => File.OpenRead(_path));
+            var piece = new byte[PieceBytes];
+            int read;
+            while ((read = await NextPieceAsync(source, piece, cancellationToken)) > 0)
+            {
+                await stream.WriteAsync(piece.AsMemory(0, read), cancellationToken);
+                _sent(read);
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = Length;
+            return true;
+        }
+
+        private IOException Unreadable() => new($"The file '{Path.GetFileName(_path)}' could not be read.");
+
+        // A disk or a share that fails halfway names the file by its place on the server too
+        private async ValueTask<int> NextPieceAsync(Stream source, byte[] piece, CancellationToken ct)
+        {
+            try
+            {
+                return await source.ReadAsync(piece, ct);
+            }
+            catch (IOException)
+            {
+                throw Unreadable();
+            }
+        }
+
+        private T Read<T>(Func<T> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (IOException)
+            {
+                throw Unreadable();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw Unreadable();
+            }
+        }
+    }
 
     /// <summary>
     /// Sends one request. A plain node: as the client sends it, redirects included (the handler follows them, as it always
