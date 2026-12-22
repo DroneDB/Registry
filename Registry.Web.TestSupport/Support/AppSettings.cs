@@ -114,6 +114,11 @@ public class AppSettings
     public string? ExternalAuthUrl { get; set; }
 
     /// <summary>
+    /// Whether the external authentication provider signs a user in with the e-mail address too
+    /// </summary>
+    public bool ExternalAuthAcceptsEmail { get; set; }
+
+    /// <summary>
     /// LDAP/Active Directory authentication settings.
     /// Mutually exclusive with <see cref="ExternalAuthUrl"/>.
     /// </summary>

@@ -52,6 +52,10 @@ public sealed class IdentitySections : IConfigurationSectionBuilder
                     "URL of an external authentication provider. When set, RemoteLoginManager is used instead of local login.",
                     identity.ExternalAuthUrl, identityDefault.ExternalAuthUrl),
 
+                BoolField("ExternalAuthAcceptsEmail", "External Auth Accepts E-mail",
+                    "The external authentication provider signs users in with their e-mail address too. Requires External Auth URL.",
+                    identity.ExternalAuthAcceptsEmail, identityDefault.ExternalAuthAcceptsEmail),
+
                 StringField("AuthCookieName", "Auth Cookie Name",
                     "Name of the HTTP cookie that stores the JWT token.",
                     token.AuthCookieName, tokenDefault.AuthCookieName),

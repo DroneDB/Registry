@@ -9,6 +9,12 @@ public sealed class IdentityProviderOptions
     /// <summary>External authentication provider URL; mutually exclusive with <see cref="LdapSettings"/>.</summary>
     public string? ExternalAuthUrl { get; set; }
 
+    /// <summary>
+    /// Whether the service at <see cref="ExternalAuthUrl"/> signs a user in with the e-mail address too: the login page
+    /// asks for a username or e-mail, and a password sign-in tells the service that an address is accepted.
+    /// </summary>
+    public bool ExternalAuthAcceptsEmail { get; set; }
+
     /// <summary>LDAP/Active Directory authentication; mutually exclusive with <see cref="ExternalAuthUrl"/>.</summary>
     public LdapSettings? LdapSettings { get; set; }
 

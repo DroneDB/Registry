@@ -49,7 +49,7 @@ public sealed class FeaturesBuilder
     }
 }
 
-/// <summary>Accounts: member and user management, the storage limiter, the password policy.</summary>
+/// <summary>Accounts: member and user management, e-mail sign-in, the storage limiter, the password policy.</summary>
 public sealed class AccountFeatures : IFeatureSection
 {
     private readonly AccountOptions _accounts;
@@ -70,6 +70,7 @@ public sealed class AccountFeatures : IFeatureSection
         // The active provider's capability: LDAP, Remote and any external provider report false
         features.UserManagement = _loginManager.Capabilities.SupportsLocalUserManagement;
         features.StorageLimiter = _accounts.EnableStorageLimiter;
+        features.EmailSignIn = _identity.ExternalAuthAcceptsEmail;
         features.PasswordPolicy = _identity.PasswordPolicy is { } policy
             ? new PasswordPolicyDto
             {

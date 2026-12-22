@@ -49,6 +49,17 @@ public class HubOptions
     public bool ShowRegistrationLink { get; set; } = true;
 
     /// <summary>
+    /// Web page (absolute <c>http</c> or <c>https</c> URL) where a user resets a forgotten password; the login page
+    /// links to it when it is set. A blank value is not set.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PasswordResetUrl
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>
     /// Hides every dataset creation entry-point in the UI when <c>true</c>.
     /// </summary>
     public bool DisableDatasetCreation { get; set; }

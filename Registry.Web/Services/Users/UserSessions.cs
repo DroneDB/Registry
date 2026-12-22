@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models.DTO;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Users;
@@ -15,7 +17,10 @@ namespace Registry.Web.Services.Users;
 /// <summary>Sign-in: the credentials or the external token are checked by the login provider, the user is provisioned on a first login, a deactivated user is refused, a JWT is issued.</summary>
 public interface IUserSessions
 {
-    /// <summary>The session of <paramref name="userName"/>, or null when the provider refuses them or they are deactivated.</summary>
+    /// <summary>
+    /// The session of the user who signs in as <paramref name="userName"/> (the typed name: a username, or an e-mail
+    /// address the provider accepts), or null when the provider refuses them or they are deactivated.
+    /// </summary>
     Task<AuthenticateResponse?> Authenticate(string userName, string password);
 
     /// <summary>The session of the holder of an external provider's <paramref name="token"/> (external auth only), or null.</summary>
@@ -57,29 +62,7 @@ public sealed class UserSessions : IUserSessions
         if (!res.Success)
             return null;
 
-        // Create user if not exists because login manager has greenlit us.
-        // For external providers (LDAP, Remote) store a random internal password that is never
-        // used for authentication - the provider handles all credential verification.
-        var user = await _userManager.FindByNameAsync(userName);
-        if (user == null)
-        {
-            var localPassword = Caps.SupportsPasswordChange ? password : _provisioning.ExternalUserPassword();
-            user = await _provisioning.CreateAsync(new User { UserName = userName }, localPassword);
-        }
-
-        // Deny access to deactivated accounts. External providers (LDAP/Remote) authorize the bind
-        // even after a user is deactivated locally, so this guard - placed before SyncRoles, which
-        // would otherwise strip the Deactivated role - is what actually enforces the deactivation.
-        if (await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName))
-        {
-            _logger.LogWarning("Authentication denied: user {UserName} is deactivated", userName);
-            return null;
-        }
-
-        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally);
-
-        // authentication successful so generate jwt token
-        return await IssueSessionAsync(user);
+        return await SignInAsync(await PasswordSignInNameAsync(userName, res), res, password);
     }
 
     public async Task<AuthenticateResponse?> Authenticate(string token)
@@ -94,15 +77,51 @@ public sealed class UserSessions : IUserSessions
         if (!res.Success || string.IsNullOrEmpty(res.UserName))
             return null;
 
-        // Create user if not exists because login manager has greenlighed us
-        var user = await _userManager.FindByNameAsync(res.UserName) ??
-                   await _provisioning.CreateAsync(new User { UserName = res.UserName }, _provisioning.ExternalUserPassword());
+        return await SignInAsync(res.UserName, res);
+    }
 
-        // Deny access to deactivated accounts (see Authenticate(userName, password) for rationale):
-        // the check runs before SyncRoles so the Deactivated role cannot be stripped by a re-login.
+    /// <summary>The name of the user of an accepted password sign-in.</summary>
+    private async Task<string> PasswordSignInNameAsync(string typedName, LoginResultDto res)
+    {
+        // A match by e-mail always comes with the user name of the provider: the typed name is an address
+        if (res.MatchedByEmail)
+            return res.UserName!;
+
+        // The typed name is kept only for the user of exactly that name, letter case included. An external website can
+        // delete the characters it does not store, capitals included: the owner of its account "ike1" types "Mike1" and
+        // is accepted as ike1, and a lookup that ignores case would open the user "mike1" of somebody else
+        var typed = await _userManager.FindByNameAsync(typedName);
+        if (string.Equals(typed?.UserName, typedName, StringComparison.Ordinal))
+            return typedName;
+
+        return string.IsNullOrWhiteSpace(res.UserName) ? typedName : res.UserName;
+    }
+
+    /// <summary>
+    /// The session of the user <paramref name="userName"/> the provider has accepted: the user is created on a first
+    /// login, refused when deactivated, and takes the profile the provider sends.
+    /// </summary>
+    /// <param name="password">The password of a password sign-in; null for a token.</param>
+    private async Task<AuthenticateResponse?> SignInAsync(string userName, LoginResultDto res, string? password = null)
+    {
+        // Create user if not exists because login manager has greenlit us.
+        // For external providers (LDAP, Remote) store a random internal password that is never
+        // used for authentication - the provider handles all credential verification.
+        var user = await _userManager.FindByNameAsync(userName);
+        if (user == null)
+        {
+            var localPassword = password != null && Caps.SupportsPasswordChange
+                ? password
+                : _provisioning.ExternalUserPassword();
+            user = await _provisioning.CreateAsync(new User { UserName = userName }, localPassword);
+        }
+
+        // Deny access to deactivated accounts. External providers (LDAP/Remote) authorize the bind
+        // even after a user is deactivated locally, so this guard - placed before SyncRoles, which
+        // would otherwise strip the Deactivated role - is what actually enforces the deactivation.
         if (await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName))
         {
-            _logger.LogWarning("Authentication denied: user {UserName} is deactivated", res.UserName);
+            _logger.LogWarning("Authentication denied: user {UserName} is deactivated", user.UserName);
             return null;
         }
 

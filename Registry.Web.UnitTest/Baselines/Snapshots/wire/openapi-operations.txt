@@ -1234,7 +1234,9 @@ POST /users/authenticate
   200 application/json AuthenticateResponse
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
+  402 application/problem+json ProblemDetails
   429 application/problem+json ProblemDetails
+  503 application/problem+json ProblemDetails
 POST /users/authenticate/refresh
   200 application/json AuthenticateResponse
   401 application/problem+json ProblemDetails
@@ -1437,14 +1439,14 @@ schema EntryNameRuleDto { pattern:string, reservedNames:array<string>, rootReser
 schema EntryType {  }
 schema EntryTypeDto { id:integer(int32), name:string, buildable:boolean, thumbnail:string, sidecarExtensions:array<string>, roles:array<string> }
 schema FaviconOptions { faviconIco:string, favicon16:string, favicon32:string, appleTouchIcon:string, manifest:string, themeColor:string }
-schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
+schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
 schema FileImportErrorDto { organization:string, dataset:string, filePath:string, message:string, retryCount:integer(int32) }
 schema FixInvalidSlugsResultDto { dryRun:boolean, entries:array<SlugFixEntryDto> }
 schema GlobalReportContentDto { extension:string, files:integer(int32), size:integer(int64) }
 schema GlobalReportDatasetDto { name:string, slug:string, creationDate:string(date-time), description:string, isPublic:boolean, owner:string, size:integer(int64), contents:array<GlobalReportContentDto>, error:string }
 schema GlobalReportDto { userName:string, organizations:array<GlobalReportOrganizationDto> }
 schema GlobalReportOrganizationDto { name:string, slug:string, datasets:array<GlobalReportDatasetDto> }
-schema HubOptions { appLogo:string, appLogoDark:string, appName:string, appIcon:string, showRegistrationLink:boolean, disableDatasetCreation:boolean, disableStorageInfo:boolean, disableAccountManagement:boolean, singleOrganization:string, readOnlyOrgs:boolean, favicon:FaviconOptions }
+schema HubOptions { appLogo:string, appLogoDark:string, appName:string, appIcon:string, showRegistrationLink:boolean, passwordResetUrl:string, disableDatasetCreation:boolean, disableStorageInfo:boolean, disableAccountManagement:boolean, singleOrganization:string, readOnlyOrgs:boolean, favicon:FaviconOptions }
 schema ImportBrowseResultDto { items:array<BrowseItemDto> }
 schema ImportCreateResultDto { taskId:string, orgSlug:string, dsSlug:string, datasetUrl:string }
 schema ImportDatasetRequestDto { sourceRegistryUrl:string, username:string, password:string, sourceOrganization:string, sourceDataset:string, destinationOrganization:string, destinationDataset:string, mode:ImportMode }

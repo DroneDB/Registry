@@ -50,6 +50,10 @@ public sealed class HubSections : IConfigurationSectionBuilder
                     "Whether to show the registration link on the login page.",
                     ho?.ShowRegistrationLink ?? true, do_.ShowRegistrationLink),
 
+                StringField("PasswordResetUrl", "Password Reset URL",
+                    "Web page where users reset a forgotten password. When set, the login page links to it.",
+                    ho?.PasswordResetUrl, do_.PasswordResetUrl),
+
                 BoolField("DisableDatasetCreation", "Disable Dataset Creation",
                     "Hides the 'New dataset' button and all dataset creation entry-points.",
                     ho?.DisableDatasetCreation ?? false, do_.DisableDatasetCreation),

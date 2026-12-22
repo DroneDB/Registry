@@ -18,6 +18,12 @@ public class FeaturesDto
     public bool UserManagement { get; set; }
 
     /// <summary>
+    /// Whether a password sign-in takes the e-mail address as well as the username
+    /// (<c>AppSettings:ExternalAuthAcceptsEmail</c>). Clients word the login form by it.
+    /// </summary>
+    public bool EmailSignIn { get; set; }
+
+    /// <summary>
     /// Whether the per-user storage limiter is enabled.
     /// </summary>
     public bool StorageLimiter { get; set; }

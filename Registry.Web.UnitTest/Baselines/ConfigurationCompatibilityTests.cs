@@ -296,7 +296,10 @@ public class ConfigurationCompatibilityTests
         configuration.GetRegistryOptions<HostResourceOptions>().NativeConcurrency.ShouldNotBeNull();
     }
 
-    /// <summary>The 18 rules of the removed <c>Program.VerifySettings</c>, each now a validator rule naming its key.</summary>
+    /// <summary>
+    /// The 18 rules of the removed <c>Program.VerifySettings</c>, each now a validator rule naming its key, and the rules
+    /// added since: each refuses one wrong value.
+    /// </summary>
     [TestCase("AppSettings:ExternalUrlOverride", "not a url", "ExternalUrlOverride")]
     [TestCase("AppSettings:TokenExpirationInDays", "0", "TokenExpirationInDays")]
     [TestCase("AppSettings:DefaultAdmin:Email", null, "DefaultAdmin")]
@@ -310,6 +313,12 @@ public class ConfigurationCompatibilityTests
     [TestCase("AppSettings:TilesCacheExpiration", "00:00:59", "TilesCacheExpiration")]
     [TestCase("AppSettings:DatasetVisibilityCacheExpiration", "00:00:59", "DatasetVisibilityCacheExpiration")]
     [TestCase("AppSettings:ClearCacheInterval", "00:00:59", "ClearCacheInterval")]
+    // Addresses are accepted by an external login service, and the testing settings have none
+    [TestCase("AppSettings:ExternalAuthAcceptsEmail", "true", "ExternalAuthAcceptsEmail")]
+    // The login page opens the link: only a web address
+    [TestCase("AppSettings:HubOptions:PasswordResetUrl", "ftp://example.org/reset", "PasswordResetUrl")]
+    [TestCase("AppSettings:HubOptions:PasswordResetUrl", "javascript:alert(1)", "PasswordResetUrl")]
+    [TestCase("AppSettings:HubOptions:PasswordResetUrl", "/account/reset", "PasswordResetUrl")]
     public void VerifySettingsRule_IsAValidatorRule(string key, string? value, string reported)
     {
         var settings = Values(Load("docker/testing/appsettings-testing.json"));
@@ -320,6 +329,18 @@ public class ConfigurationCompatibilityTests
         var errors = RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
             InstanceType.WebServer);
         errors.ShouldHaveSingleItem($"{string.Join(" | ", errors)}").ShouldContain(reported);
+    }
+
+    [TestCase("https://example.org/reset")]
+    [TestCase("http://intranet/reset")]
+    [TestCase("  ")]
+    public void APasswordResetUrl_ThatIsAWebAddressOrBlank_IsValid(string value)
+    {
+        var settings = Values(Load("docker/testing/appsettings-testing.json"));
+        settings["AppSettings:HubOptions:PasswordResetUrl"] = value;
+
+        RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), InstanceType.WebServer)
+            .ShouldBeEmpty();
     }
 
     [TestCase("ExternalAuthUrl", "https://auth.example.org", "Cannot enable both LDAP")]

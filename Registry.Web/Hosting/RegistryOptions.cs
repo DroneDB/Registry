@@ -85,7 +85,7 @@ public static class RegistryOptions
         Add<UploadSettings>(services, configuration);
         Add<IndexQueueSettings>(services, configuration);
         Add<ReconciliationSettings>(services, configuration);
-        Add<HubOptions>(services, configuration);
+        Add<HubOptions, HubOptionsValidator>(services, configuration);
         Add<SmtpSettings, SmtpSettingsValidator>(services, configuration);
         Add<BuildNotificationOptions, BuildNotificationOptionsValidator>(services, configuration);
 

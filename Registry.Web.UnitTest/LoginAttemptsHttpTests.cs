@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using Registry.Ports.DroneDB;
+using Registry.Web.Data;
 using Registry.Web.Identity.Models;
 using Registry.Web.Test.Support;
 using System.Net.Http.Headers;
@@ -15,6 +17,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -28,7 +31,9 @@ namespace Registry.Web.Test;
 /// minutes, and a locked account is refused with 429 and Retry-After even with its right password), and each client
 /// address has a few attempts per minute (SignInThrottle), whatever accounts it tries. The same attempts are counted for
 /// HTTP Basic credentials (OGC clients), but only the wrong ones: a client with the right password sends them with every
-/// request and is never limited. Each test has its own application, so it starts with a fresh window of attempts.
+/// request and is never limited. With an external login service, also what the Registry answers when the service
+/// refuses, reports no active plan or cannot answer. Each test has its own application, so it starts with a fresh window
+/// of attempts.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~LoginAttemptsHttpTests"
 /// </summary>
 [TestFixture]
@@ -184,6 +189,87 @@ public sealed class LoginAttemptsHttpTests
         using var wrong = await client.SendAsync(WmsRequest("qgis", "not-the-password"));
         wrong.StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
     }
+
+    private const string NoPlan =
+        "Your account has no active plan or trial. Renew it on the website where you registered, then sign in again.";
+
+    private const string Unavailable = "Sign-in is not available at the moment. Try again in a few minutes.";
+
+    // The service says nothing about the credentials when it cannot answer, so that is no refusal; and an account
+    // without a plan has the right password, which it must be told
+    [TestCase(402, "{}", null, 402, NoPlan)]
+    [TestCase(500, "", null, 503, Unavailable)]
+    [TestCase(200, "", typeof(HttpRequestException), 503, Unavailable)]
+    [TestCase(200, "", typeof(TaskCanceledException), 503, Unavailable)]
+    [TestCase(200, "<html>maintenance</html>", null, 503, Unavailable)]
+    [TestCase(403, "{}", null, 401, "Unauthorized")]
+    [TestCase(401, "{}", null, 401, "Unauthorized")]
+    public async Task WhatTheExternalServiceAnswers_IsWhatTheSignInSays(int serviceStatus, string body, Type? failure,
+        int status, string detail)
+    {
+        using var factory = ExternalFactory(new ExternalSignInEmailTests.LoginService(body,
+            (HttpStatusCode)serviceStatus, failure == null ? null : (Exception)Activator.CreateInstance(failure)!));
+        using var client = factory.CreateClient();
+
+        Dictionary<string, string>[] signIns =
+        [
+            new() { ["username"] = "jane", ["password"] = Password },
+            new() { ["token"] = "a-token" }
+        ];
+        foreach (var form in signIns)
+        {
+            using var response = await client.PostAsync("/users/authenticate", new FormUrlEncodedContent(form));
+
+            var text = await response.Content.ReadAsStringAsync();
+            ((int)response.StatusCode).ShouldBe(status, text);
+            var problem = JsonNode.Parse(text)!;
+            problem["detail"]!.GetValue<string>().ShouldBe(detail);
+            if (status == 402)
+                problem["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+            (response.Headers.RetryAfter != null).ShouldBe(status == 503);
+        }
+    }
+
+    [TestCase(402, false)]
+    [TestCase(503, false)]
+    [TestCase(401, true)]
+    public async Task BasicCredentialsNotAccepted_ReadPublicDataAsAnonymous_AndOnlyWrongOnesUseUpAttempts(
+        int serviceStatus, bool usesAttempts)
+    {
+        using var factory = ExternalFactory(
+            new ExternalSignInEmailTests.LoginService("{}", (HttpStatusCode)serviceStatus));
+        factory.DdbWrapper.Setup(d => d.MetaGet(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
+            .Returns($$"""{"data":{{(int)Visibility.Public}},"id":"v","mtime":0}""");
+        using var client = factory.CreateClient();
+        // The public dataset of an organization is read anonymously while its owner is active
+        var owner = await factory.CreateUserAsync("owner");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<RegistryContext>();
+            Seed.Dataset(context, Seed.Organization(context, "open-org", isPublic: true, ownerId: owner.Id),
+                "open-ds");
+            await context.SaveChangesAsync();
+        }
+
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < SignInThrottle.PermitsPerMinute + 3; i++)
+        {
+            // Another name each time: only the limit of the address can answer
+            var request = WmsRequest($"qgis{i}", Password);
+            request.RequestUri = new Uri("/orgs/open-org/ds/open-ds/ogcapi/conformance", UriKind.Relative);
+            using var response = await client.SendAsync(request);
+            statuses.Add(response.StatusCode);
+        }
+
+        statuses.Take(SignInThrottle.PermitsPerMinute).ShouldAllBe(s => s == HttpStatusCode.OK);
+        statuses.Skip(SignInThrottle.PermitsPerMinute).ShouldAllBe(s =>
+            s == (usesAttempts ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK));
+    }
+
+    private static RegistryWebFactory ExternalFactory(ExternalSignInEmailTests.LoginService service) =>
+        new(new Dictionary<string, string> { ["AppSettings:ExternalAuthUrl"] = "https://login.example/auth" },
+            services => services.AddHttpClient(Microsoft.Extensions.Options.Options.DefaultName)
+                .ConfigurePrimaryHttpMessageHandler(() => service));
 
     /// <summary>
     /// The answers to <see cref="LockoutAttempts"/> sign-ins of <paramref name="userName"/> in an application of their

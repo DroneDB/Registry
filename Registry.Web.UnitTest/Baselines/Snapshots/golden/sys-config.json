@@ -72,6 +72,20 @@
             "unit": null
           },
           {
+            "key": "ExternalAuthAcceptsEmail",
+            "displayName": "External Auth Accepts E-mail",
+            "currentValue": "False",
+            "defaultValue": "False",
+            "isSet": false,
+            "description": "The external authentication provider signs users in with their e-mail address too. Requires External Auth URL.",
+            "fieldType": "bool",
+            "enumOptions": null,
+            "sensitive": false,
+            "minValue": null,
+            "maxValue": null,
+            "unit": null
+          },
+          {
             "key": "AuthCookieName",
             "displayName": "Auth Cookie Name",
             "currentValue": "jwtToken",
@@ -923,6 +937,20 @@
             "isSet": false,
             "description": "Whether to show the registration link on the login page.",
             "fieldType": "bool",
+            "enumOptions": null,
+            "sensitive": false,
+            "minValue": null,
+            "maxValue": null,
+            "unit": null
+          },
+          {
+            "key": "PasswordResetUrl",
+            "displayName": "Password Reset URL",
+            "currentValue": null,
+            "defaultValue": null,
+            "isSet": false,
+            "description": "Web page where users reset a forgotten password. When set, the login page links to it.",
+            "fieldType": "text",
             "enumOptions": null,
             "sensitive": false,
             "minValue": null,

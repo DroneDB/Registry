@@ -59,6 +59,8 @@ internal sealed class IdentityProviderOptionsValidator : IValidateOptions<Identi
                 $"{OptionsFailures.Key(nameof(IdentityProviderOptions.DefaultAdmin))} is not valid (Email, UserName and Password are required)")
             .Check(!options.LdapEnabled || !options.ExternalAuthEnabled,
                 $"Cannot enable both LDAP ({ldapKey}:Enabled) and external authentication ({OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthUrl))}) simultaneously")
+            .Check(!options.ExternalAuthAcceptsEmail || options.ExternalAuthEnabled,
+                $"{OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthAcceptsEmail))} requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthUrl))}")
             .Check(!options.LdapEnabled || !string.IsNullOrWhiteSpace(ldap!.Server),
                 $"{ldapKey}:Server is required when LDAP is enabled")
             .Check(!options.LdapEnabled || !string.IsNullOrWhiteSpace(ldap!.BaseDn),
@@ -176,6 +178,17 @@ internal sealed class UpdateCheckOptionsValidator : IValidateOptions<UpdateCheck
             $"{OptionsFailures.Key(nameof(UpdateCheckOptions.UpdateCheckEndpoint))} is not valid (must be an absolute HTTPS URL)")
         .Check(options.EmailMode != null,
             $"{OptionsFailures.Key(nameof(UpdateCheckOptions.UpdateCheckEmail))} is not valid (must be security, all or off)")
+        .Result();
+}
+
+/// <summary>The Hub options: the password reset link is a web address, as the login page opens it.</summary>
+internal sealed class HubOptionsValidator : IValidateOptions<HubOptions>
+{
+    public ValidateOptionsResult Validate(string? name, HubOptions options) => new OptionsFailures()
+        .Check(options.PasswordResetUrl is null ||
+               (Uri.TryCreate(options.PasswordResetUrl, UriKind.Absolute, out var url) &&
+                (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps)),
+            $"{OptionsFailures.Key("HubOptions")}:{nameof(HubOptions.PasswordResetUrl)} is not valid (must be an absolute http or https URL)")
         .Result();
 }
 

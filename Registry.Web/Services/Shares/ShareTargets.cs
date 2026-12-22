@@ -170,24 +170,23 @@ public sealed class ShareTargets
     /// <summary>
     /// The default organization of a user: one the user owns whose slug is the slug of the user name, of the current
     /// rule or of the former one (an organization made before FR-ORG-14 keeps its slug), or one of them with the suffix
-    /// "-&lt;n&gt;" a taken slug gets; the closest match, then the oldest.
+    /// "-&lt;n&gt;" a taken slug gets; the closest match, then the oldest. When no slug matches, the oldest one the user
+    /// owns whose name is the user name, in any letter case (an organization can have a slug that does not come from it).
     /// </summary>
     private async Task<Organization?> FindUserDefaultOrganizationAsync(string userId, string userName)
     {
-        var slugs = Extenders.DefaultOrganizationSlugs(userName);
-        var slug = slugs[0];
-        var legacy = slugs[^1];
+        var owned = await _context.Organizations.Where(item => item.OwnerId == userId).ToListAsync();
 
-        var candidates = await _context.Organizations
-            .Where(item => item.OwnerId == userId && (item.Slug.StartsWith(slug) || item.Slug.StartsWith(legacy)))
-            .ToListAsync();
-
-        return candidates
+        return owned
             .Select(item => (Organization: item, Rank: Extenders.DefaultOrganizationSlugRank(item.Slug, userName)))
             .Where(match => match.Rank != null)
             .OrderBy(match => match.Rank)
             .ThenBy(match => match.Organization.CreationDate)
             .Select(match => match.Organization)
-            .FirstOrDefault();
+            .FirstOrDefault()
+            ?? owned
+                .Where(item => string.Equals(item.Name, userName, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(item => item.CreationDate)
+                .FirstOrDefault();
     }
 }

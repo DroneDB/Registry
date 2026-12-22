@@ -292,5 +292,44 @@ public class DefaultOrganizationSlugTests
             .ShouldBe(1);
     }
 
+    private static IEnumerable<TestCaseData> OrganizationsNamedAsTheUser()
+    {
+        static TestCaseData Case(string name, string expected, params (string Slug, string Name, bool Own, int Age)[] orgs) =>
+            new TestCaseData(orgs, expected).SetName(name);
+
+        yield return Case("an owned one of that name, in any letter case", "field-team",
+            ("field-team", "Surveyor", true, 1));
+        yield return Case("an owned one with the slug of the user name comes before one of that name", "surveyor",
+            ("field-team", "surveyor", true, 2), ("surveyor", "Crew", true, 1));
+        yield return Case("two of that name: the oldest", "crew-z",
+            ("crew-a", "surveyor", true, 1), ("crew-z", "SURVEYOR", true, 2));
+        yield return Case("one of another user is not used", "surveyor", ("field-team", "surveyor", false, 1));
+    }
+
+    // An organization can have a slug that does not come from its name: the organization the user made for themselves
+    // is the one of their name, and no second one is made
+    [TestCaseSource(nameof(OrganizationsNamedAsTheUser))]
+    public async Task ShareInit_WithoutAnOrganization_WhenNoSlugMatches_UsesTheOwnedOrganizationOfThatName(
+        (string Slug, string Name, bool Own, int Age)[] organizations, string expected)
+    {
+        using var factory = ShareFactory();
+        var user = await factory.CreateUserAsync("surveyor");
+        var other = await factory.CreateUserAsync("someone");
+        await WithContextAsync(factory, async context =>
+        {
+            foreach (var (slug, name, own, age) in organizations)
+                Seed.Organization(context, slug, name, ownerId: own ? user.Id : other.Id).CreationDate =
+                    DateTime.UtcNow.AddDays(-age);
+            return await context.SaveChangesAsync();
+        });
+
+        (await ShareInitOrganizationAsync(factory, "surveyor")).ShouldBe(expected);
+
+        // No organization is made when the user owns one that serves
+        var made = organizations.Any(o => o.Own) ? 0 : 1;
+        (await WithContextAsync(factory, context => context.Organizations.CountAsync(o => o.OwnerId == user.Id)))
+            .ShouldBe(organizations.Count(o => o.Own) + made);
+    }
+
     #endregion
 }

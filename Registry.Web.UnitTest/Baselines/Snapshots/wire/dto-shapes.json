@@ -2279,6 +2279,7 @@
     "full": {
       "organizationMemberManagement": true,
       "userManagement": true,
+      "emailSignIn": true,
       "storageLimiter": true,
       "maxConcurrentDownloadsPerUser": 42,
       "disableAnonymousBulkDownloads": true,
@@ -2411,6 +2412,7 @@
         "appName": "AppName-text",
         "appIcon": "AppIcon-text",
         "showRegistrationLink": true,
+        "passwordResetUrl": "PasswordResetUrl-text",
         "disableDatasetCreation": true,
         "disableStorageInfo": true,
         "disableAccountManagement": true,
@@ -2435,6 +2437,7 @@
     "sparse": {
       "organizationMemberManagement": false,
       "userManagement": false,
+      "emailSignIn": false,
       "storageLimiter": false,
       "maxConcurrentDownloadsPerUser": null,
       "disableAnonymousBulkDownloads": false,
@@ -2952,6 +2955,7 @@
     "full": {
       "userName": "UserName-text",
       "success": true,
+      "matchedByEmail": true,
       "metadata": {
         "Alpha": {
           "snake_case": 1.5,
@@ -2990,6 +2994,7 @@
     "sparse": {
       "userName": null,
       "success": false,
+      "matchedByEmail": false,
       "metadata": null
     }
   },

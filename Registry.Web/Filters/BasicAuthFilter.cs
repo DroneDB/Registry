@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Net.Http.Headers;
 using Microsoft.Extensions.Options;
+using Registry.Web.Exceptions;
+using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Users;
 using System;
@@ -90,7 +92,18 @@ public class BasicAuthFilter : IAsyncAuthorizationFilter, IAlwaysRunResultFilter
         // Credentials are tried only while the address has attempts left; a right password never uses one up
         // (OGC clients send it with every request), a wrong one does
         _throttle.EnsureAllowed(httpContext);
-        var res = await _sessions.Authenticate(username, password);
+        AuthenticateResponse? res;
+        try
+        {
+            res = await _sessions.Authenticate(username, password);
+        }
+        catch (RegistryException ex) when (ex is NoActivePlanException or TransientException)
+        {
+            // Not a wrong password, so no attempt is used up, and the request goes on as anonymous: an OGC client with
+            // the credentials of a customer without a plan must still read public datasets
+            return;
+        }
+
         if (res == null)
         {
             _throttle.CountAttempt(httpContext);

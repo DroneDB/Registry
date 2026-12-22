@@ -8,7 +8,14 @@ namespace Registry.Web.Services.Ports;
 /// </summary>
 public interface ILoginManager
 {
+    /// <summary>Checks the password of <paramref name="userName"/>.</summary>
+    /// <exception cref="Registry.Web.Exceptions.NoActivePlanException">The password is right, but the account has no active plan or trial.</exception>
+    /// <exception cref="Registry.Web.Exceptions.TransientException">The provider cannot answer now.</exception>
     Task<LoginResultDto> CheckAccess(string userName, string password);
+
+    /// <summary>Checks a token of an external provider.</summary>
+    /// <exception cref="Registry.Web.Exceptions.NoActivePlanException">The token is right, but the account has no active plan or trial.</exception>
+    /// <exception cref="Registry.Web.Exceptions.TransientException">The provider cannot answer now.</exception>
     Task<LoginResultDto> CheckAccess(string token);
 
     /// <summary>
