@@ -43,6 +43,7 @@ public sealed class DatabaseUploadReceiptStore(IServiceScopeFactory scopes, IOpt
     private static readonly string Receiving = nameof(UploadReceiptState.Receiving);
     private static readonly string Committing = nameof(UploadReceiptState.Committing);
     private static readonly string Failed = nameof(UploadReceiptState.Failed);
+    private static readonly string Done = nameof(UploadReceiptState.Done);
 
     private readonly TimeSpan _lifetime = TimeSpan.FromHours(Math.Max(1, settings.Value.ReceiptHours));
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -125,7 +126,8 @@ public sealed class DatabaseUploadReceiptStore(IServiceScopeFactory scopes, IOpt
 
         return scopes.RunAsync<RegistryContext, bool>(async db =>
         {
-            Task<int> Update() => db.UploadReceipts.Where(Of(key)).ExecuteUpdateAsync(s => s
+            Task<int> Update() => db.UploadReceipts.Where(Of(key)).Where(r => r.State != Done || stateName == Done)
+                .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.State, stateName)
                 .SetProperty(r => r.Results, json)
                 .SetProperty(r => r.Status, status)
@@ -137,7 +139,8 @@ public sealed class DatabaseUploadReceiptStore(IServiceScopeFactory scopes, IOpt
             if (await Update() == 1)
                 return true;
 
-            // No row (forgotten, or deleted by the cleanup): this outcome is the receipt
+            // No row (forgotten, or deleted by the cleanup): this outcome is the receipt. The key refuses it when the
+            // row is a done one, which stays
             db.UploadReceipts.Add(new UploadReceiptRecord
             {
                 OrgSlug = key.OrgSlug, DsSlug = key.DsSlug, UploadId = key.UploadId, State = stateName, Results = json,
@@ -149,7 +152,7 @@ public sealed class DatabaseUploadReceiptStore(IServiceScopeFactory scopes, IOpt
             }
             catch (DbUpdateException ex) when (UniqueKeyViolation.Is(ex))
             {
-                // Made by another request meanwhile: the outcome of this one is the last word
+                // Made by another request meanwhile: the outcome of this one is the last word, unless the row is done
                 db.ChangeTracker.Clear();
                 await Update();
             }

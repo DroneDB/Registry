@@ -58,7 +58,11 @@ public interface IUploadReceiptStore
     /// <returns>Null when the caller holds the receipt now; otherwise the receipt that stays.</returns>
     Task<UploadReceipt?> ClaimAsync(UploadReceiptKey key, CancellationToken ct = default);
 
-    /// <summary>Records <paramref name="state"/> of the upload (held while it is Receiving or Committing).</summary>
+    /// <summary>
+    /// Records <paramref name="state"/> of the upload (held while it is Receiving or Committing). A done receipt is final:
+    /// no other state replaces it (a request may still be about to record its failure when the index write it stopped
+    /// waiting for completes the upload).
+    /// </summary>
     Task SetAsync(UploadReceiptKey key, UploadReceiptState state, IReadOnlyList<UploadPartResultDto>? results = null,
         int? status = null, string? error = null, CancellationToken ct = default);
 

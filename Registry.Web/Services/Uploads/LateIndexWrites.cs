@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Registry.Ports.DroneDB;
 using Registry.Web.Services.Adapters;
-using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Uploads;
 
@@ -15,8 +17,8 @@ namespace Registry.Web.Services.Uploads;
 /// (<see cref="Tell"/>, the <see cref="LateIndexOutcome"/> of the request): a file that was indexed keeps its size in
 /// the quota; one that was not is taken out as the request would have taken it out at once
 /// (<see cref="UploadFiles.DropUnindexedLate"/>), so it does not stay as an unindexed file that refuses the retry, and
-/// its size is given back. Until then its path is marked (<see cref="DatasetFileLocks.MarkIndexPending"/>): the entry
-/// does not tell what is there. The queue may tell an outcome before the request has finished with its own ones:
+/// its size is given back. A chunked upload that was indexed late is recorded as done, so its commit made again gets the
+/// entry. The queue may tell an outcome before the request has finished with its own ones:
 /// <see cref="Await"/> and <see cref="Tell"/> meet in either order.
 /// </summary>
 internal sealed class LateIndexWrites
@@ -24,11 +26,11 @@ internal sealed class LateIndexWrites
     private readonly UploadRequestContext _ctx;
     private readonly IReadOnlyList<MovedUploadPart> _parts;
     private readonly UploadFiles _files;
+    private readonly UploadReceiptTracker _receipts;
     private readonly ILogger _logger;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<int, bool> _stays = [];
-    private readonly Dictionary<int, IDisposable> _marks = [];
     private IReadOnlyDictionary<int, long>? _awaited;
     private IQuotaReservation? _reservation;
     private bool _settled;
@@ -37,13 +39,15 @@ internal sealed class LateIndexWrites
     /// <param name="parts">The files the request indexes, in the order they are enqueued (an item of the queue is a
     /// position in it).</param>
     /// <param name="files">What is done with the files on disk.</param>
+    /// <param name="receipts">Where a chunked upload that was indexed late is recorded as done.</param>
     /// <param name="logger">Logger.</param>
     public LateIndexWrites(UploadRequestContext ctx, IReadOnlyList<MovedUploadPart> parts, UploadFiles files,
-        ILogger logger)
+        UploadReceiptTracker receipts, ILogger logger)
     {
         _ctx = ctx;
         _parts = parts;
         _files = files;
+        _receipts = receipts;
         _logger = logger;
     }
 
@@ -68,15 +72,26 @@ internal sealed class LateIndexWrites
             stays = _files.DropUnindexedLate(_ctx, moved,
                 outcome.Error ?? new InvalidOperationException($"'{moved.Part.Path}' has no index outcome"));
 
-        _files.DeleteLeftover(_ctx, moved.Part.File);
+        // Not awaited: the index lane goes on with its next batch. A failure to record is logged
+        if (outcome.Entry is { } entry && _ctx.UploadId != null && moved.Part.File.Source != null)
+            _ = Task.Run(() => CompleteChunkedAsync(moved.Part, entry));
+        else
+            _files.DeleteLeftover(_ctx, moved.Part.File);
 
         lock (_gate)
         {
             _stays[item] = stays;
-            if (_marks.Remove(item, out var mark))
-                mark.Dispose();
             Settle();
         }
+    }
+
+    // The client of a chunked upload commits it again after the 503. The receipt is written before the upload ends, so
+    // that commit is refused as one in progress until it gets the entry, never as one of an unknown upload
+    private async Task CompleteChunkedAsync(StreamedPart part, Entry entry)
+    {
+        await _receipts.CompleteLateAsync(_ctx,
+            [new UploadPartOutcome(part.Path, entry.ToDto(), null).ToDto(authenticated: _ctx.User != null)]);
+        _files.DeleteLeftover(_ctx, part.File);
     }
 
     /// <summary>
@@ -90,8 +105,6 @@ internal sealed class LateIndexWrites
         {
             _awaited = awaited;
             _reservation = reservation;
-            foreach (var item in awaited.Keys.Where(item => !_stays.ContainsKey(item)))
-                _marks[item] = DatasetFileLocks.MarkIndexPending(_ctx.Dataset.InternalRef, _parts[item].Part.Path);
             Settle();
         }
     }

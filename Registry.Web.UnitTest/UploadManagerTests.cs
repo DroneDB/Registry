@@ -23,6 +23,7 @@ using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
+using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
 using Shouldly;
 using Entry = Registry.Ports.DroneDB.Entry;
@@ -770,6 +771,130 @@ public class UploadManagerTests
         await Should.ThrowAsync<NotFoundException>(() => chunks.GetStatusAsync(Org, Ds, "big-file-0001"));
     }
 
+    // The content of the chunks of Body, as text
+    private static readonly string ChunksText = new('\0', 25);
+
+    private static async Task SendChunks(ChunkedUploadManager chunks)
+    {
+        foreach (var i in new[] { 0, 1, 2 })
+            await chunks.WriteChunkAsync(Org, Ds, Chunk(i), Body(i));
+    }
+
+    // The receipt of an upload that is indexed late is written off the index lane, before its chunks go
+    private void UploadEnded() => SpinWait.SpinUntil(() =>
+        Directory.GetDirectories(Path.Combine(_root, IDDB.UploadsFolderName, "chunks")).Length == 0,
+        TimeSpan.FromSeconds(30)).ShouldBeTrue("the upload has not ended");
+
+    /// <summary>
+    /// A commit that replaces a file while it has the content the client read answers 503: the index is busy, or its
+    /// write outlasts the deadline and fails or succeeds after it. While the write runs, the same commit made again gets
+    /// 503 with a time to wait; once it succeeded, the entry it made, with no chunk sent again (red before: 404). When it
+    /// failed the new file stays in the dataset: the client that sends the file again with the old hash meets its own
+    /// content, which is no conflict (red before: 409 with the hash of its own file); the content of another writer is one.
+    /// </summary>
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task Chunked_AReplacingCommitWithoutItsIndexWrite_CanBeMadeAgain_AndMeetsNoConflictWithItself(
+        bool outlastsTheDeadline, bool isIndexedAfterIt)
+    {
+        var (queue, index) = RealQueue();
+        using var _ = queue;
+        var chunks = CreateChunks(CreateManager(queue: queue));
+        var file = Path.Combine(_root, "big.bin");
+        File.WriteAllText(file, "old");
+        EntryOf("big.bin", "old");
+        Task<EntryDto> Commit() => chunks.CommitAsync(Org, Ds, "big-file-0001", overwrite: true, Sha256("old"));
+        await SendChunks(chunks);
+        var hold = index.HoldNext();
+        if (!outlastsTheDeadline)
+            hold.Busy();
+
+        await Should.ThrowAsync<TransientException>(Commit);
+        if (outlastsTheDeadline)
+        {
+            (await Should.ThrowAsync<TransientException>(Commit)).RetryAfterSeconds.ShouldBe(10);
+            if (isIndexedAfterIt)
+                hold.Index();
+            else
+                hold.Busy();
+        }
+
+        await Drained(queue);
+        UploadEnded();
+        File.ReadAllText(file).ShouldBe(ChunksText);
+
+        if (isIndexedAfterIt)
+            (await Commit()).Path.ShouldBe("big.bin");
+        else
+            await Should.ThrowAsync<NotFoundException>(Commit);
+
+        await SendChunks(chunks);
+        (await Commit()).Path.ShouldBe("big.bin");
+        File.ReadAllText(file).ShouldBe(ChunksText);
+        index.WritesOf("big.bin").ShouldBe(isIndexedAfterIt ? 2 : 1);
+
+        File.WriteAllText(file, "another writer");
+        await SendChunks(chunks);
+        (await Should.ThrowAsync<HashMismatchException>(Commit)).CurrentHash.ShouldBe(Sha256("another writer"));
+        File.ReadAllText(file).ShouldBe("another writer");
+    }
+
+    // The late index write ends between the two reads of a commit made again (its receipt, then its upload): the
+    // receipt is written before the upload ends, so the commit gets the entry and does not replace the receipt with a failure
+    [Test]
+    public async Task Chunked_ACommitMadeAgain_WhileTheLateIndexWriteEnds_GetsTheEntry()
+    {
+        var (queue, index) = RealQueue();
+        using var _ = queue;
+        var receipts = new WatchedReceipts(_receipts);
+        receipts.Release.SetResult();
+        _receipts = receipts;
+        var chunks = CreateChunks(CreateManager(queue: queue));
+        await SendChunks(chunks);
+        var hold = index.HoldNext();
+        await Should.ThrowAsync<IndexWritePendingException>(() => chunks.CommitAsync(Org, Ds, "big-file-0001"));
+        receipts.AfterClaim = async () =>
+        {
+            hold.Index();
+            await Drained(queue);
+            UploadEnded();
+        };
+
+        (await chunks.CommitAsync(Org, Ds, "big-file-0001")).Path.ShouldBe("big.bin");
+
+        receipts.AfterClaim = null;
+        (await chunks.CommitAsync(Org, Ds, "big-file-0001")).Path.ShouldBe("big.bin");
+        index.WritesOf("big.bin").ShouldBe(1);
+    }
+
+    // An upload its client cancelled while the index write was running leaves no receipt: a new upload with its id
+    // would be answered from it. One that was not is done, also when the failure of its request comes after that
+    [Test]
+    public async Task AnUploadCompletedLate_IsDone_UnlessItWasForgotten([Values] bool forgotten)
+    {
+        const string id = "late-receipt-1";
+        var uploads = CreateManager();
+        var tracker = new Services.Uploads.UploadReceiptTracker(
+            NullLogger<Services.Uploads.UploadReceiptTracker>.Instance, _receipts);
+        using var ctx = await uploads.BeginAsync(Org, Ds, uploadId: id);
+        if (forgotten)
+            await tracker.ForgetAsync(Org, Ds, id);
+
+        await tracker.CompleteLateAsync(ctx, [new UploadPartResultDto { Path = "late.txt" }]);
+
+        var receipt = await tracker.GetAsync(Org, Ds, id);
+        if (forgotten)
+        {
+            receipt.ShouldBeNull();
+            return;
+        }
+
+        receipt.ShouldNotBeNull().State.ShouldBe(UploadReceiptState.Done);
+        await tracker.FailAsync(ctx, new TransientException("late"));
+        (await tracker.GetAsync(Org, Ds, id)).ShouldNotBeNull().Results!.Single().Path.ShouldBe("late.txt");
+    }
+
     [Test]
     public async Task Chunked_CommitWithMissingChunks_IsAConflict_AndCanBeRetried()
     {
@@ -819,7 +944,10 @@ public class UploadManagerTests
         Directory.GetDirectories(Path.Combine(_root, IDDB.UploadsFolderName, "chunks")).Length.ShouldBe(1);
     }
 
-    /// <summary>A receipt store that records the states written (<see cref="States"/>) and whose first removal waits for <see cref="Release"/>.</summary>
+    /// <summary>
+    /// A receipt store that records the states written (<see cref="States"/>), whose first removal waits for
+    /// <see cref="Release"/> and that runs <see cref="AfterClaim"/> once a receipt is claimed.
+    /// </summary>
     private sealed class WatchedReceipts(IUploadReceiptStore inner) : IUploadReceiptStore
     {
         private int _removals;
@@ -840,8 +968,15 @@ public class UploadManagerTests
             await inner.RemoveAsync(key, ct);
         }
 
-        public Task<UploadReceipt?> ClaimAsync(UploadReceiptKey key, CancellationToken ct = default) =>
-            inner.ClaimAsync(key, ct);
+        public Func<Task>? AfterClaim { get; set; }
+
+        public async Task<UploadReceipt?> ClaimAsync(UploadReceiptKey key, CancellationToken ct = default)
+        {
+            var receipt = await inner.ClaimAsync(key, ct);
+            if (AfterClaim is { } then)
+                await then();
+            return receipt;
+        }
 
         public Task SetAsync(UploadReceiptKey key, UploadReceiptState state, IReadOnlyList<UploadPartResultDto>? results = null,
             int? status = null, string? error = null, CancellationToken ct = default)
@@ -968,10 +1103,10 @@ public class UploadManagerTests
 
     private static int[] Statuses(IReadOnlyList<UploadPartResultDto> results) => [.. results.Select(r => r.Status)];
 
-    // The paths are held from the checks to the end of the index write, and taken in one order: the second request
-    // reaches the index only when the first one is done, and the reverse order of its paths blocks neither
+    // An upload does not hold its paths while it waits for the index: a second overwrite of them, in another order of its
+    // files, reaches the index while the write of the first one still runs, as one that names other paths does
     [Test]
-    public async Task CommitsOfTheSamePaths_RunOneAfterTheOther_WhateverTheOrderOfTheirFiles()
+    public async Task AnOverwriteOfAPathThatIsBeingIndexed_DoesNotWaitForItsIndexWrite()
     {
         var uploads = CreateManager();
         var running = new SemaphoreSlim(0);
@@ -988,10 +1123,9 @@ public class UploadManagerTests
 
         var first = Replace(uploads, "", ("a.txt", "1"), ("b.txt", "1"));
         (await running.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeTrue();
-        var second = Replace(uploads, "", ("B.txt", "2"), ("a.txt", "2"));
+        var second = Replace(uploads, "", ("b.txt", "2"), ("a.txt", "2"));
 
-        // Only an absence can show that it waits: long enough for a commit that is not held to get to the index
-        (await running.WaitAsync(TimeSpan.FromMilliseconds(500))).ShouldBeFalse("the paths are still held");
+        (await running.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeTrue("the second upload waits for the index write");
 
         release.Release(2);
         Statuses(await first).ShouldBe([201, 201]);
@@ -999,34 +1133,31 @@ public class UploadManagerTests
         File.ReadAllText(Path.Combine(_root, "a.txt")).ShouldBe("2");
     }
 
-    // The index write of an upload outlasts its request: the entry still describes the file it replaced, so a commit
-    // that expects that content is refused as not ready, and compares with the new entry once the write ended
+    // The file is compared once nothing else replaces it: a commit that waited for the writer of its path (the letter
+    // case does not count) sees what that writer left
     [Test]
-    public async Task ACommitWithAnExpectedHash_OnAPathStillBeingIndexed_Is503_UntilTheWriteEnds()
+    public async Task ACommitWithAnExpectedHash_ComparesAfterTheWriterThatHoldsThePath()
     {
-        var (queue, index) = RealQueue();
-        using var _ = queue;
-        var uploads = CreateManager(queue: queue);
-        File.WriteAllText(Path.Combine(_root, "late.txt"), "old");
-        EntryOf("late.txt", "old");
-        var hold = index.HoldNext();
-        (await Upload(uploads, "late.txt", "newer", overwrite: true)).Status
-            .ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        var uploads = CreateManager();
+        var file = Path.Combine(_root, "held.txt");
+        File.WriteAllText(file, "old");
+        EntryOf("held.txt", "old");
 
-        var refused = await Replace(uploads, "old", ("late.txt", "stale writer"));
+        Task<IReadOnlyList<UploadPartResultDto>> commit;
+        using (await DatasetFileLocks.AcquireAsync(_dataset.InternalRef, ["HELD.txt"]))
+        {
+            commit = Replace(uploads, "old", ("held.txt", "mine"));
+            // Only an absence can show that it waits: long enough for a commit that is not held to end
+            await Should.ThrowAsync<TimeoutException>(() => commit.WaitAsync(TimeSpan.FromMilliseconds(500)));
+            File.WriteAllText(file, "another writer");
+        }
 
-        Statuses(refused).ShouldBe([StatusCodes.Status503ServiceUnavailable]);
-        refused[0].Retryable.ShouldBeTrue();
-        File.ReadAllText(Path.Combine(_root, "late.txt")).ShouldBe("newer");
-
-        hold.Index();
-        await Drained(queue);
-        EntryOf("late.txt", "newer");
-        Statuses(await Replace(uploads, "newer", ("late.txt", "next"))).ShouldBe([StatusCodes.Status201Created]);
+        Statuses(await commit.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe([StatusCodes.Status409Conflict]);
+        File.ReadAllText(file).ShouldBe("another writer");
     }
 
-    // A file that replaced another one and could not be indexed stays, under the entry of the old content: the hash of
-    // that entry is not the file's, so the commit is compared with the file itself
+    // A file that replaced another one and is not indexed, or not yet, is in place under the entry of the old content: the
+    // hash of that entry is not the file's, so the commit is compared with the file itself
     [Test]
     public async Task ACommitWithAnExpectedHash_ComparesTheFileOnDisk_WhenTheEntryDoesNotDescribeIt()
     {

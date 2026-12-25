@@ -461,6 +461,29 @@ public sealed class UploadNameClashHttpTests : IDisposable
         chunks.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    // Only the commit of a chunked upload compares the file it replaces: a client that sends the hash here is told, before
+    // its file is written or after it, and the file stays
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Upload_WithAnExpectedHash_Is400_AndKeepsTheFile(bool beforeTheFile)
+    {
+        var path = $"expected-single-{beforeTheFile}.txt";
+        Indexed(path, "old");
+        var content = new MultipartFormDataContent();
+        if (beforeTheFile)
+            content.Add(new StringContent(Sha256("old")), "expectedHash");
+        AddPart(content, path, "new", overwrite: true);
+        if (!beforeTheFile)
+            content.Add(new StringContent(Sha256("old")), "expectedHash");
+
+        var (status, body) = await SendAsync("/obj", content);
+
+        status.ShouldBe(HttpStatusCode.BadRequest);
+        body!["detail"]!.GetValue<string>().ShouldContain("chunked upload");
+        Read(path).ShouldBe("old");
+        NoTempFiles();
+    }
+
     // A file on disk and its entry, as the index holds a file that did not change since
     private void Indexed(string path, string text)
     {

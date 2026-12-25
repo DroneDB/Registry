@@ -37,9 +37,7 @@ public sealed class UploadCommitter
     /// each file, moves it into place, indexes the batch, quarantines what failed to index, finalizes the rest and
     /// settles the receipt. A part that fails does not fail the others; a request-level failure (quota, a native
     /// outage) is every unsettled part's outcome. A file whose index write is still running when the wait ends stays
-    /// in place until the queue tells its outcome (<see cref="LateIndexWrites"/>). The paths are held from the checks to
-    /// the end of the index write (<see cref="DatasetFileLocks"/>), so a part with an expected hash replaces the file it
-    /// was compared with. Never throws.
+    /// in place until the queue tells its outcome (<see cref="LateIndexWrites"/>). Never throws.
     /// </summary>
     public async Task<IReadOnlyList<UploadPartOutcome>> CommitAsync(UploadRequestContext ctx,
         IReadOnlyList<StreamedPart> parts)
@@ -52,11 +50,8 @@ public sealed class UploadCommitter
         var sizes = new long[parts.Count];
         var settled = false;
         LateIndexWrites? late = null;
-        IDisposable? held = null;
         try
         {
-            held = await DatasetFileLocks.AcquireAsync(ctx.Dataset.InternalRef, _files.PathsToWrite(parts));
-
             // Validation first: a refused file is never moved into the dataset; a valid one is moved
             // to its normalized path, in the letter case of the entry it replaces (D-040). The name is checked
             // again here, so a file written since the part's first byte still refuses it
@@ -78,8 +73,6 @@ public sealed class UploadCommitter
                     // Two parts of one request with one name: the second one clashes unless it overwrites
                     if (!claimed.Add(targets[i]) && !parts[i].Overwrite)
                         throw new NameClashException(targets[i]);
-                    if (parts[i].ExpectedHash is { } expected)
-                        await _files.RequireContentAsync(ctx, targets[i], expected);
                     sizes[i] = _files.ActualSize(parts[i].File);
                     valid.Add(i);
                 }
@@ -98,17 +91,22 @@ public sealed class UploadCommitter
                 var part = parts[i] with { Path = targets[i] };
                 try
                 {
+                    // Held only while the file is compared and replaced, never while the index is waited for: the
+                    // next upload of the path does not wait for the index write of this one
+                    using var held = await DatasetFileLocks.AcquireAsync(ctx.Dataset.InternalRef, [part.Path]);
+                    if (part.ExpectedHash != null)
+                        await _files.RequireContentAsync(ctx, part);
                     moved.Add((i, _files.MoveIntoDataset(ctx, part)));
                 }
-                catch (NameClashException clash)
+                catch (ConflictException refused)
                 {
-                    // Lost the name to another writer after the check: this part only
-                    outcomes[i] = new UploadPartOutcome(parts[i].Path, null, clash);
+                    // Lost the name to another writer after the check, or the file is not the expected one: this part only
+                    outcomes[i] = new UploadPartOutcome(parts[i].Path, null, refused);
                 }
             }
 
             var placed = moved.Select(m => m.Part).ToArray();
-            late = new LateIndexWrites(ctx, placed, _files, _logger);
+            late = new LateIndexWrites(ctx, placed, _files, _receipts, _logger);
             await _indexer.IndexAsync(ctx, placed, late.Tell);
 
             foreach (var (i, m) in moved)
@@ -124,8 +122,6 @@ public sealed class UploadCommitter
             // still running (the batch lists them when it commits)
             settled = true;
             SettleReservation(ctx, moved, sizes, late);
-            // Nothing below replaces or removes a file
-            held.Dispose();
 
             var indexed = moved.Where(m => m.Part.Entry != null).ToArray();
 
@@ -152,8 +148,6 @@ public sealed class UploadCommitter
         }
         finally
         {
-            held?.Dispose();
-
             // Whatever happened, this request enqueues nothing more: the index lane must not wait for it
             ctx.Ticket?.End();
 

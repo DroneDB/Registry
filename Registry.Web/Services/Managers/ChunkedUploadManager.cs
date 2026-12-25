@@ -170,9 +170,10 @@ public sealed class ChunkedUploadManager(UploadManager uploads, ChunkStore store
     /// without sending them again. Once the file is taken it is moved into place and indexed by this request alone. A
     /// failure that passes (the index was busy, its write did not finish in time) gives the file back to the upload,
     /// so the same commit made again adds it without sending the chunks again; while the index write of the file is
-    /// still running the commit is refused as one in progress (503), and the upload ends or can be committed again once
-    /// that write ends. Any other failure quarantines the file, the receipt records the failure and the chunks must be
-    /// sent again.
+    /// still running the commit is refused as one in progress (503), and once that write ends the same commit gets the
+    /// entry it made, or can be made again. Any other failure quarantines the file, the receipt records the failure and
+    /// the chunks must be sent again; so they must after a failure that passes when the file replaced another one, since it
+    /// stays in the dataset.
     /// </summary>
     /// <param name="orgSlug">The organization.</param>
     /// <param name="dsSlug">The dataset.</param>
@@ -198,7 +199,13 @@ public sealed class ChunkedUploadManager(UploadManager uploads, ChunkStore store
         {
             var root = ChunksRoot(ctx.Ddb);
             var key = ctx.UploadId!;
-            var status = store.GetStatus(root, key) ?? throw new NotFoundException($"Unknown upload '{fileId}'");
+            if (store.GetStatus(root, key) is not { } status)
+                // An index write that outlasted an earlier commit ends the upload after it wrote its receipt: it may have
+                // done so since this commit read the receipt
+                return (await GetCommitReceiptAsync(orgSlug, dsSlug, fileId, CancellationToken.None))?.Results is
+                    [{ Entry: { } late }]
+                    ? late
+                    : throw new NotFoundException($"Unknown upload '{fileId}'");
             EnsureOwner(ctx.User?.Id, status.Manifest, fileId);
             // Before the name check: the file an earlier commit still holds may be the one at that name
             if (status.Committing)

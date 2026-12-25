@@ -83,6 +83,10 @@ public sealed class UploadReceiptStoreTests
         receipt.State.ShouldBe(UploadReceiptState.Done);
         receipt.Results!.Single().Entry!.Path.ShouldBe("one.txt");
         (await restarted.ClaimAsync(Key)).ShouldNotBeNull().State.ShouldBe(UploadReceiptState.Done);
+
+        // The request that answered 503 may record its failure after the late index write completed the upload
+        await restarted.SetAsync(Key, UploadReceiptState.Failed, status: 503, error: "late");
+        (await restarted.GetAsync(Key)).ShouldNotBeNull().Results!.Single().Entry!.Path.ShouldBe("one.txt");
     }
 
     [Test]

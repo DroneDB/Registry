@@ -203,6 +203,20 @@ public class Startup
             }).RequireAuthorization(Policies.Admin);
         });
 
+        // Before the static files, which read '\' as a separator on Windows: a path with one could reach a file under
+        // another first folder than the one the rules below and the headers see. No file of the Hub has one in its name;
+        // the page of a dataset can (the name of a file of the dataset) and is served without looking for a file
+        app.Use((context, next) =>
+        {
+            if (context.Request.Path.Value?.Contains('\\') != true)
+                return next(context);
+            if (!IsPageRead(context.Request.Method) || !context.Request.Path.StartsWithSegments(HubDatasetPages))
+                return NoEndpoint(context);
+
+            context.Request.Path = "/index.html";
+            return next(context);
+        });
+
         // Before the static files: while the application for photogrammetry in the browser is off, nothing of it is
         // served, though its files are in the Hub's build
         app.UseWhen(context => !localProcessing.Value.Enabled && LocalProcessingApp.Serves(context.Request.Path),
@@ -270,6 +284,9 @@ public class Startup
                 logger.LogWarning("{WcsWarning:l}", wcsWarning);
         });
     }
+
+    // The first segment of the Hub's pages of the organizations and the datasets
+    private const string HubDatasetPages = "/r";
 
     private static bool IsPageRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
 

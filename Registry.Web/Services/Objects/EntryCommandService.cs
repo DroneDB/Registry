@@ -225,9 +225,12 @@ public sealed class EntryCommandService : IEntryCommandService
 
         // A failure of the index keeps its own type (busy: 503, other: 500). A path that another request removed
         // since the check above is answered as a path that was not there; what this request removed is still notified
-        var removed = paths.Where(path => RemoveEntry(ddb, path)).ToArray();
+        var removed = new List<string>();
+        foreach (var path in paths)
+            if (await RemoveEntryAsync(access, path))
+                removed.Add(path);
 
-        if (removed.Length > 0)
+        if (removed.Count > 0)
             await _changes.EntriesLeftAsync(access, orgSlug, dsSlug, removed);
 
         // A path this request removed itself (listed twice, or inside a folder it removed) is not one that was gone
@@ -264,10 +267,10 @@ public sealed class EntryCommandService : IEntryCommandService
             }
 
             var path = check.Path;
-            BestEffort.Run(() =>
+            await BestEffort.RunAsync(async () =>
             {
                 // Not there, or removed by another request since this check
-                if (!ddb.EntryExists(path) || !RemoveEntry(ddb, path))
+                if (!ddb.EntryExists(path) || !await RemoveEntryAsync(access, path))
                 {
                     failed[requested] = "Path not found in dataset";
                     return;
@@ -300,13 +303,18 @@ public sealed class EntryCommandService : IEntryCommandService
     /// agree after the delete, and the name is free again (the name rule finds a folder that is only on the disk). A
     /// folder made with New folder is in the index only, with nothing on the disk. What cannot be set aside (a file
     /// another process holds open on Windows) is deleted after the index entry, as best effort, and a trash or a file
-    /// that cannot be deleted is logged: a later cleanup removes it.
+    /// that cannot be deleted is logged: a later cleanup removes it. No upload puts a file at the path between the two steps:
+    /// it would lose its entry to the removal of the old one. The wait is not cancelled with the request, which still has
+    /// to tell what it removed before it.
     /// </summary>
     /// <returns>False when the index no longer had the path: another request removed it after the caller found it (its
     /// removal refuses a path that matches no entry, and removes all it is asked for or nothing). The entry is gone either
     /// way: what this request set aside is deleted, the rest is the other request's to delete.</returns>
-    private bool RemoveEntry(IDDB ddb, string path)
+    private async Task<bool> RemoveEntryAsync(DatasetAccess access, string path)
     {
+        using var held = await DatasetFileLocks.AcquireAsync(access.Dataset.InternalRef, [path], CancellationToken.None);
+
+        var ddb = access.Ddb;
         var isFolder = ddb.GetEntry(path)?.Type == EntryType.Directory;
         var local = ddb.GetLocalPath(path);
         var trash = SetAside(path, local, isFolder);

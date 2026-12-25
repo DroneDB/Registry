@@ -37,6 +37,9 @@ public class ObjectUploadsController : ControllerBaseEx
     /// <summary>Client-generated id of an upload, echoed in its receipt.</summary>
     public const string UploadIdHeader = "X-Upload-Id";
 
+    // The form field of a chunk commit: the hash of the file it may replace
+    private const string ExpectedHashField = "expectedHash";
+
     private readonly UploadManager _uploads;
     private readonly ChunkedUploadManager _chunks;
     private readonly IEntryCommandService _commands;
@@ -72,6 +75,8 @@ public class ObjectUploadsController : ControllerBaseEx
     /// before its file part; then it replaces that entry, in the entry's letter case. The name is checked before
     /// the first byte is stored and again at the commit. A request with one file part and no <c>overwrite</c> field
     /// is refused like any other: the <c>409</c> of a single file names <c>overwrite=true</c> as the way to replace it.
+    /// The field <c>expectedHash</c> is refused with <c>400</c>: only the commit of a chunked upload compares the file it
+    /// replaces.
     /// One file part: <c>201</c> with the entry. Several file parts (a bundle): <c>200</c> with one
     /// result per file; a file that fails does not fail the others. With an <c>X-Upload-Id</c>
     /// header the outcome can be asked for later (<c>GET obj/uploads/{uploadId}</c>), and a request
@@ -113,6 +118,7 @@ public class ObjectUploadsController : ControllerBaseEx
                 _formOptions.MultipartBoundaryLengthLimit, _uploadSettings.MaxPartsPerRequest,
                 async part =>
                 {
+                    RefuseExpectedHash(part.Fields);
                     // The overwrite field sent before this file part, after the previous one, is the part's (D-040)
                     var overwrite = ChunkFields.Overwrite(part.Overwrite);
                     if (part.Path != null)
@@ -136,6 +142,7 @@ public class ObjectUploadsController : ControllerBaseEx
                 {
                     if (received.File != null) _uploads.Discard(received.File);
                 });
+            RefuseExpectedHash(form.Fields);
         }
         catch (Exception ex)
         {
@@ -176,6 +183,15 @@ public class ObjectUploadsController : ControllerBaseEx
         var parts = form.Files.Select(f => new StreamedPart(f.Path ?? string.Empty,
             f.File.File ?? NotStored, f.File.Overwrite, f.File.Refusal)).ToArray();
         return Respond(orgSlug, dsSlug, await _uploads.CommitAsync(ctx, parts), bundle: true);
+    }
+
+    // This request does not compare the file it replaces: a client that sends the hash it expects must not believe that it did
+    private static void RefuseExpectedHash(IReadOnlyDictionary<string, string> fields)
+    {
+        if (fields.ContainsKey(ExpectedHashField))
+            throw new BadRequestException($"'{ExpectedHashField}' is not supported here: to replace a file only while it " +
+                                          "has a known content, send it with a chunked upload (obj/chunk) and put the " +
+                                          "field in its commit", noRetry: true);
     }
 
     // The file of a part refused before its first byte: nothing on disk (the commit deletes no temp file of it)
@@ -342,7 +358,7 @@ public class ObjectUploadsController : ControllerBaseEx
         try
         {
             var form = await Request.ReadFormAsync(ct);
-            return (ChunkFields.Overwrite(form["overwrite"].FirstOrDefault()), form["expectedHash"].FirstOrDefault());
+            return (ChunkFields.Overwrite(form["overwrite"].FirstOrDefault()), form[ExpectedHashField].FirstOrDefault());
         }
         catch (InvalidDataException)
         {

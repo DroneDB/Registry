@@ -64,8 +64,8 @@ public sealed class ChunkCommitForm
 
     /// <summary>
     /// The SHA-256 (lowercase hex) of the file the commit replaces, as its entry gave it. When the file has another
-    /// content, or is gone, nothing is written: 409 with <c>hashMismatch</c> and <c>currentHash</c>. 503 while an
-    /// earlier upload of the path is still being indexed. Replacing still takes <c>overwrite=true</c>.
+    /// content, or is gone, nothing is written: 409 with <c>hashMismatch</c> and <c>currentHash</c>. A file that has the
+    /// content of this upload already is replaced too. Replacing still takes <c>overwrite=true</c>.
     /// </summary>
     public string? ExpectedHash { get; init; }
 }

@@ -97,6 +97,23 @@ public sealed class UploadReceiptTracker
     }
 
     /// <summary>
+    /// Records <paramref name="results"/> as the outcome of an upload whose request answered before the outcome was known.
+    /// An upload that was forgotten meanwhile (its Cancel) stays forgotten: a new upload with its id is not answered from
+    /// it. Never throws: a failure to record is logged.
+    /// </summary>
+    public async Task CompleteLateAsync(UploadRequestContext ctx, IReadOnlyList<UploadPartResultDto> results)
+    {
+        if (ctx.UploadId is not { } uploadId)
+            return;
+
+        await BestEffort.RunAsync(async () =>
+        {
+            if (await GetAsync(ctx.OrgSlug, ctx.DsSlug, uploadId) != null)
+                await SetStateAsync(ctx, UploadReceiptState.Done, results);
+        }, ex => _logger.LogWarning(ex, "Cannot complete the receipt of upload {UploadId}", uploadId));
+    }
+
+    /// <summary>
     /// Forgets the receipt of <paramref name="uploadId"/>: a new upload that takes an id again (the Hub makes a chunked
     /// upload's id from the file, so the same file sent again has it) must not be answered from the earlier one.
     /// </summary>

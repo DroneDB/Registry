@@ -147,6 +147,51 @@ public class ObjectsManagerCopyTransferTest : TestBase
             .WithBuildNotifications(_notificationsMock.Object)
             .Build();
 
+    // Every write that takes a file away or replaces it waits for an upload that is replacing the same file: `held` is the
+    // path the upload holds, in the dataset of the source or (`other`) in the one of a transfer's destination
+    [TestCase("move", "a.txt", false)]
+    [TestCase("move", "B.txt", false)]
+    [TestCase("copy", "b.txt", false)]
+    [TestCase("transfer", "a.txt", false)]
+    [TestCase("transfer", "b.txt", true)]
+    [TestCase("delete", "a.txt", false)]
+    [TestCase("delete-batch", "a.txt", false)]
+    public async Task AWriteOfAFileThatAnUploadIsReplacing_WaitsForTheUpload(string write, string held, bool other)
+    {
+        foreach (var ddb in new[] { _ddbMock, _otherDdbMock })
+        {
+            ddb.Setup(x => x.GetEntry("a.txt"))
+                .Returns(new Entry { Path = "a.txt", Type = EntryType.Generic, Size = 10, Hash = "hh" });
+            ddb.Setup(x => x.EntryExists("a.txt")).Returns(true);
+            ddb.Setup(x => x.FindSummaries(It.IsAny<EntryQuery>())).Returns([]);
+        }
+
+        // The destination is read back after the write; a transfer asks only whether it is there
+        _ddbMock.Setup(x => x.GetEntry("b.txt"))
+            .Returns(new Entry { Path = "b.txt", Type = EntryType.Generic, Size = 10, Hash = "hh" });
+        _otherDdbMock.Setup(x => x.EntryExists("b.txt")).Returns(true);
+        _fsMock.Setup(x => x.Exists(It.Is<string>(p => p.EndsWith("a.txt", StringComparison.Ordinal)))).Returns(true);
+        var services = CreateServices();
+
+        Task writing;
+        using (await DatasetFileLocks.AcquireAsync((other ? _otherDs : _ds).InternalRef, [held]))
+        {
+            writing = write switch
+            {
+                "move" => services.Commands.MoveAsync(OrgSlug, DsSlug, "a.txt", "b.txt"),
+                "copy" => services.Transfers.CopyAsync(OrgSlug, DsSlug, "a.txt", "b.txt", overwrite: true),
+                "transfer" => services.Transfers.TransferAsync(OrgSlug, DsSlug, "a.txt", OrgSlug, OtherDsSlug, "b.txt"),
+                "delete" => services.Commands.DeleteAsync(OrgSlug, DsSlug, ["a.txt"]),
+                _ => services.Commands.DeleteBatchAsync(OrgSlug, DsSlug, ["a.txt"])
+            };
+
+            // Only an absence can show that it waits: long enough for a write that is not held to end
+            await Should.ThrowAsync<TimeoutException>(() => writing.WaitAsync(TimeSpan.FromMilliseconds(500)));
+        }
+
+        await writing.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
     // A transfer within one dataset to a destination the path rule refuses is refused with the reason of the path, not
     // as a transfer to the same dataset: the path is the first thing a request is told is wrong
     [TestCase(".ddb/x.jpg")]

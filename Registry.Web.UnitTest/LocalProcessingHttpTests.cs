@@ -26,6 +26,9 @@ public sealed class LocalProcessingHttpTests(bool enabled) : IDisposable
     private const string HubPage = "<html>hub</html>";
     private const string AppPage = "<html>app</html>";
 
+    // What the compressed twin of the page holds: another text, so a test sees which of the two is served
+    private const string AppPageTwin = "app, compressed at the build";
+
     private const string Tiles =
         "https://tile.openstreetmap.org https://server.arcgisonline.com https://gibs.earthdata.nasa.gov " +
         "https://s3.amazonaws.com/elevation-tiles-prod/";
@@ -51,6 +54,7 @@ public sealed class LocalProcessingHttpTests(bool enabled) : IDisposable
         Directory.CreateDirectory(Path.Combine(hub, "websfm", "assets"));
         File.WriteAllText(Path.Combine(hub, "index.html"), HubPage);
         File.WriteAllText(Path.Combine(hub, "websfm", "index.html"), AppPage);
+        File.WriteAllText(Path.Combine(hub, "websfm", "index.html.br"), AppPageTwin);
         File.WriteAllText(Path.Combine(hub, "websfm", "assets", "app.js"), "app");
 
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -72,14 +76,22 @@ public sealed class LocalProcessingHttpTests(bool enabled) : IDisposable
     [TestCase("/websfm/", null)]
     [TestCase("/websfm/missing.js", null)]
     [TestCase("/websfm/projects/1", null)]
-    public async Task TheApplication_IsServedWithItsHeaders_OnlyWhileItIsOn(string path, string? served)
+    [TestCase("/websfm/index.html", AppPage, "HEAD")]
+    [TestCase("/websfm/missing.js", null, "HEAD")]
+    [TestCase("/websfm/index.html", AppPageTwin, "GET", "br")]
+    public async Task TheApplication_IsServedWithItsHeaders_OnlyWhileItIsOn(string path, string? served,
+        string method = "GET", string? encoding = null)
     {
-        using var response = await _client.GetAsync("http://localhost" + path);
+        using var request = new HttpRequestMessage(new HttpMethod(method), "http://localhost" + path);
+        if (encoding != null)
+            request.Headers.Add("Accept-Encoding", encoding);
+        using var response = await _client.SendAsync(request);
 
         if (enabled && served != null)
         {
             response.StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await response.Content.ReadAsStringAsync()).ShouldBe(served);
+            (await response.Content.ReadAsStringAsync()).ShouldBe(method == "HEAD" ? string.Empty : served);
+            response.Content.Headers.ContentEncoding.ShouldBe(encoding == null ? [] : [encoding]);
         }
         else
         {
@@ -90,14 +102,30 @@ public sealed class LocalProcessingHttpTests(bool enabled) : IDisposable
         Header(response, "Cross-Origin-Opener-Policy").ShouldBe("same-origin");
         Header(response, "Cross-Origin-Embedder-Policy").ShouldBe("require-corp");
         Header(response, "Content-Security-Policy").ShouldBe(Policy);
-        if (enabled && served == AppPage)
+        if (enabled && served is AppPage or AppPageTwin)
             response.Headers.CacheControl!.NoStore.ShouldBeTrue("a new release must not run an old application");
     }
 
+    // Windows reads '\' as a separator of a file path: a path with one names no file of the Hub, whatever folder it would
+    // lead to there
+    [Test]
+    public async Task APathWithABackslash_Is404([Values("GET", "HEAD", "POST")] string method,
+        [Values("/x%5C..%5Cwebsfm/index.html", "/r%5C..%5Cwebsfm/index.html", "/websfm%5Cindex.html",
+            "/%5Cwebsfm%5Cindex.html", "/index.html%5C")] string path)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await _client.SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    // The last two are pages of a dataset with '\' in the name of a file: the page of the Hub, never a file it leads to
     [TestCase("/")]
     [TestCase("/index.html")]
     [TestCase("/websfm-help")]
     [TestCase("/r/org/ds/files/websfm/index.html")]
+    [TestCase("/r/org/ds/files/a%5Cb.txt")]
+    [TestCase("/r/x%5C..%5C..%5Cwebsfm/index.html")]
     public async Task TheHub_IsServedWithoutThem(string path)
     {
         using var response = await _client.GetAsync(path);
