@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Uploads;
@@ -14,7 +15,8 @@ namespace Registry.Web.Services.Uploads;
 /// (<see cref="Tell"/>, the <see cref="LateIndexOutcome"/> of the request): a file that was indexed keeps its size in
 /// the quota; one that was not is taken out as the request would have taken it out at once
 /// (<see cref="UploadFiles.DropUnindexedLate"/>), so it does not stay as an unindexed file that refuses the retry, and
-/// its size is given back. The queue may tell an outcome before the request has finished with its own ones:
+/// its size is given back. Until then its path is marked (<see cref="DatasetFileLocks.MarkIndexPending"/>): the entry
+/// does not tell what is there. The queue may tell an outcome before the request has finished with its own ones:
 /// <see cref="Await"/> and <see cref="Tell"/> meet in either order.
 /// </summary>
 internal sealed class LateIndexWrites
@@ -26,6 +28,7 @@ internal sealed class LateIndexWrites
 
     private readonly Lock _gate = new();
     private readonly Dictionary<int, bool> _stays = [];
+    private readonly Dictionary<int, IDisposable> _marks = [];
     private IReadOnlyDictionary<int, long>? _awaited;
     private IQuotaReservation? _reservation;
     private bool _settled;
@@ -70,6 +73,8 @@ internal sealed class LateIndexWrites
         lock (_gate)
         {
             _stays[item] = stays;
+            if (_marks.Remove(item, out var mark))
+                mark.Dispose();
             Settle();
         }
     }
@@ -85,6 +90,8 @@ internal sealed class LateIndexWrites
         {
             _awaited = awaited;
             _reservation = reservation;
+            foreach (var item in awaited.Keys.Where(item => !_stays.ContainsKey(item)))
+                _marks[item] = DatasetFileLocks.MarkIndexPending(_ctx.Dataset.InternalRef, _parts[item].Part.Path);
             Settle();
         }
     }

@@ -245,3 +245,5 @@ after the scheme's own challenge: production's JWT scheme adds `WWW-Authenticate
   `match`, `boxes`, and `fileName` or `output` and `overwrite`). The description of `MaxExportSizeBytes` in `sys-config` also names the
   clip download, which the limit applies to. `wire/dto-shapes.json` has the port types of the call to libddb (`ClipBox`,
   `PointCloudClipOptions`, `PointCloudClipResult`). Additive, no member changed.
+* `sys-features`: `localProcessing` (`enabled`, `maxPhotos`, `maxPhotosWithoutGpu`: photogrammetry in the browser,
+  `AppSettings:LocalProcessing`, off by default), additive (`LocalProcessingHttpTests` for what the switch serves).

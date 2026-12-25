@@ -43,6 +43,7 @@ Their licence texts are in `/usr/share/doc/ddb` in the image.
 
 | Component | Licence |
 | --- | --- |
+| WebSfM (photogrammetry in the browser, served at `/websfm/`) | MIT, with parts under their own licences (below) |
 | Potree and its libraries | BSD-2-Clause and the licences in `potree/libs` |
 | bm3d-viewer (3D model viewer) | MIT |
 | Nexus web viewer (models built before bm3d) | MIT |
@@ -50,6 +51,50 @@ Their licence texts are in `/usr/share/doc/ddb` in the image.
 | Font Awesome Free | CC-BY-4.0, OFL-1.1 and MIT |
 | Inter font | OFL-1.1 |
 | Other npm packages | MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, Python-2.0, CC0-1.0 |
+
+### WebSfM
+
+The Hub ships a build of WebSfM (<https://github.com/fdahle/websfm>), changed by DroneDB (<https://github.com/DroneDB/websfm>):
+
+> MIT License
+>
+> Copyright (c) 2026 Felix Dahle
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+The build also contains work of others. The full licence texts of these parts, and of the npm packages and Rust crates in the build, are in `websfm/THIRD_PARTY_NOTICES.txt` of the Hub and in the About window of WebSfM.
+
+| Part | Copyright | Licence |
+| --- | --- | --- |
+| AprilTag tag36h11 codes | (C) 2013-2016 The Regents of The University of Michigan | BSD-2-Clause |
+| ArUco dictionaries of OpenCV | The OpenCV authors | Apache-2.0 |
+| Port of the radiometric model of MicaSense `imageprocessing` | (c) 2017 MicaSense, Inc. | MIT |
+| `poisson_reconstruction` crate, changed | Sébastien Crozet and Foresight Mining | MIT or Apache-2.0 |
+| `rstar` crate | (c) 2018 The rstar project developers | MIT or Apache-2.0 |
+| `wasm_sync` crate | Its authors (<https://github.com/DouglasDwyer/wasm_sync>) | Apache-2.0 |
+| LERC | Copyright 2015-2026 Esri. An implementation of United States Patent 9,002,126, whose practice is granted by clause 3 of the Apache License 2.0 | Apache-2.0 |
+| SQLite WebAssembly (`@sqlite.org/sqlite-wasm`) | The SQLite authors | Apache-2.0; SQLite itself is in the public domain |
+| ONNX Runtime Web | (c) Microsoft Corporation | MIT, with the notices of its own third-party parts |
+| EPSG Geodetic Parameter Dataset | Owned by the International Association of Oil & Gas Producers (IOGP) | [EPSG Terms of Use](https://epsg.org/terms-of-use.html) |
+| GeoNames place names | GeoNames (<https://www.geonames.org>) | CC-BY-4.0 |
+
+The build contains no learned model weights.
 
 ## Trademarks
 

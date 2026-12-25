@@ -116,12 +116,14 @@ public sealed partial class UploadManager
     /// <summary>
     /// Commits a single file: moves it into place and indexes it. Throws on failure. Without
     /// <paramref name="overwrite"/> a name that exists is refused (<see cref="Registry.Web.Exceptions.NameClashException"/>);
-    /// the internal callers replace.
+    /// the internal callers replace. With <paramref name="expectedHash"/> the file is replaced only while it has that
+    /// content (<see cref="Registry.Web.Exceptions.HashMismatchException"/>).
     /// </summary>
     public async Task<EntryDto> CommitAsync(UploadRequestContext ctx, string path, StreamedFile file,
-        bool overwrite = true)
+        bool overwrite = true, string? expectedHash = null)
     {
-        var outcomes = await _committer.CommitAsync(ctx, [new StreamedPart(path, file, overwrite)]);
+        var outcomes = await _committer.CommitAsync(ctx,
+            [new StreamedPart(path, file, overwrite, ExpectedHash: expectedHash)]);
         var outcome = outcomes[0];
         if (outcome.Error != null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(outcome.Error);

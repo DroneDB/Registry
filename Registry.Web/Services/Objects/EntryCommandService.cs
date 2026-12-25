@@ -99,6 +99,9 @@ public sealed class EntryCommandService : IEntryCommandService
         var source = _paths.Normalize(sourcePath, "source path");
         var dest = _paths.Normalize(destPath, "destination path");
 
+        // Not while an upload replaces the file at either path
+        using var held = await DatasetFileLocks.AcquireAsync(access.Dataset.InternalRef, [source, dest], ct);
+
         var sourceEntry = ddb.GetEntry(source) ?? throw new NotFoundException("Cannot find source entry: '" + source + "'");
 
         // Where the destination is (D-040, as for a new folder): its folders in the letter case of the existing ones

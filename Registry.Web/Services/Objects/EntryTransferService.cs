@@ -90,6 +90,12 @@ public sealed class EntryTransferService : IEntryTransferService
 
         await _writePolicy.EnsureAllowedAsync(destAccess.Dataset.Organization?.OwnerId, destPath, isFolder, await GetEntrySizeAsync(sourceDdb, sourceEntry));
 
+        // Not while an upload replaces the file at the destination, or at the source when it is moved away
+        using var held = await DatasetFileLocks.AcquireAsync(
+            keepSource
+                ? [(destAccess.Dataset.InternalRef, destPath)]
+                : [(destAccess.Dataset.InternalRef, destPath), (sourceAccess.Dataset.InternalRef, sourcePath)], ct);
+
         // A folder of the destination that is a file cannot hold it, and what the disk has at the name without the
         // index listing it is not replaced: refused before anything is written
         DatasetEntryLookup.RequirePlaceable(destDdb, destPath);
@@ -191,6 +197,8 @@ public sealed class EntryTransferService : IEntryTransferService
 
         // The checks below read the state of the dataset: one copy or transfer at a time in it
         using var lease = await _datasetLocks.AcquireAsync([LockKey(orgSlug, dsSlug)], ct);
+        // Not while an upload replaces the file at the destination
+        using var held = await DatasetFileLocks.AcquireAsync(access.Dataset.InternalRef, [dest], ct);
 
         var sourceEntry = ddb.GetEntry(source) ?? throw new NotFoundException("Cannot find source entry: '" + source + "'");
 

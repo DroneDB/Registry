@@ -15,8 +15,6 @@ namespace Registry.Web.Utilities;
 /// </summary>
 public static class CopiedEntries
 {
-    private static readonly DateTime Epoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
     /// <summary>
     /// Indexes <paramref name="destPath"/> of <paramref name="dest"/>, a byte copy of
     /// <paramref name="sourceEntry"/> of <paramref name="source"/> (a file, or a folder and everything
@@ -58,8 +56,7 @@ public static class CopiedEntries
                 continue;
 
             var sourceFile = source.GetLocalPath(entry.Path);
-            if (!fs.Exists(sourceFile) || fs.GetFileSize(sourceFile) != entry.Size ||
-                !SameModifiedTime(entry.ModifiedTime, fs.GetLastWriteTime(sourceFile).ToUniversalTime()))
+            if (!fs.Exists(sourceFile) || !EntryFileState.IsAsIndexed(fs, entry, sourceFile))
                 continue;
 
             var target = directory ? destPath + entry.Path[sourcePath.Length..] : destPath;
@@ -72,15 +69,5 @@ public static class CopiedEntries
         }
 
         return items;
-    }
-
-    // The index keeps sub-second times (whole seconds in older indexes): a whole-second time
-    // matches the file's time truncated to the second, as libddb compares them
-    private static bool SameModifiedTime(DateTime indexedUtc, DateTime fileUtc)
-    {
-        var indexed = (indexedUtc - Epoch).TotalSeconds;
-        var file = (fileUtc - Epoch).TotalSeconds;
-        return Math.Abs(indexed - file) < 0.001 ||
-               (indexed == Math.Floor(indexed) && Math.Floor(file) == indexed);
     }
 }

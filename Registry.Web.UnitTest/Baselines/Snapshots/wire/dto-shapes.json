@@ -2427,6 +2427,11 @@
           "themeColor": "ThemeColor-text"
         }
       },
+      "localProcessing": {
+        "enabled": true,
+        "maxPhotos": 42,
+        "maxPhotosWithoutGpu": 42
+      },
       "hubVersion": "HubVersion-text",
       "registryVersion": "RegistryVersion-text",
       "ddbVersion": "DdbVersion-text",
@@ -2455,6 +2460,7 @@
       "entryTypes": null,
       "archiveExtensions": null,
       "hubOptions": null,
+      "localProcessing": null,
       "hubVersion": null,
       "registryVersion": null,
       "ddbVersion": null,

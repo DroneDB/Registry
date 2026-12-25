@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -10,6 +12,7 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
@@ -66,6 +69,48 @@ public sealed class UploadFiles
     /// <exception cref="NameClashException">The name exists and <paramref name="overwrite"/> is false, or it is a folder.</exception>
     public string ResolveTarget(UploadRequestContext ctx, string path, bool overwrite) =>
         DatasetEntryLookup.ResolveOutput(ctx.Ddb, ValidatePath(path), overwrite);
+
+    /// <summary>
+    /// The dataset paths the parts of a request may write, normalized: what its commit holds. A part that was refused
+    /// and a path that is none have nothing to hold.
+    /// </summary>
+    public IEnumerable<string> PathsToWrite(IEnumerable<StreamedPart> parts) =>
+        parts.Where(part => part.Refusal == null).Select(part => _paths.Check(part.Path).Path).OfType<string>();
+
+    /// <summary>
+    /// Refuses to replace the file at <paramref name="path"/> unless its content has <paramref name="expectedHash"/>.
+    /// The caller holds the path (<see cref="DatasetFileLocks"/>) until it has replaced the file.
+    /// </summary>
+    /// <exception cref="TransientException">An earlier upload of the path is still being indexed (503).</exception>
+    /// <exception cref="HashMismatchException">The file has another content, or there is none (409).</exception>
+    public async Task RequireContentAsync(UploadRequestContext ctx, string path, string expectedHash)
+    {
+        // Until that write ends the entry may describe the file it replaced
+        if (DatasetFileLocks.IsIndexPending(ctx.Dataset.InternalRef, path))
+            throw new TransientException($"The index write of '{path}' is still running; retry the commit",
+                retryAfterSeconds: 10);
+
+        var current = await CurrentHashAsync(ctx.Ddb, path);
+        if (!string.Equals(current, expectedHash, StringComparison.OrdinalIgnoreCase))
+            throw new HashMismatchException(path, current);
+    }
+
+    // The hash of the file at `path`; null without an entry or a file. The entry's while the file is the one it was
+    // indexed from, else read from the disk: a file that replaced another one and could not be indexed stays in place
+    // under the entry of the old content
+    private async Task<string?> CurrentHashAsync(IDDB ddb, string path)
+    {
+        if (ddb.GetEntry(path) is not { } entry)
+            return null;
+
+        var local = ddb.GetLocalPath(path);
+        if (!_fs.Exists(local))
+            return null;
+
+        return EntryFileState.IsAsIndexed(_fs, entry, local)
+            ? entry.Hash
+            : await FileHash.Sha256Async(local, CancellationToken.None);
+    }
 
     /// <summary>Streams one file part to a temp file in the dataset, hashing it on the way.</summary>
     public async Task<StreamedFile> StreamAsync(UploadRequestContext ctx, Stream body, CancellationToken ct = default)

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Middlewares;
 
@@ -11,6 +12,11 @@ namespace Registry.Web.Middlewares;
 /// page opened with <c>?embed=1</c> (<see cref="IsEmbeddablePage"/>): every other page, and the API, always answers
 /// <c>X-Frame-Options: SAMEORIGIN</c>, with or without that parameter, so a site cannot frame the sign-in, account,
 /// upload, administration or report pages of a signed-in user.
+/// <para>
+/// The application for photogrammetry in the browser (<see cref="LocalProcessingApp"/>) also gets cross-origin
+/// isolation (its threads share memory) and a content security policy, as it runs on the origin of the Hub and can
+/// read the session of the user. No other response gets them: the isolation would stop content of the Hub.
+/// </para>
 /// </summary>
 public sealed partial class SecurityHeadersMiddleware : IMiddleware
 {
@@ -20,6 +26,21 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
     [GeneratedRegex(@"^/r/[^/]+/[^/]+/(view/[^/]+/(map|pointcloud|markdown|model|unified|splat|panorama|drawing)|views/[^/]+)/?$",
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 200)]
     private static partial Regex EmbeddablePagePattern();
+
+    // The servers of the base maps and of the terrain tiles of the application, one exact host each. The terrain host is
+    // shared by every bucket of its provider, so the bucket is part of the source
+    private const string TileSources =
+        "https://tile.openstreetmap.org https://server.arcgisonline.com https://gibs.earthdata.nasa.gov " +
+        "https://s3.amazonaws.com/elevation-tiles-prod/";
+
+    // Code from this origin only (blob: for the workers it makes, 'wasm-unsafe-eval' for WebAssembly), and nothing is
+    // sent to another server than the tile servers and the lookup of a coordinate system
+    private const string LocalProcessingPolicy =
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; " +
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: " + TileSources + "; " +
+        "media-src 'self' blob:; font-src 'self' data:; " +
+        "connect-src 'self' data: blob: " + TileSources + " https://epsg.io; " +
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     /// <summary>Whether <paramref name="request"/> is a viewer page opened with <c>?embed=1</c>.</summary>
     internal static bool IsEmbeddablePage(HttpRequest request) =>
@@ -54,6 +75,7 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
     {
         // Decided before the response starts, from the request as it came in
         var embeddable = IsEmbeddablePage(context.Request);
+        var localProcessing = LocalProcessingApp.Serves(context.Request.Path);
 
         context.Response.OnStarting(() =>
         {
@@ -67,6 +89,15 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
                 headers.XFrameOptions = "SAMEORIGIN";
 
             headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+
+            // Errors too (a missing file): a browser applies the policy of whatever answers a navigation
+            if (localProcessing)
+            {
+                headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+                headers.ContentSecurityPolicy = LocalProcessingPolicy;
+            }
+
             return Task.CompletedTask;
         });
 

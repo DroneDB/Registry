@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
 using Hangfire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -64,7 +65,8 @@ public class Startup
 
     public void Configure(IApplicationBuilder app, IWebHostEnvironment env, IHostApplicationLifetime lifetime,
         ILoggerFactory loggerFactory, IOptions<HttpHostOptions> http, IOptions<StorageOptions> storage,
-        IOptions<IdentityProviderOptions> identity, IOptions<SmtpSettings> smtp, IOptions<DownloadOptions> downloads)
+        IOptions<IdentityProviderOptions> identity, IOptions<SmtpSettings> smtp, IOptions<DownloadOptions> downloads,
+        IOptions<LocalProcessingSettings> localProcessing)
     {
         var logger = loggerFactory.CreateLogger(RegistryHost.StartupLogCategory);
 
@@ -201,6 +203,11 @@ public class Startup
             }).RequireAuthorization(Policies.Admin);
         });
 
+        // Before the static files: while the application for photogrammetry in the browser is off, nothing of it is
+        // served, though its files are in the Hub's build
+        app.UseWhen(context => !localProcessing.Value.Enabled && LocalProcessingApp.Serves(context.Request.Path),
+            off => off.Run(NoEndpoint));
+
         app.UseWhen(context => !context.Request.Path.StartsWithSegments("/static"), builder =>
         {
             // Serve user-supplied branding assets (logos, favicons, manifest)
@@ -228,13 +235,11 @@ public class Startup
 
             // The Hub's pages are read, never posted to: a request with another method that no endpoint
             // matched is a 404 (the SPA default page answers GET and HEAD only and throws for the others); and
-            // a path of the API that no endpoint matched is a 404 of the API, not the Hub's page, whatever the method
-            builder.UseWhen(context => !IsPageRead(context.Request.Method) || RoutesHelper.IsApiPath(context.Request.Path),
-                unmatched => unmatched.Run(context =>
-                    throw new NotFoundException($"No endpoint answers {context.Request.Method} {context.Request.Path}")
-                    {
-                        NoRetry = true
-                    }));
+            // a path of the API that no endpoint matched is a 404 of the API, not the Hub's page, whatever the method.
+            // A missing file of the application for photogrammetry is a 404 too: it is not a route of the Hub
+            builder.UseWhen(context => !IsPageRead(context.Request.Method) || RoutesHelper.IsApiPath(context.Request.Path) ||
+                                       LocalProcessingApp.Serves(context.Request.Path),
+                unmatched => unmatched.Run(NoEndpoint));
 
             builder.UseSpa(spa =>
             {
@@ -267,4 +272,10 @@ public class Startup
     }
 
     private static bool IsPageRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+
+    private static Task NoEndpoint(HttpContext context) =>
+        throw new NotFoundException($"No endpoint answers {context.Request.Method} {context.Request.Path}")
+        {
+            NoRetry = true
+        };
 }

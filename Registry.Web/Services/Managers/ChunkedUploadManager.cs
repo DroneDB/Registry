@@ -178,11 +178,14 @@ public sealed class ChunkedUploadManager(UploadManager uploads, ChunkStore store
     /// <param name="dsSlug">The dataset.</param>
     /// <param name="fileId">The upload.</param>
     /// <param name="overwrite">Replace a file that holds the name, also when the first chunk did not say so.</param>
+    /// <param name="expectedHash">The content the file at the path must have to be replaced, or null for no check. A
+    /// commit refused for it keeps the chunks.</param>
     /// <param name="ct">Cancellation.</param>
     /// <exception cref="Registry.Web.Exceptions.ConflictException">Chunks are missing.</exception>
     /// <exception cref="Registry.Web.Exceptions.NameClashException">The name exists and the upload does not overwrite.</exception>
+    /// <exception cref="Registry.Web.Exceptions.HashMismatchException">The file is not the expected one.</exception>
     public async Task<EntryDto> CommitAsync(string orgSlug, string dsSlug, string fileId, bool overwrite = false,
-        CancellationToken ct = default)
+        string? expectedHash = null, CancellationToken ct = default)
     {
         // Keyed by the file id: committing again (the response was lost) answers from the receipt. Honoured
         // while the upload is resolved; the commit then runs to completion
@@ -210,7 +213,7 @@ public sealed class ChunkedUploadManager(UploadManager uploads, ChunkStore store
 
             // The chunks were written into one file: the commit moves it into place, or gives it back to the upload
             var file = await store.TakeAsync(root, key);
-            return await uploads.CommitAsync(ctx, status.Manifest.Path, file, replace);
+            return await uploads.CommitAsync(ctx, status.Manifest.Path, file, replace, expectedHash);
         }
         catch (Exception ex)
         {

@@ -401,6 +401,7 @@ POST /orgs/{orgSlug}/ds/{dsSlug}/obj/chunk/{fileId}/commit
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
   409 application/problem+json ProblemDetails
+  503 application/problem+json ProblemDetails
 POST /orgs/{orgSlug}/ds/{dsSlug}/obj/copy
   body multipart/form-data object
   200 application/json EntryDto
@@ -1447,7 +1448,7 @@ schema EntryNameRuleDto { pattern:string, reservedNames:array<string>, rootReser
 schema EntryType {  }
 schema EntryTypeDto { id:integer(int32), name:string, buildable:boolean, thumbnail:string, sidecarExtensions:array<string>, roles:array<string> }
 schema FaviconOptions { faviconIco:string, favicon16:string, favicon32:string, appleTouchIcon:string, manifest:string, themeColor:string }
-schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
+schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, localProcessing:LocalProcessingSettings, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
 schema FileImportErrorDto { organization:string, dataset:string, filePath:string, message:string, retryCount:integer(int32) }
 schema FixInvalidSlugsResultDto { dryRun:boolean, entries:array<SlugFixEntryDto> }
 schema GlobalReportContentDto { extension:string, files:integer(int32), size:integer(int64) }
@@ -1471,6 +1472,7 @@ schema InputRuleDto { pattern:string, minLength:integer(int32), maxLength:intege
 schema InputRulesDto { slug:InputRuleDto, name:InputRuleDto, email:InputRuleDto, entryName:EntryNameRuleDto, nameClash:NameClashRuleDto, cron:CronRuleDto, latinName:LatinNameRuleDto, displayName:InputRuleDto, descriptionText:InputRuleDto }
 schema JobAcceptedDto { jobId:string }
 schema LatinNameRuleDto { pattern:string, normalization:string, description:string, message:string, messageWithoutSlug:string }
+schema LocalProcessingSettings { enabled:boolean, maxPhotos:integer(int32), maxPhotosWithoutGpu:integer(int32) }
 schema MaskBordersCheckResponseDto { exists:boolean, outputPath:string }
 schema MaskBordersRequestDto { path:string, near:integer(int32), white:boolean, overwrite:boolean }
 schema MergeMultispectralRequestDto { paths:array<string>, previewBands:string, thumbSize:integer(int32), outputPath:string, overwrite:boolean }

@@ -134,6 +134,9 @@ public sealed class PhotogrammetrySourceTests
         yield return Case("3dTilesBesideTheResults", ["s/a.jpg", "s/odm_report/r.pdf", "s/3d_tiles/t.json"], [""],
             "s/3d_tiles", "s/odm_report");
         yield return Case("3dTilesOfSomethingElse", ["s/a.jpg", "s/3d_tiles/t.json"], [""]);
+        // The textures of a mesh published from the browser are not photos, whatever the folder above is called
+        yield return Case("ALocalModelBesideThePhotos",
+            ["s/a.jpg", "s/websfm_model/model.obj", "s/websfm_model/texture.jpg"], [""], "s/websfm_model");
         // What the user selected is never left out, and neither is the parent of a selection
         yield return Case("ASelectedResultFolder", ["out/odm_texturing/t.png", "a.jpg"], ["a.jpg", "out/odm_texturing"]);
         yield return Case("InsideASelectedOutput", ["out/odm_dem/d.laz", "out/log.json"], ["out"], "out/odm_dem");

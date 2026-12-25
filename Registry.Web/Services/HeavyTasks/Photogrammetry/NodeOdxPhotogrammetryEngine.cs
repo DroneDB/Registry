@@ -25,7 +25,9 @@ public sealed partial class NodeOdxPhotogrammetryEngine : IPhotogrammetryEngine
     private static readonly HashSet<string> ResultFolders = new(StringComparer.OrdinalIgnoreCase)
     {
         "odm_texturing", "odm_texturing_25d", "odm_orthophoto", "odm_dem", "odm_georeferencing", "odm_report",
-        "odm_meshing", "odm_filterpoints", "opensfm", "entwine_pointcloud"
+        "odm_meshing", "odm_filterpoints", "opensfm", "entwine_pointcloud",
+        // The mesh and its textures that the photogrammetry in the browser publishes (the folder above it has any name)
+        "websfm_model"
     };
 
     // A name other software uses too: a result only beside the odm_ folders of a bundle

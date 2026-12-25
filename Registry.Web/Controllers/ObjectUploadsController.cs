@@ -314,7 +314,9 @@ public class ObjectUploadsController : ControllerBaseEx
     /// Adds a resumable upload whose chunks are all stored to the dataset. Idempotent: committing a
     /// committed upload again returns its entry. 409 lists the missing chunks, or (with
     /// <c>conflictPath</c>) refuses a name that exists; the chunks stay, and the same commit with the form
-    /// field <c>overwrite=true</c> replaces the file without sending them again.
+    /// field <c>overwrite=true</c> replaces the file without sending them again. With the form field
+    /// <c>expectedHash</c> the file is replaced only while it has that content: otherwise 409 with
+    /// <c>hashMismatch</c> and <c>currentHash</c>, and the chunks stay.
     /// </summary>
     [HttpPost(RoutesHelper.ObjectsRadix + "/chunk/{fileId}/commit", Name = nameof(ObjectUploadsController) + "." + nameof(CommitChunks))]
     [TypeFilter(typeof(UploadAnswerFilter))]
@@ -322,26 +324,30 @@ public class ObjectUploadsController : ControllerBaseEx
     [StreamedRequestBody(typeof(ChunkCommitForm), Required = false)]
     [ProducesResponseType(typeof(EntryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<EntryDto>> CommitChunks([FromRoute, Required] string orgSlug, [FromRoute, Required] string dsSlug,
         [FromRoute, Required] string fileId, CancellationToken ct)
     {
+        var (overwrite, expectedHash) = await CommitFieldsAsync(ct);
         return Created(orgSlug, dsSlug,
-            await _chunks.CommitAsync(orgSlug, dsSlug, fileId, await CommitOverwriteAsync(ct), ct));
+            await _chunks.CommitAsync(orgSlug, dsSlug, fileId, overwrite, expectedHash, ct));
     }
 
-    // The body of a commit is optional: a form with overwrite, an empty form (a browser's empty FormData), or nothing
-    private async Task<bool> CommitOverwriteAsync(CancellationToken ct)
+    // The body of a commit is optional: a form with overwrite and expectedHash, an empty form (a browser's empty
+    // FormData), or nothing. An expectedHash that is sent is checked, also when it is empty: it then matches no file
+    private async Task<(bool Overwrite, string? ExpectedHash)> CommitFieldsAsync(CancellationToken ct)
     {
         if (!Request.HasFormContentType || Request.ContentLength == 0)
-            return false;
+            return (false, null);
         try
         {
-            return ChunkFields.Overwrite((await Request.ReadFormAsync(ct))["overwrite"].FirstOrDefault());
+            var form = await Request.ReadFormAsync(ct);
+            return (ChunkFields.Overwrite(form["overwrite"].FirstOrDefault()), form["expectedHash"].FirstOrDefault());
         }
         catch (InvalidDataException)
         {
-            // A multipart body without any part: no field, no flag
-            return false;
+            // A multipart body without any part: no field
+            return (false, null);
         }
     }
 

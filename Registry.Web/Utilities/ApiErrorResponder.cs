@@ -32,6 +32,12 @@ public sealed class ApiErrorResponder
     /// <summary>Extension member of a name clash (<see cref="NameClashException"/>): the dataset path of the existing entry.</summary>
     public const string ConflictPathMember = "conflictPath";
 
+    /// <summary>Extension member of a commit refused for the content of the file (<see cref="HashMismatchException"/>): always <c>true</c>.</summary>
+    public const string HashMismatchMember = "hashMismatch";
+
+    /// <summary>Extension member of a <see cref="HashMismatchException"/>: the hash of the file that is there, null when there is none.</summary>
+    public const string CurrentHashMember = "currentHash";
+
     /// <summary>Extension member of a request on a busy dataset (<see cref="DatasetBusyException"/>): what the task does to it.</summary>
     public const string DatasetBusyMember = "datasetBusy";
 
@@ -89,6 +95,11 @@ public sealed class ApiErrorResponder
             MarkSessionEnded(problem);
         if (problem != null && exception is NameClashException clash)
             problem.Extensions[ConflictPathMember] = clash.ConflictPath;
+        if (problem != null && exception is HashMismatchException mismatch)
+        {
+            problem.Extensions[HashMismatchMember] = true;
+            problem.Extensions[CurrentHashMember] = mismatch.CurrentHash;
+        }
         if (problem != null && exception is DatasetBusyException busy)
         {
             problem.Extensions[DatasetBusyMember] = busy.Kind;

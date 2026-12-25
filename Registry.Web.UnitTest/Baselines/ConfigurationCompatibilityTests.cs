@@ -319,6 +319,8 @@ public class ConfigurationCompatibilityTests
     [TestCase("AppSettings:HubOptions:PasswordResetUrl", "ftp://example.org/reset", "PasswordResetUrl")]
     [TestCase("AppSettings:HubOptions:PasswordResetUrl", "javascript:alert(1)", "PasswordResetUrl")]
     [TestCase("AppSettings:HubOptions:PasswordResetUrl", "/account/reset", "PasswordResetUrl")]
+    [TestCase("AppSettings:LocalProcessing:MaxPhotos", "0", "LocalProcessing:MaxPhotos")]
+    [TestCase("AppSettings:LocalProcessing:MaxPhotosWithoutGpu", "-1", "LocalProcessing:MaxPhotosWithoutGpu")]
     public void VerifySettingsRule_IsAValidatorRule(string key, string? value, string reported)
     {
         var settings = Values(Load("docker/testing/appsettings-testing.json"));

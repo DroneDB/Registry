@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ using Registry.Web.Data;
 using Registry.Web.Services.Managers;
 using Registry.Web.Test.Support;
 using Shouldly;
+using Entry = Registry.Ports.DroneDB.Entry;
 
 namespace Registry.Web.Test;
 
@@ -28,7 +30,7 @@ namespace Registry.Web.Test;
 /// before a byte is stored and again at the commit, unless the form field <c>overwrite=true</c> comes before the
 /// file; then the file replaces the entry, in the entry's letter case. That holds for a single file with no
 /// <c>overwrite</c> field at all too, and the 409 of a single file names <c>overwrite=true</c>. A repeated upload id
-/// answers from its receipt.
+/// answers from its receipt. A chunk commit with <c>expectedHash</c> replaces a file only while it has that content.
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~UploadNameClashHttpTests"
 /// </summary>
 [TestFixture]
@@ -43,6 +45,7 @@ public sealed class UploadNameClashHttpTests : IDisposable
     private HttpClient _client = null!;
     private string _folder = null!;
     private readonly List<EntrySummary> _indexed = [];
+    private readonly Dictionary<string, Entry> _entries = [];
 
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
@@ -55,6 +58,9 @@ public sealed class UploadNameClashHttpTests : IDisposable
         _factory.DdbWrapper.Setup(d => d.ListEntrySummaries(It.IsAny<string>(), It.Is<EntryQuery>(q => !q.Recursive)))
             .Returns((string _, EntryQuery q) => _indexed
                 .Where(e => string.Equals(Parent(e.Path), q.Path ?? string.Empty, StringComparison.Ordinal)).ToList());
+        // The entry of a file a test put in _entries, as the commit reads it
+        _factory.DdbWrapper.Setup(d => d.GetEntry(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns((string _, string path) => _entries.GetValueOrDefault(path));
         // libddb indexes every file it is given
         _factory.DdbWrapper
             .Setup(d => d.AddWithHints(It.IsAny<string>(), It.IsAny<IReadOnlyList<AddItem>>(), It.IsAny<bool>()))
@@ -87,7 +93,11 @@ public sealed class UploadNameClashHttpTests : IDisposable
     }
 
     [SetUp]
-    public void SetUp() => _indexed.Clear();
+    public void SetUp()
+    {
+        _indexed.Clear();
+        _entries.Clear();
+    }
 
     public void Dispose()
     {
@@ -404,6 +414,67 @@ public sealed class UploadNameClashHttpTests : IDisposable
         again.ShouldBe(HttpStatusCode.Created);
         body!["path"]!.GetValue<string>().ShouldBe("committed.bin");
     }
+
+    // The file the client read the hash of holds "old"; "gone" is a file that was deleted meanwhile
+    [TestCase("equal", "old", true)]
+    [TestCase("no-field", null, true)]
+    [TestCase("different", "older", false)]
+    [TestCase("empty", "", false)]
+    [TestCase("gone", "old", false)]
+    public async Task Commit_WithAnExpectedHash_ReplacesOnlyTheFileThatHasIt(string name, string? expected,
+        bool replaces)
+    {
+        var path = $"expected-{name}.bin";
+        var gone = name == "gone";
+        if (!gone)
+            Indexed(path, "old");
+        var (stored, _) = await SendAsync("/obj/chunk", Chunk($"expected-{name}-0001", path, overwrite: true));
+        stored.ShouldBe(HttpStatusCode.OK);
+        var form = new MultipartFormDataContent();
+        if (expected != null)
+            form.Add(new StringContent(expected.Length == 0 ? expected : Sha256(expected)), "expectedHash");
+
+        var (status, body) = await SendAsync($"/obj/chunk/expected-{name}-0001/commit", form);
+
+        if (replaces)
+        {
+            status.ShouldBe(HttpStatusCode.Created);
+            Read(path).ShouldBe("abcd");
+            // The response was lost: the same commit again answers from the receipt, not with the new content's hash
+            var again = new MultipartFormDataContent { { new StringContent(Sha256("old")), "expectedHash" } };
+            (await SendAsync($"/obj/chunk/expected-{name}-0001/commit", again)).Status.ShouldBe(HttpStatusCode.Created);
+            return;
+        }
+
+        status.ShouldBe(HttpStatusCode.Conflict);
+        body!["hashMismatch"]!.GetValue<bool>().ShouldBeTrue();
+        body.AsObject().ContainsKey("currentHash").ShouldBeTrue();
+        body["currentHash"]?.GetValue<string>().ShouldBe(gone ? null : Sha256("old"));
+        body["noRetry"]!.GetValue<bool>().ShouldBeTrue();
+        System.IO.File.Exists(Path.Combine(_folder, path)).ShouldBe(!gone);
+        if (!gone)
+            Read(path).ShouldBe("old");
+
+        // The chunks stay: the client removes them, or commits them under its own conditions
+        using var chunks = await _client.SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, $"/orgs/{Org}/ds/{Ds}/obj/chunk/expected-{name}-0001").AsUser(Owner));
+        chunks.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // A file on disk and its entry, as the index holds a file that did not change since
+    private void Indexed(string path, string text)
+    {
+        Existing(path, text);
+        var local = Path.Combine(_folder, path);
+        _entries[path] = new Entry
+        {
+            Path = path, Hash = Sha256(text), Size = text.Length, Type = EntryType.Generic,
+            ModifiedTime = System.IO.File.GetLastWriteTimeUtc(local)
+        };
+    }
+
+    private static string Sha256(string text) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private IDDB Ddb()
     {

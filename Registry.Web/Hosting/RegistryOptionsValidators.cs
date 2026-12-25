@@ -192,6 +192,19 @@ internal sealed class HubOptionsValidator : IValidateOptions<HubOptions>
         .Result();
 }
 
+/// <summary>The limits of the photogrammetry in the browser: an empty <c>MaxPhotos</c> is no limit, not zero.</summary>
+internal sealed class LocalProcessingSettingsValidator : IValidateOptions<LocalProcessingSettings>
+{
+    private static readonly string Key = OptionsFailures.Key("LocalProcessing");
+
+    public ValidateOptionsResult Validate(string? name, LocalProcessingSettings options) => new OptionsFailures()
+        .Check(options.MaxPhotos is null or > 0,
+            $"{Key}:{nameof(LocalProcessingSettings.MaxPhotos)} is not valid (must be greater than 0, or empty for no limit)")
+        .Check(options.MaxPhotosWithoutGpu >= 0,
+            $"{Key}:{nameof(LocalProcessingSettings.MaxPhotosWithoutGpu)} must not be negative")
+        .Result();
+}
+
 /// <summary>The thumbnail generator fails closed: without the shared token its endpoint would read files for anyone.</summary>
 internal sealed class ThumbnailGeneratorTokenValidator : IValidateOptions<ThumbnailOptions>
 {

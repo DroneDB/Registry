@@ -541,6 +541,11 @@
       "disableAccountManagement": false,
       "readOnlyOrgs": false
     },
+    "localProcessing": {
+      "enabled": false,
+      "maxPhotos": null,
+      "maxPhotosWithoutGpu": 50
+    },
     "hubVersion": "<version>",
     "registryVersion": "<version>",
     "ddbVersion": "<version>",

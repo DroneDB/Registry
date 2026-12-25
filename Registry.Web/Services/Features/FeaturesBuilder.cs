@@ -216,6 +216,20 @@ public sealed class HubFeatures : IFeatureSection
     }
 }
 
+/// <summary>Photogrammetry in the browser: whether it is on, and the limits of the administrator.</summary>
+public sealed class LocalProcessingFeatures : IFeatureSection
+{
+    private readonly LocalProcessingSettings _settings;
+
+    public LocalProcessingFeatures(IOptions<LocalProcessingSettings> settings) => _settings = settings.Value;
+
+    public Task FillAsync(FeaturesDto features)
+    {
+        features.LocalProcessing = _settings;
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>The entry types: what libddb reports (<c>DDBGetEntryTypes</c>), passed through.</summary>
 public sealed class EntryTypeFeatures : IFeatureSection
 {

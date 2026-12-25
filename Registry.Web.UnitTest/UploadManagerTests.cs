@@ -936,6 +936,112 @@ public class UploadManagerTests
         Directory.Exists(Path.Combine(_root, IDDB.UploadsFolderName, "chunks", "big-file-0001")).ShouldBeFalse();
     }
 
+    // ---- replacing only the file a client read (expectedHash)
+
+    private static string Sha256(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // The entry of `path` as the index has it for a file with `content`, written when the file on disk was
+    private void EntryOf(string path, string content)
+    {
+        var local = Path.Combine(_root, path);
+        _ddb.Setup(d => d.EntryExists(path)).Returns(true);
+        _ddb.Setup(d => d.GetEntry(path)).Returns(new Entry
+        {
+            Path = path, Hash = Sha256(content), Size = content.Length, Type = EntryType.Generic,
+            ModifiedTime = File.GetLastWriteTimeUtc(local)
+        });
+    }
+
+    // Commits files in one request, each replacing its path only while that has the content `expected` ("": no check)
+    private static async Task<IReadOnlyList<UploadPartResultDto>> Replace(UploadManager uploads, string expected,
+        params (string Path, string Content)[] files)
+    {
+        using var ctx = await uploads.BeginAsync(Org, Ds);
+        var parts = new List<StreamedPart>();
+        foreach (var (path, content) in files)
+            parts.Add(new StreamedPart(path,
+                await uploads.StreamAsync(ctx, new MemoryStream(Encoding.UTF8.GetBytes(content))),
+                ExpectedHash: expected.Length == 0 ? null : Sha256(expected)));
+        return await uploads.CommitAsync(ctx, parts);
+    }
+
+    private static int[] Statuses(IReadOnlyList<UploadPartResultDto> results) => [.. results.Select(r => r.Status)];
+
+    // The paths are held from the checks to the end of the index write, and taken in one order: the second request
+    // reaches the index only when the first one is done, and the reverse order of its paths blocks neither
+    [Test]
+    public async Task CommitsOfTheSamePaths_RunOneAfterTheOther_WhateverTheOrderOfTheirFiles()
+    {
+        var uploads = CreateManager();
+        var running = new SemaphoreSlim(0);
+        var release = new SemaphoreSlim(0);
+        _queue.Setup(q => q.EnqueueAsync(It.IsAny<DatasetKey>(), It.IsAny<IReadOnlyList<AddItem>>(),
+                It.IsAny<UploadTicket?>(), It.IsAny<LateIndexOutcome?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (DatasetKey _, IReadOnlyList<AddItem> items, UploadTicket? _, LateIndexOutcome? _, CancellationToken ct) =>
+            {
+                running.Release();
+                await release.WaitAsync(ct);
+                return items.Select(i =>
+                    new IndexOutcome(new Entry { Path = i.Path, Type = EntryType.Generic }, null)).ToArray();
+            });
+
+        var first = Replace(uploads, "", ("a.txt", "1"), ("b.txt", "1"));
+        (await running.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeTrue();
+        var second = Replace(uploads, "", ("B.txt", "2"), ("a.txt", "2"));
+
+        // Only an absence can show that it waits: long enough for a commit that is not held to get to the index
+        (await running.WaitAsync(TimeSpan.FromMilliseconds(500))).ShouldBeFalse("the paths are still held");
+
+        release.Release(2);
+        Statuses(await first).ShouldBe([201, 201]);
+        Statuses(await second).ShouldBe([201, 201]);
+        File.ReadAllText(Path.Combine(_root, "a.txt")).ShouldBe("2");
+    }
+
+    // The index write of an upload outlasts its request: the entry still describes the file it replaced, so a commit
+    // that expects that content is refused as not ready, and compares with the new entry once the write ended
+    [Test]
+    public async Task ACommitWithAnExpectedHash_OnAPathStillBeingIndexed_Is503_UntilTheWriteEnds()
+    {
+        var (queue, index) = RealQueue();
+        using var _ = queue;
+        var uploads = CreateManager(queue: queue);
+        File.WriteAllText(Path.Combine(_root, "late.txt"), "old");
+        EntryOf("late.txt", "old");
+        var hold = index.HoldNext();
+        (await Upload(uploads, "late.txt", "newer", overwrite: true)).Status
+            .ShouldBe(StatusCodes.Status503ServiceUnavailable);
+
+        var refused = await Replace(uploads, "old", ("late.txt", "stale writer"));
+
+        Statuses(refused).ShouldBe([StatusCodes.Status503ServiceUnavailable]);
+        refused[0].Retryable.ShouldBeTrue();
+        File.ReadAllText(Path.Combine(_root, "late.txt")).ShouldBe("newer");
+
+        hold.Index();
+        await Drained(queue);
+        EntryOf("late.txt", "newer");
+        Statuses(await Replace(uploads, "newer", ("late.txt", "next"))).ShouldBe([StatusCodes.Status201Created]);
+    }
+
+    // A file that replaced another one and could not be indexed stays, under the entry of the old content: the hash of
+    // that entry is not the file's, so the commit is compared with the file itself
+    [Test]
+    public async Task ACommitWithAnExpectedHash_ComparesTheFileOnDisk_WhenTheEntryDoesNotDescribeIt()
+    {
+        var uploads = CreateManager();
+        File.WriteAllText(Path.Combine(_root, "stale.txt"), "old");
+        EntryOf("stale.txt", "old");
+        File.WriteAllText(Path.Combine(_root, "stale.txt"), "not indexed");
+
+        Statuses(await Replace(uploads, "old", ("stale.txt", "mine"))).ShouldBe([StatusCodes.Status409Conflict]);
+        File.ReadAllText(Path.Combine(_root, "stale.txt")).ShouldBe("not indexed");
+
+        Statuses(await Replace(uploads, "not indexed", ("stale.txt", "mine")))
+            .ShouldBe([StatusCodes.Status201Created]);
+    }
+
     // ---- dataset lookups
 
     [Test]

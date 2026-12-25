@@ -434,6 +434,9 @@ public class AppSettings
     /// <summary>The build notification e-mails to users. When null, defaults apply.</summary>
     public BuildNotificationOptions? BuildNotifications { get; set; }
 
+    /// <summary>Photogrammetry in the browser of the user. When null, it is off.</summary>
+    public LocalProcessingSettings? LocalProcessing { get; set; }
+
     /// <summary>
     /// Cron expression for the recurring index reconciliation sweep. Re-enqueues unindexed
     /// on-disk files, reports (never deletes) indexed entries missing on disk, and ages out

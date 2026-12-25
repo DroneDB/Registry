@@ -133,6 +133,12 @@ public class FeaturesDto
     public HubOptions? HubOptions { get; set; }
 
     /// <summary>
+    /// Photogrammetry in the browser of the user (<c>AppSettings:LocalProcessing</c>). Clients offer it only while
+    /// <see cref="LocalProcessingSettings.Enabled"/> is true: <c>/websfm/</c> answers 404 otherwise.
+    /// </summary>
+    public LocalProcessingSettings? LocalProcessing { get; set; }
+
+    /// <summary>
     /// Semver of the Hub (Vue ClientApp) currently extracted in <c>{StoragePath}/ClientApp/</c>.
     /// The SPA compares this with its own build-time <c>__HUB_VERSION__</c> on boot
     /// to detect a server-side upgrade/downgrade and force a hard reload.

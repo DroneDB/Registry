@@ -194,6 +194,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<IFeatureSection, ArchiveFeatures>();
         services.AddScoped<IFeatureSection, UpdateCheckFeatures>();
         services.AddScoped<IFeatureSection, UserNodeFeatures>();
+        services.AddScoped<IFeatureSection, LocalProcessingFeatures>();
         return services;
     }
 
