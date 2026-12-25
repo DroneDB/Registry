@@ -27,10 +27,10 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 200)]
     private static partial Regex EmbeddablePagePattern();
 
-    // The servers of the base maps and of the terrain tiles of the application, one exact host each. The terrain host is
-    // shared by every bucket of its provider, so the bucket is part of the source
+    // The servers of the base maps and of the terrain tiles of the application, one exact host each. The hosts of Google
+    // and of the terrain serve more than tiles, so the path of the tiles is part of the source
     private const string TileSources =
-        "https://tile.openstreetmap.org https://server.arcgisonline.com https://gibs.earthdata.nasa.gov " +
+        "https://tile.openstreetmap.org https://mt0.google.com/vt/ " +
         "https://s3.amazonaws.com/elevation-tiles-prod/";
 
     // Code from this origin only (blob: for the workers it makes, 'wasm-unsafe-eval' for WebAssembly), and nothing is

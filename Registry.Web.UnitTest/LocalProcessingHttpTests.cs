@@ -30,7 +30,7 @@ public sealed class LocalProcessingHttpTests(bool enabled) : IDisposable
     private const string AppPageTwin = "app, compressed at the build";
 
     private const string Tiles =
-        "https://tile.openstreetmap.org https://server.arcgisonline.com https://gibs.earthdata.nasa.gov " +
+        "https://tile.openstreetmap.org https://mt0.google.com/vt/ " +
         "https://s3.amazonaws.com/elevation-tiles-prod/";
 
     private const string Policy =
