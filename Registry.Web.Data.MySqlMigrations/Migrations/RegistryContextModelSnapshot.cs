@@ -238,6 +238,55 @@ namespace Registry.Web.Data.Mysql.Migrations
                     b.ToTable("Entry");
                 });
 
+            modelBuilder.Entity("Registry.Web.Data.Models.JobHostHeartbeat", b =>
+                {
+                    b.Property<string>("Machine")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("BudgetJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<int>("Cores")
+                        .HasColumnType("int");
+
+                    b.Property<double?>("CpuPercent")
+                        .HasColumnType("double");
+
+                    b.Property<string>("DisksJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<double?>("Load1")
+                        .HasColumnType("double");
+
+                    b.Property<long?>("MemoryTotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("MemoryUsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.HasKey("Machine");
+
+                    b.ToTable("JobHostHeartbeats");
+                });
+
             modelBuilder.Entity("Registry.Web.Data.Models.JobIndex", b =>
                 {
                     b.Property<string>("JobId")
@@ -250,6 +299,9 @@ namespace Registry.Web.Data.Mysql.Migrations
 
                     b.Property<long?>("ArtifactSizeBytes")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("AttemptCount")
+                        .HasColumnType("int");
 
                     b.Property<string>("CancelledBy")
                         .HasMaxLength(128)
@@ -397,13 +449,19 @@ namespace Registry.Web.Data.Mysql.Migrations
 
                     b.HasIndex("CreatedAtUtc");
 
+                    b.HasIndex("FailedAtUtc");
+
                     b.HasIndex("ParentJobId")
                         .HasDatabaseName("IX_JobIndex_Parent");
+
+                    b.HasIndex("SucceededAtUtc");
 
                     b.HasIndex("UserId");
 
                     b.HasIndex("WorkflowExecutionId")
                         .HasDatabaseName("IX_JobIndex_Workflow");
+
+                    b.HasIndex("CurrentState", "ProcessingAtUtc");
 
                     b.HasIndex("OrgSlug", "DsSlug");
 

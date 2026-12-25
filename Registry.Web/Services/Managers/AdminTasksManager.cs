@@ -85,11 +85,12 @@ public sealed class AdminTasksManager
     ];
 
     /// <summary>
-    /// Lists the tasks of every dataset, one page at a time. <paramref name="sortField"/> is one of
+    /// Lists the tasks of every dataset that <paramref name="where"/> takes, one page at a time.
+    /// <paramref name="sortField"/> is one of
     /// <c>createdAt</c> (default), <c>state</c>, <c>toolId</c>; <paramref name="sortOrder"/> is <c>asc</c> or
     /// <c>desc</c> (default); an empty value is the default, any other value is a 400 that names the field.
     /// </summary>
-    public async Task<AdminTaskListDto> ListAsync(string? toolId, string? state, string? userId,
+    public async Task<AdminTaskListDto> ListAsync(JobTaskFilter where,
         int skip, int take, string? sortField = null, string? sortOrder = null, CancellationToken ct = default)
     {
         var field = ParseSortField(sortField);
@@ -98,11 +99,11 @@ public sealed class AdminTasksManager
         take = Math.Clamp(take, 1, 200);
         skip = Math.Max(0, skip);
 
-        var filter = new JobIndexGlobalQueryFilter(toolId, state, userId, skip, take, field, order);
+        var filter = new JobIndexGlobalQueryFilter(where, skip, take, field, order);
 
         // Sequential: both queries share the same (non-thread-safe) RegistryContext.
         var rows = await _query.QueryGlobalAsync(filter, ct);
-        var total = await _query.CountGlobalAsync(toolId, state, userId, ct);
+        var total = await _query.CountGlobalAsync(where, ct);
 
         var ownerNames = await ResolveOwnerNamesAsync(rows, ct);
         var waits = await _waits.FindAsync(rows, ct);
@@ -187,6 +188,6 @@ public sealed class AdminTasksManager
             j.Path, j.UserId, owner, j.ErrorType, j.ErrorMessage, TaskJobHelpers.ArtifactExpiresAt(j, _artifactTtlHours),
             missingFiles != null, missingFiles, j.TargetLabel,
             admin.ActionsOn(j.CurrentState, j.UserId, TaskWriteRecord.IsCommitted(j.WriteRecordJson), j.ToolId, j.NodeSource),
-            j.WaitingForNode, cancelledBy);
+            j.WaitingForNode, cancelledBy, j.Queue, j.AttemptCount, j.NodeId, j.NodeLabel);
     }
 }

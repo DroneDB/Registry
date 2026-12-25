@@ -1,5 +1,6 @@
 using System;
 using Hangfire.Common;
+using Registry.Web.Services.HeavyTasks.Adapters;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Jobs;
@@ -14,6 +15,21 @@ public enum DdbJobKind
     MaskBorders,
     GenerateThumbnail,
     BuildRasterStatistics
+}
+
+/// <summary>
+/// The job types the Registry indexes, each job of which has a task row. A job of one of them is a task, also when its
+/// row is gone; every other job exists only in the job store.
+/// </summary>
+public static class IndexedJobTypes
+{
+    public static bool Includes(Job? job) =>
+        // The thumbnail job is the one dataset job that was never queued as a task
+        IsHeavyTask(job) || DdbJobDescriptor.Of(job) is { Kind: not DdbJobKind.GenerateThumbnail };
+
+    /// <summary>Whether <paramref name="job"/> runs a heavy tool.</summary>
+    public static bool IsHeavyTask(Job? job) =>
+        job?.Type == typeof(HeavyTaskJobWrapper) && job.Method.Name == nameof(HeavyTaskJobWrapper.Run);
 }
 
 /// <summary>

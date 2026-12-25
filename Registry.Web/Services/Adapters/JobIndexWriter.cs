@@ -140,6 +140,7 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
                 .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
                 .SetProperty(x => x.DeletedAtUtc, (DateTime?)null)
                 .SetProperty(x => x.ScheduledAtUtc, (DateTime?)null)
+                .SetProperty(x => x.AttemptCount, 0)
                 .SetProperty(x => x.ProgressPercent, (int?)null)
                 .SetProperty(x => x.PhaseMessage, (string?)null)
                 .SetProperty(x => x.ArtifactSizeBytes, (long?)null)
@@ -185,6 +186,7 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
         row.FailedAtUtc = null;
         row.DeletedAtUtc = null;
         row.ScheduledAtUtc = null;
+        row.AttemptCount = 0;
         row.ProgressPercent = null;
         row.PhaseMessage = null;
         row.ArtifactSizeBytes = null;
@@ -219,6 +221,10 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
                          (x.CurrentState == FailedState.StateName &&
                           (x.LastStateChangeUtc == null || x.LastStateChangeUtc < requeuedAtUtc))))
             .ExecuteUpdateAsync(s => s
+                // Reads the state the row leaves, so it is assigned before the state: MySQL and MariaDB assign left to
+                // right, and a later expression reads the new value of a column already assigned
+                .SetProperty(x => x.CancelledBy,
+                    x => x.CurrentState == FailedState.StateName ? (string?)null : x.CancelledBy)
                 // A task that waits for a slot of its user is re-queued as waiting: it keeps that state
                 .SetProperty(x => x.CurrentState,
                     x => x.CurrentState == WaitingState.StateName ? WaitingState.StateName : EnqueuedState.StateName)
@@ -236,9 +242,7 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
                 .SetProperty(x => x.ErrorMessage, (string?)null)
                 .SetProperty(x => x.LogTailJson, (string?)null)
                 .SetProperty(x => x.ProgressUpdatedAtUtc, (DateTime?)null)
-                .SetProperty(x => x.WaitingForNode, false)
-                .SetProperty(x => x.CancelledBy,
-                    x => x.CurrentState == FailedState.StateName ? (string?)null : x.CancelledBy), ct);
+                .SetProperty(x => x.WaitingForNode, false), ct);
 
         // The write record is not touched here: the retry resets it by compare-and-swap BEFORE the re-queue
         // (TaskRetry, TaskWriteRecord.ForRequeue), so a run that starts at once never has its record replaced
@@ -305,6 +309,13 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
         CancellationToken ct = default) =>
         ChangeRowAsync(jobId, ji => ApplyStateChange(ji, newState, changedAtUtc), ct);
 
+    public Task MarkEnqueuedAsync(string jobId, string queue, DateTime changedAtUtc, CancellationToken ct = default) =>
+        ChangeRowAsync(jobId, ji =>
+        {
+            ApplyStateChange(ji, EnqueuedState.StateName, changedAtUtc);
+            ji.Queue = queue;
+        }, ct);
+
     public async Task<DateTime?> StartAfterLostRunAsync(string jobId, DateTime changedAtUtc,
         CancellationToken ct = default)
     {
@@ -313,8 +324,11 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
         {
             lostRunStart = ji.CurrentState == ProcessingState.StateName ? ji.LastStateChangeUtc : null;
             var firstStart = ji.ProcessingAtUtc;
+            var attempts = ji.AttemptCount;
             ApplyStateChange(ji, ProcessingState.StateName, changedAtUtc);
             ji.ProcessingAtUtc = firstStart ?? changedAtUtc;
+            // The same attempt, not one more
+            ji.AttemptCount = attempts;
             ji.LogTailJson = LogTailSnapshot.AppendLine(ji.LogTailJson, LostRun.Note, changedAtUtc);
         }, ct);
         return lostRunStart;
@@ -365,6 +379,13 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
             .Where(x => x.JobId == jobId && expected.Contains(x.CurrentState))
             .ExecuteUpdateAsync(s =>
             {
+                // MySQL and MariaDB assign left to right, and a later expression reads the new value of a column already
+                // assigned: the count, which reads the state the row leaves, must be assigned before the state. A null
+                // count stays null (null + 1)
+                if (newState == ProcessingState.StateName)
+                    s.SetProperty(x => x.AttemptCount, x => x.CurrentState == ProcessingState.StateName
+                        ? x.AttemptCount
+                        : x.AttemptCount + 1);
                 // A new state ends a wait on a processing node: the runner sets the flag again while the node waits
                 s.SetProperty(x => x.CurrentState, newState)
                     .SetProperty(x => x.LastStateChangeUtc, changedAtUtc)
@@ -401,6 +422,9 @@ public class JobIndexWriter(RegistryContext db, ILogger<JobIndexWriter> log,
     // State stamping of UpdateStateAsync; the set-based update of UpdateStateIfCurrentAsync mirrors it.
     private static void ApplyStateChange(JobIndex ji, string newState, DateTime changedAtUtc)
     {
+        // Read before the state changes; a null count stays null
+        if (newState == ProcessingState.StateName && ji.CurrentState != ProcessingState.StateName)
+            ji.AttemptCount++;
         ji.CurrentState = newState;
         ji.LastStateChangeUtc = changedAtUtc;
         // A new state ends a wait on a processing node: the runner sets the flag again while the node waits

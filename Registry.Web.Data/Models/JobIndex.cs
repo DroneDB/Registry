@@ -57,6 +57,13 @@ public class JobIndex : IDatasetSlugKeyed
     /// <summary>Timestamp when the job was scheduled (UTC).</summary>
     public DateTime? ScheduledAtUtc { get; set; }
 
+    /// <summary>
+    /// How many times the task started: a new row has 0 and each change into <c>Processing</c> adds 1. A run that takes
+    /// the place of a lost one adds nothing, and a manual retry keeps the count. Null for a row stored before the count
+    /// was kept: nobody knows how often it started, so it stays null.
+    /// </summary>
+    public int? AttemptCount { get; set; }
+
     // --- Processing Platform (Layer 1 - Task substrate) extensions ---
 
     /// <summary>Tool identifier (kebab-case). Backfilled to 'build' for legacy rows.</summary>

@@ -99,6 +99,9 @@ public sealed class RequestBindingTests : IDisposable
             """{"sourceType":"registry","params":{"org":"o","ds":"d"},"slug":"imported","name":"Imported","visibility":1}""");
         yield return new BindingCase("hub-import-create-minimal", typeof(CreateImportRequestDto),
             """{"sourceType":"zip","params":{}}""");
+        // adminApi.js (jobs console)
+        yield return new BindingCase("hub-job-actions", typeof(JobActionRequestDto),
+            """{"action":"retry","ids":["a","b"]}""");
         // dataset.js (tasks, url import)
         yield return new BindingCase("hub-submit-task", typeof(SubmitTaskRequestDto),
             """{"toolId":"raster-export","path":"ortho.tif","params":{"format":"geotiff","scale":1.5,"bands":[1,2,3]},"force":false}""");

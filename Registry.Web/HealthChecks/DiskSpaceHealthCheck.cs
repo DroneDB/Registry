@@ -19,11 +19,17 @@ public class DiskSpaceHealthCheck : IHealthCheck
         _freeSpacePercWarningThreshold = freeSpacePercWarningThreshold;
     }
 
+    /// <summary>
+    /// The space of the volume <paramref name="path"/> is on, or null when it is not found: the one reading of the
+    /// storage folders, for the health report and the jobs console alike.
+    /// </summary>
+    public static VolumeInfo? Volume(string? path) => VolumeInfo.For(path);
+
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = new CancellationToken())
     {
 
         // The path's own volume, the one disk-space API
-        var volume = VolumeInfo.For(_path);
+        var volume = Volume(_path);
         float? freePerc = volume is { TotalBytes: > 0 } ? (float)volume.AvailableFreeBytes / volume.TotalBytes : null;
 
         // The sizes are null when the volume is not found: the health report shows them as null

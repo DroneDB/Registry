@@ -6,10 +6,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using NUnit.Framework;
 using Registry.Test.Common;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
+using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Caching;
 using Registry.Web.Test.Support;
 using Shouldly;
 
@@ -19,7 +23,9 @@ namespace Registry.Web.Test.Baselines;
 /// On the MariaDB production runs (<see cref="MariaDbServer"/>, <c>mariadb:10.6</c>, databases created with
 /// <c>latin1_general_ci</c>): the same checks as <c>JobIndexColumnsMigrationTests</c> (Registry.Web.UnitTest) on
 /// SQLite. Here the text columns must be <c>utf8mb4</c> although the database is not, and the waiting flag a
-/// <c>tinyint(1)</c> with the default <c>0</c>.
+/// <c>tinyint(1)</c> with the default <c>0</c>. The count of attempts is also written here by both writers of a state,
+/// and a row is reset for a re-queue: MariaDB evaluates the assignments of an update in their order, which SQLite does
+/// not.
 /// Set <c>REGISTRY_TEST_MYSQL_CONNECTION</c> to a root connection string to run it against another server (MySQL 8).
 /// Run: dotnet test Registry.Web.IntegrationTest --filter "FullyQualifiedName~JobIndexColumnsMigrationMariaDbTests"
 /// </summary>
@@ -35,8 +41,12 @@ public class JobIndexColumnsMigrationMariaDbTests
     private static readonly Dictionary<string, string> Columns = new()
     {
         ["ErrorMessage"] = "varchar(2048)", ["OutputPathsJson"] = "longtext", ["TargetLabel"] = "varchar(256)",
-        ["WaitingForNode"] = "tinyint(1)", ["CancelledBy"] = "varchar(128)", ["WriteRecordJson"] = "longtext"
+        ["WaitingForNode"] = "tinyint(1)", ["CancelledBy"] = "varchar(128)", ["WriteRecordJson"] = "longtext",
+        ["AttemptCount"] = "int"
     };
+
+    /// <summary>The indexes of the later migration, by their columns.</summary>
+    private static readonly string[] Indexes = ["CurrentState,ProcessingAtUtc", "SucceededAtUtc", "FailedAtUtc"];
 
     private MariaDbServer _server = null!;
 
@@ -67,6 +77,14 @@ public class JobIndexColumnsMigrationMariaDbTests
                 "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'JobIndices'")
             .ToListAsync();
 
+    /// <summary>The columns of each index of the table, comma separated, in the order of the index.</summary>
+    private static async Task<List<string>> JobIndexIndexesAsync(RegistryContext context) =>
+        await context.Database
+            .SqlQueryRaw<string>(
+                "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS Value FROM information_schema.STATISTICS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'JobIndices' GROUP BY INDEX_NAME")
+            .ToListAsync();
+
     /// <summary>A task written through the model keeps every new value, text outside latin1 included.</summary>
     private static async Task AssertTheColumnsRoundTripAsync(Func<RegistryContext> context)
     {
@@ -78,7 +96,7 @@ public class JobIndexColumnsMigrationMariaDbTests
             {
                 JobId = jobId, OrgSlug = "org", DsSlug = "ds", CreatedAtUtc = DateTime.UtcNow,
                 ErrorMessage = message, OutputPathsJson = "[\"a/東京.tif\"]", TargetLabel = "東京.tif",
-                WaitingForNode = true, CancelledBy = "user-id", WriteRecordJson = "{\"paths\":[]}"
+                WaitingForNode = true, CancelledBy = "user-id", WriteRecordJson = "{\"paths\":[]}", AttemptCount = 3
             });
             await write.SaveChangesAsync();
         }
@@ -91,6 +109,7 @@ public class JobIndexColumnsMigrationMariaDbTests
         job.WaitingForNode.ShouldBeTrue();
         job.CancelledBy.ShouldBe("user-id");
         job.WriteRecordJson.ShouldBe("{\"paths\":[]}");
+        job.AttemptCount.ShouldBe(3);
     }
 
     [Test]
@@ -107,8 +126,9 @@ public class JobIndexColumnsMigrationMariaDbTests
         foreach (var (name, type) in Columns)
         {
             columns.ShouldContainKey(name);
-            columns[name].Type.ShouldBe(type, name);
-            if (name != "WaitingForNode")
+            // MariaDB names the display width of an int, MySQL 8 does not
+            columns[name].Type.Replace("int(11)", "int").ShouldBe(type, name);
+            if (name is not ("WaitingForNode" or "AttemptCount"))
                 columns[name].CharSet.ShouldBe("utf8mb4", name);
         }
         columns["WaitingForNode"].DefaultValue.ShouldBe("0");
@@ -121,6 +141,8 @@ public class JobIndexColumnsMigrationMariaDbTests
         legacy.CancelledBy.ShouldBeNull();
         legacy.WriteRecordJson.ShouldBeNull();
         legacy.CurrentState.ShouldBe("Deleted");
+        legacy.AttemptCount.ShouldBeNull();
+        Indexes.ShouldBeSubsetOf(await JobIndexIndexesAsync(context));
 
         await AssertTheColumnsRoundTripAsync(() => Context(services));
         context.Database.HasPendingModelChanges().ShouldBeFalse();
@@ -140,12 +162,71 @@ public class JobIndexColumnsMigrationMariaDbTests
         var names = (await JobIndexColumnsAsync(context)).Select(c => c.Name).ToList();
         names.ShouldNotContain(n => Columns.ContainsKey(n));
         names.ShouldContain("ErrorType");
+        (await JobIndexIndexesAsync(context)).ShouldNotContain(columns => Indexes.Contains(columns));
         (await context.Database.SqlQueryRaw<string>("SELECT JobId AS Value FROM JobIndices").ToListAsync())
             .ShouldBe([LegacyJobId], "Down keeps the rows");
 
         await migrator.MigrateAsync();
         Columns.Keys.ShouldBeSubsetOf((await JobIndexColumnsAsync(context)).Select(c => c.Name));
+        Indexes.ShouldBeSubsetOf(await JobIndexIndexesAsync(context));
         await AssertTheColumnsRoundTripAsync(() => Context(services));
+    }
+
+    [Test]
+    public async Task AttemptCount_IsOneMoreForEachChangeIntoProcessing_WithBothWriters()
+    {
+        await using var database = await _server.CreateDatabaseAsync("jobindexattemptsmariadb");
+        await using var services = HostDbContexts.Build<RegistryContext>(DbProvider.Mysql, database.ConnectionString);
+        await using var context = Context(services);
+        await context.Database.MigrateAsync();
+        var writer = new JobIndexWriter(context, NullLogger<JobIndexWriter>.Instance, Mock.Of<IRecordCache>());
+
+        var number = 0;
+        foreach (var history in JobAttemptHistories.Cases())
+        foreach (var conditional in new[] { false, true })
+        {
+            var (before, states, after) =
+                ((int?)history.Arguments[0], (string[])history.Arguments[1]!, (int?)history.Arguments[2]);
+            var jobId = $"job-{number++}";
+            await using (var write = Context(services))
+            {
+                write.JobIndices.Add(new JobIndex
+                {
+                    JobId = jobId, OrgSlug = "org", DsSlug = "ds", CreatedAtUtc = DateTime.UtcNow,
+                    CurrentState = states[0], AttemptCount = before
+                });
+                await write.SaveChangesAsync();
+            }
+
+            await JobAttemptHistories.ApplyAsync(writer, jobId, states, conditional);
+
+            await using var read = Context(services);
+            (await read.JobIndices.AsNoTracking().SingleAsync(j => j.JobId == jobId)).AttemptCount
+                .ShouldBe(after, $"{string.Join(", ", states)} (conditional: {conditional})");
+        }
+    }
+
+    [TestCase("Failed", null)]
+    [TestCase("Enqueued", "u-admin")]
+    public async Task ARequeue_ClearsWhoCancelledTheFailedRunOnly(string state, string? cancelledBy)
+    {
+        await using var database = await _server.CreateDatabaseAsync("jobindexrequeuemariadb");
+        await using var services = HostDbContexts.Build<RegistryContext>(DbProvider.Mysql, database.ConnectionString);
+        await using var context = Context(services);
+        await context.Database.MigrateAsync();
+        context.JobIndices.Add(new JobIndex
+        {
+            JobId = "job", OrgSlug = "org", DsSlug = "ds", CreatedAtUtc = DateTime.UtcNow, CurrentState = state,
+            CancelledBy = "u-admin"
+        });
+        await context.SaveChangesAsync();
+
+        await new JobIndexWriter(context, NullLogger<JobIndexWriter>.Instance, Mock.Of<IRecordCache>())
+            .ResetForRequeueAsync("job", DateTime.UtcNow);
+
+        await using var read = Context(services);
+        var row = await read.JobIndices.AsNoTracking().SingleAsync();
+        (row.CurrentState, row.CancelledBy).ShouldBe(("Enqueued", cancelledBy));
     }
 
     public sealed record ColumnRow(string Name, string Type, string? DefaultValue, string? CharSet);

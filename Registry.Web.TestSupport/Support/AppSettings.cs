@@ -437,6 +437,9 @@ public class AppSettings
     /// <summary>Photogrammetry in the browser of the user. When null, it is off.</summary>
     public LocalProcessingSettings? LocalProcessing { get; set; }
 
+    /// <summary>The admin console of the jobs. When null, defaults apply.</summary>
+    public JobsConsoleSettings? JobsConsole { get; set; }
+
     /// <summary>
     /// Cron expression for the recurring index reconciliation sweep. Re-enqueues unindexed
     /// on-disk files, reports (never deletes) indexed entries missing on disk, and ages out

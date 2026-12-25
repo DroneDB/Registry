@@ -79,7 +79,8 @@ public static class RegistryJobsServiceCollectionExtensions
     /// (<see cref="HostResourceBudget.Processing"/>): one for the <see cref="JobQueues.Builds"/> queue with
     /// the heavy workers, one for the <see cref="JobQueues.Rebuilds"/> queue with a single worker, one for the other
     /// queues with the light workers. Each one's hosted service is a <see cref="JobServerHostedService"/>: a stop that
-    /// ran out of the host's shutdown timeout before it reached the servers is not a failure of the stop.
+    /// ran out of the host's shutdown timeout before it reached the servers is not a failure of the stop. With them goes
+    /// the heartbeat of the host (<see cref="JobsConsoleServiceCollectionExtensions.AddJobHostHeartbeat"/>).
     /// </summary>
     public static IServiceCollection AddJobServers(this IServiceCollection services)
     {
@@ -88,6 +89,8 @@ public static class RegistryJobsServiceCollectionExtensions
         services.AddHangfireServer((sp, options) => ConfigureRebuildsServer(options));
         services.AddHangfireServer((sp, options) => ConfigureJobsServer(options, JobBudget(sp)));
         JobServerHostedService.WrapFrom(services, first);
+        // After the servers, so it stops before them: its row goes while the shutdown time is whole
+        services.AddJobHostHeartbeat();
         return services;
     }
 

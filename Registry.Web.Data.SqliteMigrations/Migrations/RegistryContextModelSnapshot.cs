@@ -225,6 +225,55 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
                     b.ToTable("Entry");
                 });
 
+            modelBuilder.Entity("Registry.Web.Data.Models.JobHostHeartbeat", b =>
+                {
+                    b.Property<string>("Machine")
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BudgetJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Cores")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double?>("CpuPercent")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("DisksJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("Load1")
+                        .HasColumnType("REAL");
+
+                    b.Property<long?>("MemoryTotalBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("MemoryUsedBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Machine");
+
+                    b.ToTable("JobHostHeartbeats");
+                });
+
             modelBuilder.Entity("Registry.Web.Data.Models.JobIndex", b =>
                 {
                     b.Property<string>("JobId")
@@ -236,6 +285,9 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<long?>("ArtifactSizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AttemptCount")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("CancelledBy")
@@ -384,13 +436,19 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
 
                     b.HasIndex("CreatedAtUtc");
 
+                    b.HasIndex("FailedAtUtc");
+
                     b.HasIndex("ParentJobId")
                         .HasDatabaseName("IX_JobIndex_Parent");
+
+                    b.HasIndex("SucceededAtUtc");
 
                     b.HasIndex("UserId");
 
                     b.HasIndex("WorkflowExecutionId")
                         .HasDatabaseName("IX_JobIndex_Workflow");
+
+                    b.HasIndex("CurrentState", "ProcessingAtUtc");
 
                     b.HasIndex("OrgSlug", "DsSlug");
 

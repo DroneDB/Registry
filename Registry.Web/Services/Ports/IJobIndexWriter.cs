@@ -44,6 +44,13 @@ public interface IJobIndexWriter
     Task UpdateStateAsync(string jobId, string newState, DateTime changedAtUtc, CancellationToken ct = default);
 
     /// <summary>
+    /// The change to <c>Enqueued</c> of <see cref="UpdateStateAsync"/>, which also stores the queue the job store put the
+    /// job on: the one the task was submitted with is not the one it runs on (the routing filter chooses that at each
+    /// change to <c>Enqueued</c>).
+    /// </summary>
+    Task MarkEnqueuedAsync(string jobId, string queue, DateTime changedAtUtc, CancellationToken ct = default);
+
+    /// <summary>
     /// The start of a run that takes the place of a lost one (<see cref="Jobs.LostRun"/>): the state change to
     /// <c>Processing</c> of <see cref="UpdateStateAsync"/>, except that the task keeps its first start
     /// (<c>ProcessingAtUtc</c>: its duration counts every run, and its wait only the time before the first), and its log

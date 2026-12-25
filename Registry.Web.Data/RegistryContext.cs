@@ -29,6 +29,9 @@ public class RegistryContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<JobIndex> JobIndices => Set<JobIndex>();
 
+    /// <summary>What each host that runs jobs last said about itself.</summary>
+    public DbSet<JobHostHeartbeat> JobHostHeartbeats => Set<JobHostHeartbeat>();
+
     /// <summary>The lines of the build notification e-mails, waiting or sent (the outbox).</summary>
     public DbSet<BuildNotification> BuildNotifications => Set<BuildNotification>();
 

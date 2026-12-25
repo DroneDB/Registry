@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Registry.Web.Exceptions;
 using Registry.Web.Models;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.JobsConsole;
 using Registry.Web.Services.Managers;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
@@ -28,18 +29,18 @@ namespace Registry.Web.Controllers;
 public class AdminTasksController : ControllerBaseEx
 {
     private readonly AdminTasksManager _admin;
+    private readonly TaskListFilterParser _filters;
 
-    public AdminTasksController(AdminTasksManager admin)
+    public AdminTasksController(AdminTasksManager admin, TaskListFilterParser filters)
     {
         _admin = admin;
+        _filters = filters;
     }
 
     // ---- GET /sys/tasks ---------------------------------------------------
 
     /// <summary>Lists the tasks of every dataset, one page at a time, filtered and sorted by one column.</summary>
-    /// <param name="toolId">Only the tasks of this tool.</param>
-    /// <param name="state">Only the tasks in this state.</param>
-    /// <param name="userId">Only the tasks of this user.</param>
+    /// <param name="filters">Which tasks: every key given applies. A refused value is a 400 with <c>errors.&lt;key&gt;</c>.</param>
     /// <param name="skip">Tasks to skip (paging).</param>
     /// <param name="take">Tasks per page, 1 to 200.</param>
     /// <param name="sortField">Column to sort by: <c>createdAt</c> (default), <c>state</c> or <c>toolId</c>. Any other value is a 400 with <c>errors.sortField</c>.</param>
@@ -51,11 +52,12 @@ public class AdminTasksController : ControllerBaseEx
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<AdminTaskListDto>> List(
-        [FromQuery] string? toolId, [FromQuery] string? state, [FromQuery] string? userId,
+        [FromQuery] TaskListFilterQuery filters,
         [FromQuery] int skip = 0, [FromQuery] int take = 50,
         [FromQuery] string? sortField = null, [FromQuery] string? sortOrder = null, CancellationToken ct = default)
     {
-        return await _admin.ListAsync(toolId, state, userId, skip, take, sortField, sortOrder, ct);
+        var where = await _filters.ParseAsync(filters, ct);
+        return await _admin.ListAsync(where, skip, take, sortField, sortOrder, ct);
     }
 
     // ---- POST /sys/tasks/{id}/delete ------------------------------------

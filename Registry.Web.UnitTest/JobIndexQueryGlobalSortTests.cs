@@ -126,10 +126,11 @@ public class JobIndexQueryGlobalSortTests
     [Test]
     public async Task Filters_StillApplyWithAnOrder()
     {
-        var filter = new JobIndexGlobalQueryFilter(State: "Failed", SortField: JobIndexSortField.ToolId,
+        var failed = new JobTaskFilter(State: "Failed");
+        var filter = new JobIndexGlobalQueryFilter(failed, SortField: JobIndexSortField.ToolId,
             SortOrder: JobIndexSortOrder.Descending);
         (await IdsAsync(filter)).ShouldBe(["j3", "j1", "j5"]);
-        (await _query.CountGlobalAsync(null, "Failed", null)).ShouldBe(3);
+        (await _query.CountGlobalAsync(failed)).ShouldBe(3);
     }
 
     [Test]

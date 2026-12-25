@@ -86,7 +86,8 @@ public class LostRunTests
         {
             JobId = jobId, OrgSlug = "org", DsSlug = "ds", ToolId = "mask-borders", CurrentState = state,
             CreatedAtUtc = Created, LastStateChangeUtc = state == "Processing" ? FirstStart : Created,
-            ProcessingAtUtc = state == "Processing" ? FirstStart : null, LogTailJson = logTail
+            ProcessingAtUtc = state == "Processing" ? FirstStart : null, LogTailJson = logTail,
+            AttemptCount = state == "Processing" ? 1 : 0
         });
         db.SaveChanges();
     }
@@ -121,6 +122,7 @@ public class LostRunTests
         row.CurrentState.ShouldBe(ProcessingState.StateName);
         row.ProcessingAtUtc.ShouldBe(FirstStart, "the task started when the lost run did: it waited only before that");
         row.LastStateChangeUtc!.Value.ShouldBeGreaterThan(FirstStart);
+        row.AttemptCount.ShouldBe(1, "the run takes the place of the lost one: it is no further attempt");
         var log = LogTailSnapshot.Parse(row.LogTailJson);
         log.Lines.Select(l => l.Msg).ShouldBe(["Masking the borders of big.tif", "50%: writing", LostRun.Note]);
         log.Cursor.ShouldBe(3, "the note is one more line of the log");
