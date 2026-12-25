@@ -30,4 +30,4 @@ A commercial agreement also requires the update check to stay enabled, and gives
 - Request a licence: <https://dronedb.app/request-license>. The Registry admin panel also links to it.
 - Or write to [support@dronedb.app](mailto:support@dronedb.app) with your company name, the number of installations and how you use Registry.
 
-Prices are on <https://dronedb.app/request-license>.
+Prices are on request.
