@@ -90,7 +90,6 @@ The build also contains work of others. The full licence texts of these parts, a
 | `wasm_sync` crate | Its authors (<https://github.com/DouglasDwyer/wasm_sync>) | Apache-2.0 |
 | LERC | Copyright 2015-2026 Esri. An implementation of United States Patent 9,002,126, whose practice is granted by clause 3 of the Apache License 2.0 | Apache-2.0 |
 | SQLite WebAssembly (`@sqlite.org/sqlite-wasm`) | The SQLite authors | Apache-2.0; SQLite itself is in the public domain |
-| ONNX Runtime Web | (c) Microsoft Corporation | MIT, with the notices of its own third-party parts |
 | EPSG Geodetic Parameter Dataset | Owned by the International Association of Oil & Gas Producers (IOGP) | [EPSG Terms of Use](https://epsg.org/terms-of-use.html) |
 | GeoNames place names | GeoNames (<https://www.geonames.org>) | CC-BY-4.0 |
 
