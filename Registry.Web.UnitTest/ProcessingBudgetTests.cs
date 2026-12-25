@@ -1,4 +1,5 @@
 using Registry.Web.Services.Jobs;
+using Registry.Web.Services.JobsConsole;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -277,16 +278,20 @@ public class ProcessingBudgetTests
             .AddSingleton<JobStorage>(jobStorage)
             // What AddHangfire leaves for the servers to find, without its global configuration side effects
             .AddSingleton(GlobalConfiguration.Configuration)
+            .AddFileSystemAdapter()
             .AddLogging();
 
         services.AddJobServers();
 
         var servers = services.Where(d => d.ServiceType == typeof(IHostedService)).ToArray();
-        servers.Length.ShouldBe(3);
+        servers.Length.ShouldBe(4);
         using var provider = services.BuildServiceProvider();
         // Hangfire builds each server's options in its registration callback: read them from the hosted
         // services it creates (not started), each one inside the service that stops it within the host's timeout
-        var options = provider.GetServices<IHostedService>()
+        var hosted = provider.GetServices<IHostedService>().ToArray();
+        // The heartbeat of the host goes with the servers, after them so that it stops first
+        hosted[^1].ShouldBeOfType<JobHostHeartbeatService>();
+        var options = hosted[..^1]
             .Select(s => ServerOptions(s.ShouldBeOfType<JobServerHostedService>().Inner
                 .ShouldBeOfType<BackgroundJobServerHostedService>())).ToArray();
         options.Select(o => (string.Join(",", o.Queues), o.WorkerCount)).ShouldBe([

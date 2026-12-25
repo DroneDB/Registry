@@ -17,7 +17,7 @@ namespace Registry.Web.Services.Adapters;
 /// <summary>
 /// Query operations on the JobIndex table for Hangfire job tracking.
 /// </summary>
-public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
+public partial class JobIndexQuery(RegistryContext db) : IJobIndexQuery
 {
     public async Task<JobIndex[]> GetByOrgDsAsync(string orgSlug, string dsSlug, int skip = 0, int take = 200, CancellationToken ct = default)
         => await db.JobIndices
@@ -193,7 +193,7 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
 
     public async Task<JobIndex[]> QueryGlobalAsync(JobIndexGlobalQueryFilter filter, CancellationToken ct = default)
     {
-        var q = ApplyGlobalFilters(filter.ToolId, filter.State, filter.UserId);
+        var q = Filtered(filter.Where ?? new JobTaskFilter());
 
         return await ApplyGlobalOrder(q, filter.SortField, filter.SortOrder)
             .Skip(filter.Skip).Take(filter.Take)
@@ -222,22 +222,8 @@ public class JobIndexQuery(RegistryContext db) : IJobIndexQuery
         }
     }
 
-    public async Task<long> CountGlobalAsync(string? toolId, string? state, string? userId, CancellationToken ct = default)
-        => await ApplyGlobalFilters(toolId, state, userId).LongCountAsync(ct);
-
-    private IQueryable<JobIndex> ApplyGlobalFilters(string? toolId, string? state, string? userId)
-    {
-        var q = db.JobIndices.AsNoTracking().AsQueryable();
-
-        if (!string.IsNullOrEmpty(toolId))
-            q = q.Where(x => x.ToolId == toolId);
-        if (!string.IsNullOrEmpty(state))
-            q = WhereState(q, state);
-        if (!string.IsNullOrEmpty(userId))
-            q = q.Where(x => x.UserId == userId);
-
-        return q;
-    }
+    public async Task<long> CountGlobalAsync(JobTaskFilter filter, CancellationToken ct = default)
+        => await Filtered(filter).LongCountAsync(ct);
 
     public async Task<JobIndex?> FindDedupCandidateAsync(
         string orgSlug, string dsSlug, string toolId, string requestHash,

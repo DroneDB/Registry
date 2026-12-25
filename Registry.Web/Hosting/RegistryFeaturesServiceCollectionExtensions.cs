@@ -118,6 +118,9 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<TaskUserNames>();
         services.AddScoped<TaskArtifactStore>();
 
+        // The admin console of the jobs
+        services.AddJobsConsole();
+
         // Web-only submission side of the task substrate (gating, quota, runner)
         services.AddProcessingPlatformSubmission();
 
@@ -159,6 +162,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<IConfigurationSectionBuilder, DataStoreSections>();
         services.AddScoped<IConfigurationSectionBuilder, TransferSections>();
         services.AddScoped<IConfigurationSectionBuilder, JobScheduleSections>();
+        services.AddScoped<IConfigurationSectionBuilder, JobsConsoleSections>();
         services.AddScoped<IConfigurationSectionBuilder, HubSections>();
         services.AddScoped<IConfigurationSectionBuilder, ProcessingSections>();
         services.AddScoped<IConfigurationSectionBuilder, ImportSections>();

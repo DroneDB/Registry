@@ -251,6 +251,65 @@ internal sealed class BuildNotificationOptionsValidator : IValidateOptions<Build
 }
 
 /// <summary>
+/// The jobs console: the interval of its live picture stays between one second and one minute, every level of the health
+/// rules is a positive number or a percentage, and no warning level is above the failure level of the same rule.
+/// </summary>
+internal sealed class JobsConsoleSettingsValidator : IValidateOptions<JobsConsoleSettings>
+{
+    private static string Key(string name) => $"{OptionsFailures.Key("JobsConsole")}:{name}";
+
+    public ValidateOptionsResult Validate(string? name, JobsConsoleSettings options)
+    {
+        var health = options.Health;
+        var failures = new OptionsFailures()
+            .Check(options.SnapshotIntervalSeconds is >= JobsConsoleSettings.MinSnapshotIntervalSeconds
+                    and <= JobsConsoleSettings.MaxSnapshotIntervalSeconds,
+                $"{Key(nameof(JobsConsoleSettings.SnapshotIntervalSeconds))} is not valid (must be between " +
+                $"{JobsConsoleSettings.MinSnapshotIntervalSeconds} and {JobsConsoleSettings.MaxSnapshotIntervalSeconds})");
+
+        AtLeastOne(failures, nameof(health.ServerHeartbeatWarningMinutes), health.ServerHeartbeatWarningMinutes);
+        AtLeastOne(failures, nameof(health.HostLostMinutes), health.HostLostMinutes);
+        AtLeastOne(failures, nameof(health.QueueLatencyWarningMinutes), health.QueueLatencyWarningMinutes);
+        AtLeastOne(failures, nameof(health.LongRunFactor), health.LongRunFactor);
+        AtLeastOne(failures, nameof(health.LongRunMinimumMinutes), health.LongRunMinimumMinutes);
+        AtLeastOne(failures, nameof(health.LongRunWithoutP95Hours), health.LongRunWithoutP95Hours);
+        AtLeastOne(failures, nameof(health.FailureRateWarningMinimumFailures), health.FailureRateWarningMinimumFailures);
+        AtLeastOne(failures, nameof(health.RecurringLateMinutes), health.RecurringLateMinutes);
+
+        Percent(failures, nameof(health.FailureRateWarningPercent), health.FailureRateWarningPercent);
+        Percent(failures, nameof(health.FailureRateFailurePercent), health.FailureRateFailurePercent);
+        Percent(failures, nameof(health.IdHeadroomWarningPercent), health.IdHeadroomWarningPercent);
+        Percent(failures, nameof(health.IdHeadroomFailurePercent), health.IdHeadroomFailurePercent);
+        Percent(failures, nameof(health.DiskFreeWarningPercent), health.DiskFreeWarningPercent);
+
+        Ordered(failures, nameof(health.ServerHeartbeatFailureMinutes), health.ServerHeartbeatWarningMinutes,
+            health.ServerHeartbeatFailureMinutes);
+        Ordered(failures, nameof(health.QueueLatencyFailureMinutes), health.QueueLatencyWarningMinutes,
+            health.QueueLatencyFailureMinutes);
+        Ordered(failures, nameof(health.FailureRateFailurePercent), health.FailureRateWarningPercent,
+            health.FailureRateFailurePercent);
+        Ordered(failures, nameof(health.FailureRateFailureMinimumFailures), health.FailureRateWarningMinimumFailures,
+            health.FailureRateFailureMinimumFailures);
+        Ordered(failures, nameof(health.IdHeadroomFailurePercent), health.IdHeadroomWarningPercent,
+            health.IdHeadroomFailurePercent);
+
+        return failures.Result();
+    }
+
+    private static string HealthKey(string name) => Key($"{nameof(JobsConsoleSettings.Health)}:{name}");
+
+    private static void AtLeastOne(OptionsFailures failures, string name, int value) =>
+        failures.Check(value >= 1, $"{HealthKey(name)} is not valid (must be greater than 0)");
+
+    private static void Percent(OptionsFailures failures, string name, int value) =>
+        failures.Check(value is >= 0 and <= 100, $"{HealthKey(name)} is not valid (must be between 0 and 100)");
+
+    private static void Ordered(OptionsFailures failures, string failureName, int warning, int failure) =>
+        failures.Check(failure >= warning,
+            $"{HealthKey(failureName)} is not valid (must not be below the warning level, {warning})");
+}
+
+/// <summary>
 /// The processing platform: an archive is extracted with at least one file entry allowed, and the keys of the nodes users
 /// add (limits, host lists, the shared-token nodes of the configuration) are ones the feature can run with.
 /// </summary>

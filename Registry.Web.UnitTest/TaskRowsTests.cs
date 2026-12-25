@@ -488,9 +488,9 @@ public class TaskRowsTests
             .ShouldBe(["queued", "on-node"], ignoreOrder: true);
         (await query.QueryAsync(new JobIndexQueryFilter(Org, Ds, State: "Processing"))).Select(j => j.JobId)
             .ShouldBe(["running"]);
-        (await query.QueryGlobalAsync(new JobIndexGlobalQueryFilter(null, "Enqueued", null, 0, 50)))
+        (await query.QueryGlobalAsync(new JobIndexGlobalQueryFilter(new JobTaskFilter(State: "Enqueued"))))
             .Select(j => j.JobId).ShouldBe(["queued", "on-node"], ignoreOrder: true);
-        (await query.CountGlobalAsync(null, "Processing", null)).ShouldBe(1);
+        (await query.CountGlobalAsync(new JobTaskFilter(State: "Processing"))).ShouldBe(1);
     }
 
     // ---- The record (JobIndexWriter) ----

@@ -41,7 +41,7 @@ public sealed class FetchedJobHeartbeat : IServerFilter
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _interval = interval;
-        _queueTable = "`" + (tablesPrefix + "JobQueue").Replace("`", "``") + "`";
+        _queueTable = HangfireMySql.Table(tablesPrefix, "JobQueue");
     }
 
     public void OnPerforming(PerformingContext context)

@@ -1142,6 +1142,66 @@ GET /sys/imports/{jobId}
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
   404 application/problem+json ProblemDetails
+POST /sys/jobs/actions
+  body application/*+json JobActionRequestDto; application/json JobActionRequestDto; text/json JobActionRequestDto
+  200 application/json JobActionResultsDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/events
+  200
+  401 application/problem+json ProblemDetails; text/event-stream ProblemDetails
+  403 application/problem+json ProblemDetails; text/event-stream ProblemDetails
+GET /sys/jobs/failures
+  200 application/json FailureReportDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/metrics
+  200 application/json JobMetricsDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/metrics/top
+  200 application/json JobMetricsTopDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/overview
+  200 application/json JobsSnapshotDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/queues
+  200 application/json JobQueuesDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/recurring
+  200 application/json array<RecurringJobDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+POST /sys/jobs/recurring/{id}/trigger
+  200 application/json JobAcceptedDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+GET /sys/jobs/servers
+  200 application/json JobServersDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/storage
+  200 application/json JobStorageDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/system
+  200 application/json SystemJobPageDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /sys/jobs/{id}
+  200 application/json JobDetailDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
 POST /sys/merge-organizations
   body application/*+json MergeOrganizationDto; application/json MergeOrganizationDto; text/json MergeOrganizationDto
   200 application/json MergeOrganizationResultDto
@@ -1395,7 +1455,7 @@ GET /users/{userName}/storage
 schema AddOrganizationMemberDto { userName:string, permissions:OrganizationPermissions }
 schema AddUserToOrganizationDto { orgSlug:string, permissions:OrganizationPermissions }
 schema AdminTaskListDto { items:array<AdminTaskSummaryDto>, total:integer(int64), skip:integer(int32), take:integer(int32) }
-schema AdminTaskSummaryDto { taskId:string, orgSlug:string, dsSlug:string, toolId:string, version:string, state:string, progressPercent:integer(int32), phaseMessage:string, createdAt:string(date-time), startedAt:string(date-time), finishedAt:string(date-time), path:string, userId:string, owner:string, errorType:string, error:string, artifactExpiresAt:string(date-time), waitingForFiles:boolean, missingFiles:array<string>, targetLabel:string, actions:array<string>, waitingForNode:boolean, cancelledBy:string }
+schema AdminTaskSummaryDto { taskId:string, orgSlug:string, dsSlug:string, toolId:string, version:string, state:string, progressPercent:integer(int32), phaseMessage:string, createdAt:string(date-time), startedAt:string(date-time), finishedAt:string(date-time), path:string, userId:string, owner:string, errorType:string, error:string, artifactExpiresAt:string(date-time), waitingForFiles:boolean, missingFiles:array<string>, targetLabel:string, actions:array<string>, waitingForNode:boolean, cancelledBy:string, queue:string, attemptCount:integer(int32), nodeId:string, nodeLabel:string }
 schema AlignRasterRequestDto { sourcePath:string, referencePath:string, outputPath:string, mode:string }
 schema ArtifactCrs { name:string, epsg:integer(int32), transformed:boolean }
 schema ArtifactLinkDto { role:string, url:string, mediaType:string, downloadName:string, crs:ArtifactCrs }
@@ -1446,6 +1506,9 @@ schema EntryDto { path:string, hash:string, type:EntryType, properties:map<any>,
 schema EntryNameRuleDto { pattern:string, reservedNames:array<string>, rootReservedNames:array<string>, description:string }
 schema EntryType {  }
 schema EntryTypeDto { id:integer(int32), name:string, buildable:boolean, thumbnail:string, sidecarExtensions:array<string>, roles:array<string> }
+schema FailingToolDto { toolId:string, failed:integer(int32) }
+schema FailureGroupDto { fingerprint:string, toolId:string, errorType:string, message:string, count:integer(int32), trend:array<integer(int32)>, firstSeen:string(date-time), lastSeen:string(date-time), organizations:array<string>, organizationCount:integer(int32), sampleTaskId:string, taskIds:array<string> }
+schema FailureReportDto { range:string, total:integer(int32), groups:array<FailureGroupDto> }
 schema FaviconOptions { faviconIco:string, favicon16:string, favicon32:string, appleTouchIcon:string, manifest:string, themeColor:string }
 schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
 schema FileImportErrorDto { organization:string, dataset:string, filePath:string, message:string, retryCount:integer(int32) }
@@ -1470,6 +1533,39 @@ schema ImportedItemDto { organization:string, dataset:string, size:integer(int64
 schema InputRuleDto { pattern:string, minLength:integer(int32), maxLength:integer(int32), description:string, message:string }
 schema InputRulesDto { slug:InputRuleDto, name:InputRuleDto, email:InputRuleDto, entryName:EntryNameRuleDto, nameClash:NameClashRuleDto, cron:CronRuleDto, latinName:LatinNameRuleDto, displayName:InputRuleDto, descriptionText:InputRuleDto }
 schema JobAcceptedDto { jobId:string }
+schema JobActionRequestDto { action:string, ids:array<string> }
+schema JobActionResultDto { id:string, result:string, reason:string }
+schema JobActionResultsDto { results:array<JobActionResultDto> }
+schema JobConsoleLineDto { at:string(date-time), text:string }
+schema JobCountsDto { busyWorkers:integer(int32), totalWorkers:integer(int32), enqueued:integer(int64), waitingForSlot:integer(int32), waitingForNode:integer(int32), scheduled:integer(int32), indexing:integer(int32), succeededLastHour:integer(int32), failedLastHour:integer(int32) }
+schema JobDetailDto { jobId:string, kind:string, state:string, name:string, task:AdminTaskSummaryDto, system:SystemJobDto, timeline:array<JobTimelineStepDto>, timelineSource:string, error:JobErrorDto, parameters:array<JobParameterDto>, relations:array<JobRelationDto>, run:JobRunDto, console:array<JobConsoleLineDto>, inHangfire:boolean }
+schema JobErrorDto { message:string, type:string, details:string }
+schema JobHostDiskDto { name:string, freeBytes:integer(int64), totalBytes:integer(int64) }
+schema JobHostDto { machine:string, role:string, version:string, startedAt:string(date-time), updatedAt:string(date-time), lost:boolean, budget:ProcessingBudgetDto, cpuPercent:number(double), memoryUsedBytes:integer(int64), memoryTotalBytes:integer(int64), load1:number(double), cores:integer(int32), disks:array<JobHostDiskDto> }
+schema JobLinkDto { kind:string, orgSlug:string, dsSlug:string, path:string, userId:string, recurringJobId:string }
+schema JobMetricsDto { range:string, bucketSeconds:integer(int32), group:string, buckets:array<string(date-time)>, succeeded:array<JobSeriesDto>, failed:array<JobSeriesDto>, waitP95:array<number(double)> }
+schema JobMetricsTopDto { failedTasks:integer(int32), failingTools:array<FailingToolDto>, organizations:array<OrganizationActivityDto>, users:array<UserActivityDto>, buildRunP95:number(double), tools:array<ToolPercentilesDto> }
+schema JobNodeDto { id:string, title:string, source:string, reachable:boolean, version:string, taskQueueCount:integer(int32), maxParallelTasks:integer(int32), error:string, waiting:integer(int32), running:integer(int32) }
+schema JobOldestWaitDto { queue:string, seconds:number(double) }
+schema JobParameterDto { label:string, value:string, link:JobLinkDto }
+schema JobPercentilesDto { count:integer(int32), waitP50:number(double), waitP95:number(double), runP50:number(double), runP95:number(double) }
+schema JobProblemDto { rule:string, level:string, subject:string, value:number(double), limit:number(double), jobId:string, detail:string }
+schema JobQueueStateDto { name:string, busyWorkers:integer(int32), totalWorkers:integer(int32), enqueued:integer(int64), latencySeconds:number(double) }
+schema JobQueuesDto { slots:array<JobSlotDto>, queues:array<QueueMetricsDto> }
+schema JobRelationDto { relation:string, jobId:string, toolId:string, state:string, target:string, orgSlug:string, dsSlug:string }
+schema JobRetentionDto { succeededSeconds:number(double), failedSeconds:number(double) }
+schema JobRunDto { serverId:string, attemptCount:integer(int32), requestHash:string, toolRunP95:number(double) }
+schema JobSeriesDto { key:string, values:array<integer(int32)> }
+schema JobServerDto { id:string, machine:string, kind:string, queues:array<string>, workerCount:integer(int32), startedAt:string(date-time), heartbeatAt:string(date-time), running:array<string> }
+schema JobServersDto { machine:string, budget:ProcessingBudgetDto, hosts:array<JobHostDto>, nodes:array<JobNodeDto> }
+schema JobSlotDto { scope:string, id:string, name:string, used:integer(int32), limit:integer(int32), waiting:integer(int32) }
+schema JobStateCountDto { state:string, count:integer(int64) }
+schema JobStorageDto { available:boolean, tables:array<JobTableDto>, stateCounts:array<JobStateCountDto>, retention:JobStorageRetentionDto, cleanups:array<RecurringJobDto> }
+schema JobStorageRetentionDto { hangfireDays:integer(int32), taskDays:integer(int32) }
+schema JobTableDto { name:string, rows:integer(int64), dataBytes:integer(int64), indexBytes:integer(int64), autoIncrement:integer(int64), maxId:integer(int64), usedFraction:number(double), level:string }
+schema JobTimelineStepDto { state:string, at:string(date-time), durationSeconds:number(double) }
+schema JobWaitingLineDto { kind:string, count:integer(int32), oldestSeconds:number(double) }
+schema JobsSnapshotDto { computedAt:string(date-time), intervalSeconds:integer(int32), counts:JobCountsDto, oldestWait:JobOldestWaitDto, queues:array<JobQueueStateDto>, waitingLines:array<JobWaitingLineDto>, servers:array<JobServerDto>, running:array<RunningJobDto>, runningTotal:integer(int32), problems:array<JobProblemDto> }
 schema LatinNameRuleDto { pattern:string, normalization:string, description:string, message:string, messageWithoutSlug:string }
 schema MaskBordersCheckResponseDto { exists:boolean, outputPath:string }
 schema MaskBordersRequestDto { path:string, near:integer(int32), white:boolean, overwrite:boolean }
@@ -1500,6 +1596,7 @@ schema OgcApiTileSetDto { tileMatrixSetURI:string, links:array<OgcApiTileLinkDto
 schema OgcApiTileSetsDto { tilesets:array<OgcApiTileSetDto> }
 schema OgcConformanceDto { conformsTo:array<string> }
 schema OkDto { ok:boolean }
+schema OrganizationActivityDto { orgSlug:string, created:integer(int32) }
 schema OrganizationDto { slug:string, name:string, description:string, creationDate:string(date-time), owner:string, isPublic:boolean, logoUrl:string, datasetCount:integer(int32), lastModified:string(date-time), permissions:OrganizationPermissionsDto }
 schema OrganizationLogoDto { logoUrl:string }
 schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, grantedAt:string(date-time), grantedBy:string }
@@ -1518,12 +1615,15 @@ schema PhotogrammetryPreviewDto { paths:array<string>, exclude:array<string>, fo
 schema PhotogrammetryPreviewRequestDto { paths:array<string>, exclude:array<string>, folder:string, nodeId:string }
 schema PhotogrammetryTotalsDto { files:integer(int32), images:integer(int32), size:integer(int64) }
 schema ProblemDetails { type:string, title:string, status:integer(int32), detail:string, instance:string }
+schema ProcessingBudgetDto { heavyWorkers:integer(int32), lightWorkers:integer(int32), buildThreads:integer(int32), backgroundRebuildThreads:integer(int32), buildCacheMb:integer(int32), buildWarpMemoryMb:integer(int32) }
 schema ProcessingNodeDto { id:string, title:string }
 schema ProcessingNodeStatusDto { id:string, reachable:boolean, version:string, engine:string, engineVersion:string, taskQueueCount:integer(int32), maxParallelTasks:integer(int32), errorMessage:string }
 schema PushInitResultDto { neededFiles:array<string>, neededMeta:array<string>, pullRequired:boolean, token:string, datasetId:string }
+schema QueueMetricsDto { queue:string, succeededLastHour:integer(int32), failedLastHour:integer(int32), percentiles:JobPercentilesDto }
 schema RasterCrsPreviewRequestDto { paths:array<string>, crs:string }
 schema RasterCrsSuggestionsRequestDto { paths:array<string> }
 schema RasterProfileRequestDto { path:string, lineString:string, samples:integer(int32), nodata:number(double), formula:string }
+schema RecurringJobDto { id:string, name:string, description:string, cron:string, setting:string, nextRun:string(date-time), status:string, outcome:string, lastRun:string(date-time), lastJobId:string, durationSeconds:number(double), error:string, scheduleError:string }
 schema RemoteImportJobDto { jobId:string, statusUrl:string }
 schema RemoteImportStatusDto { jobId:string, state:string, result:ImportResultDto, error:string }
 schema RemoveBatchErrorDto { token:string, organization:string, dataset:string, message:string }
@@ -1539,6 +1639,7 @@ schema ReportSettingsVersionDto { version:integer(int32) }
 schema ReportTemplateDto { id:string, name:string, logo:string, primary:string, accent:string, paper:string, orientation:string, headerText:string, footerText:string, disclaimer:string, defaultSections:array<string>, breakdownChart:string }
 schema RescanJobDto { jobId:string }
 schema RescanRequestDto { organizationSlug:string, datasetSlug:string, types:array<string>, extensions:array<string>, stopOnError:boolean }
+schema RunningJobDto { jobId:string, kind:string, name:string, toolId:string, orgSlug:string, dsSlug:string, target:string, userId:string, queue:string, serverId:string, startedAt:string(date-time), progressPercent:integer(int32), phaseMessage:string, waitingForNode:boolean, recurringJobId:string, longRunning:boolean }
 schema ShareInitResultDto { token:string }
 schema SlugFixEntryDto { kind:string, organizationSlug:string, oldSlug:string, newSlug:string, status:string, reason:string }
 schema StacCatalogDto { type:string, stac_version:string, id:string, description:string, links:array<StacLinkDto>, conformsTo:array<string> }
@@ -1551,6 +1652,8 @@ schema StockpileBatchDetectionRequestDto { path:string, sensitivity:number(float
 schema StockpileDetectionRequestDto { path:string, lat:number(double), lon:number(double), radius:number(double), sensitivity:number(float) }
 schema SubmitTaskRequestDto { toolId:string, version:string, path:string, params:any, force:boolean }
 schema SubmitTaskResponseDto { taskId:string, toolId:string, version:string, deduplicated:boolean, statusUrl:string, resultUrl:string, estimatedOutputBytes:integer(int64) }
+schema SystemJobDto { jobId:string, state:string, type:string, name:string, parameter:string, recurringJobId:string, queue:string, stateAt:string(date-time), durationSeconds:number(double), error:string, actions:array<string> }
+schema SystemJobPageDto { items:array<SystemJobDto>, next:integer(int32), scanned:integer(int32), retention:JobRetentionDto }
 schema TagDto { organizationSlug:string, datasetSlug:string }
 schema TaskArtifactDto { sizeBytes:integer(int64), sha256:string, resultUrl:string, expiresAt:string(date-time) }
 schema TaskLogDto { cursor:integer(int64), lines:array<string>, truncatedFromTail:integer(int64) }
@@ -1562,6 +1665,7 @@ schema TaskToolDto { id:string, version:string, title:string, requiredAccess:str
 schema TaskToolInfoDto { id:string, version:string, title:string, requiredAccess:string, producesArtifact:boolean, resultExtension:string, hidden:boolean, disabled:boolean, disabledMessage:string }
 schema TasksClearedDto { cleared:integer(int32) }
 schema TestEmailRequestDto { to:string }
+schema ToolPercentilesDto { count:integer(int32), waitP50:number(double), waitP95:number(double), runP50:number(double), runP95:number(double), toolId:string }
 schema UpdateCheckSettingsDto { useDeclaration:string, contactEmail:string, contactConsent:boolean }
 schema UpdateInfoDto { instanceId:string, currentVersion:string, latestVersion:string, isUpdateAvailable:boolean, isSecurityUpdate:boolean, releaseDate:string, changelogUrl:string, compareUrl:string, releaseNotes:string, licenseRequestUrl:string, useDeclaration:string, contactEmail:string, lastChecked:string(date-time) }
 schema UpdateMemberPermissionsDto { permissions:OrganizationPermissions }
@@ -1574,6 +1678,7 @@ schema UrlImportRequestDto { url:string, fileName:string, folder:string, overwri
 schema UrlImportResultDto { taskId:string }
 schema UrlImportVerifyRequestDto { url:string, username:string, password:string }
 schema UrlImportVerifyResultDto { reachable:boolean, sizeBytes:integer(int64), fileName:string, blocked:boolean, sizeExceedsLimit:boolean, note:string }
+schema UserActivityDto { userId:string, userName:string, created:integer(int32) }
 schema UserDetailDto { id:string, userName:string, email:string, roles:array<string>, organizations:array<string>, storageQuota:integer(int64), storageUsed:integer(int64), organizationCount:integer(int32), datasetCount:integer(int32), createdDate:string(date-time) }
 schema UserDto { userName:string, email:string, roles:array<string>, organizations:array<string> }
 schema UserOrganizationMembershipDto { slug:string, name:string, description:string, isPublic:boolean, isOwner:boolean, permissions:OrganizationPermissions, grantedAt:string(date-time), grantedBy:string }

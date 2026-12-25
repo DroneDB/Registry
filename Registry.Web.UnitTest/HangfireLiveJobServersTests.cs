@@ -7,6 +7,7 @@ using Hangfire.InMemory;
 using Hangfire.States;
 using NUnit.Framework;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.JobsConsole;
 using Registry.Web.Services.Ports;
 using Shouldly;
 
@@ -42,7 +43,7 @@ public class HangfireLiveJobServersTests
         Gates[gate] = new ManualResetEventSlim();
         using var storage = new InMemoryStorage();
         var client = new BackgroundJobClient(storage, new JobFilterCollection());
-        var servers = new HangfireLiveJobServers(storage);
+        var servers = new HangfireLiveJobServers(new HangfireJobsMonitor(storage));
         using var builds = Server(storage, "test:builds", 2, "builds");
         using var light = Server(storage, "test:jobs", 3, "tasks", "default");
         try

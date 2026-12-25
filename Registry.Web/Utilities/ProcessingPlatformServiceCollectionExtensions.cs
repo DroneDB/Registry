@@ -132,6 +132,7 @@ public static class ProcessingPlatformServiceCollectionExtensions
         services.AddScoped<TaskCanceller>();
         services.AddScoped<IDatasetActivity, DatasetActivity>();
         services.AddScoped<TaskWorkerMarker>();
+        services.AddJobsMonitor();
         services.AddScoped<ILiveJobServers, HangfireLiveJobServers>();
         // The system creation of the dataset a task makes for its results (photogrammetry, D-031)
         services.AddScoped<DatasetCreation>();

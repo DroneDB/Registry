@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Data.Common;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NUnit.Framework;
@@ -51,10 +55,49 @@ public class SafeMigrateTests
             Directory.Delete(_root, true);
     }
 
-    private RegistryContext CreateContext() =>
+    private RegistryContext CreateContext(params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<RegistryContext>()
             .UseSqlite(_connectionString, o => o.MigrationsAssembly(SqliteMigrationsAssembly))
+            .AddInterceptors(interceptors)
             .Options);
+
+    /// <summary>The timeout of each command the context runs.</summary>
+    private sealed class CommandTimeouts : DbCommandInterceptor
+    {
+        public List<int> Seen { get; } = [];
+
+        private InterceptionResult<T> See<T>(DbCommand command, InterceptionResult<T> result)
+        {
+            Seen.Add(command.CommandTimeout);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default) => ValueTask.FromResult(See(command, result));
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) => ValueTask.FromResult(See(command, result));
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<object> result,
+            CancellationToken cancellationToken = default) => ValueTask.FromResult(See(command, result));
+    }
+
+    [Test]
+    public async Task SafeMigrate_RunsItsCommandsWithALongTimeout_AndGivesTheContextItsOwnBack()
+    {
+        var timeouts = new CommandTimeouts();
+        await using var context = CreateContext(timeouts);
+        context.Database.SetCommandTimeout(12);
+
+        await context.Database.SafeMigrateAsync();
+
+        timeouts.Seen.ShouldNotBeEmpty();
+        timeouts.Seen.ShouldAllBe(seconds => seconds >= 600);
+        context.Database.GetCommandTimeout().ShouldBe(12);
+    }
 
     [Test]
     public async Task SafeMigrate_LegacyDatabaseWithoutHistory_IsBroughtToTheLatestMigration()

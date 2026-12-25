@@ -1,23 +1,22 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Hangfire;
+using Registry.Web.Services.JobsConsole;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Adapters;
 
-/// <summary><see cref="ILiveJobServers"/> from the Hangfire monitoring API: the servers the job store lists by heartbeat.</summary>
+/// <summary><see cref="ILiveJobServers"/> from the job store: the servers it lists by heartbeat.</summary>
 public sealed class HangfireLiveJobServers : ILiveJobServers
 {
-    private readonly JobStorage _storage;
+    private readonly IJobsMonitor _monitor;
 
-    public HangfireLiveJobServers(JobStorage storage)
+    public HangfireLiveJobServers(IJobsMonitor monitor)
     {
-        _storage = storage;
+        _monitor = monitor;
     }
 
-    public IReadOnlySet<string> Ids() =>
-        _storage.GetMonitoringApi().Servers().Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+    public IReadOnlySet<string> Ids() => _monitor.Servers().Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// The workers of the live servers that list <paramref name="queue"/>, and the jobs in Processing that one of those
@@ -26,19 +25,11 @@ public sealed class HangfireLiveJobServers : ILiveJobServers
     /// </summary>
     public QueueWorkers WorkersOf(string queue)
     {
-        var monitoring = _storage.GetMonitoringApi();
-        var servers = monitoring.Servers().Where(s => s.Queues?.Contains(queue, StringComparer.Ordinal) == true).ToList();
-        var total = servers.Sum(s => s.WorkersCount);
-        if (total == 0)
-            return new QueueWorkers(0, 0);
+        // Read once, and only when some server takes the queue
+        var running = new Lazy<ILookup<string?, MonitoredJob>>(() => _monitor.Processing().ToLookup(j => j.ServerId,
+            StringComparer.Ordinal));
 
-        var processing = (int)Math.Min(monitoring.ProcessingCount(), int.MaxValue);
-        if (processing == 0)
-            return new QueueWorkers(total, 0);
-
-        var ids = servers.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
-        var busy = monitoring.ProcessingJobs(0, processing)
-            .Count(j => j.Value?.ServerId is { } serverId && ids.Contains(serverId));
-        return new QueueWorkers(total, busy);
+        return QueueOccupancy.Of(queue, _monitor.Servers()
+            .Select(s => new ServerLoad(s.Queues, s.Workers, () => running.Value[s.Name].Count())));
     }
 }

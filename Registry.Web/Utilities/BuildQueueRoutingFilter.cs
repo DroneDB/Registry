@@ -73,7 +73,7 @@ public sealed class BuildQueueRoutingFilter : JobFilterAttribute, IElectStateFil
         if (DdbJobDescriptor.Of(job) is { } ddbJob)
             return ddbJob.Queue;
 
-        if (job.Type == typeof(HeavyTaskJobWrapper) && job.Method.Name == nameof(HeavyTaskJobWrapper.Run))
+        if (IndexedJobTypes.IsHeavyTask(job))
         {
             return job.Args.Count >= 2 && job.Args[0] is string toolId && job.Args[1] is string version
                 ? HeavyTaskQueue(toolId, version)

@@ -279,6 +279,18 @@
       "visibility": null
     }
   },
+  "hub-job-actions": {
+    "type": "JobActionRequestDto",
+    "input": "{\"action\":\"retry\",\"ids\":[\"a\",\"b\"]}",
+    "outcome": "bound",
+    "model": {
+      "action": "retry",
+      "ids": [
+        "a",
+        "b"
+      ]
+    }
+  },
   "hub-submit-task": {
     "type": "SubmitTaskRequestDto",
     "input": "{\"toolId\":\"raster-export\",\"path\":\"ortho.tif\",\"params\":{\"format\":\"geotiff\",\"scale\":1.5,\"bands\":[1,2,3]},\"force\":false}",

@@ -368,7 +368,17 @@ public sealed class AdminOnlyPolicyTests : DatasetAccessFixture
         (HttpMethod.Get, "/sys/report"),
         (HttpMethod.Get, "/sys/build-pending-status"),
         (HttpMethod.Get, "/sys/tasks"),
-        (HttpMethod.Get, "/sys/config")
+        (HttpMethod.Get, "/sys/config"),
+        (HttpMethod.Get, "/sys/jobs/overview"),
+        (HttpMethod.Get, "/sys/jobs/queues"),
+        (HttpMethod.Get, "/sys/jobs/metrics"),
+        (HttpMethod.Get, "/sys/jobs/metrics/top"),
+        (HttpMethod.Get, "/sys/jobs/system"),
+        (HttpMethod.Get, "/sys/jobs/recurring"),
+        (HttpMethod.Get, "/sys/jobs/servers"),
+        (HttpMethod.Get, "/sys/jobs/failures"),
+        (HttpMethod.Get, "/sys/jobs/storage"),
+        (HttpMethod.Get, "/sys/jobs/1")
     ];
 
     [Test]
@@ -421,6 +431,8 @@ public sealed class AdminOnlyPolicyTests : DatasetAccessFixture
     // Commands: the gate answers before the body is read or anything changes, so no admin call here
     private static readonly (HttpMethod Method, string Url)[] AdminCommandEndpoints =
     [
+        (HttpMethod.Post, "/sys/jobs/actions"),
+        (HttpMethod.Post, "/sys/jobs/recurring/cleanup-cache/trigger"),
         (HttpMethod.Post, "/users"),
         (HttpMethod.Delete, "/users"),
         (HttpMethod.Delete, "/users/" + StrangerUser),

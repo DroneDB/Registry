@@ -13,4 +13,7 @@ internal static class HangfireMySql
     /// </summary>
     internal static string? ConnectionString(JobStorage? storage, IConfiguration? configuration) =>
         storage is MySqlStorage ? configuration?.GetConnectionString(MagicStrings.HangfireConnectionName) : null;
+
+    /// <summary>The quoted name of the Hangfire table <paramref name="name"/> under <paramref name="tablesPrefix"/>.</summary>
+    internal static string Table(string tablesPrefix, string name) => "`" + (tablesPrefix + name).Replace("`", "``") + "`";
 }

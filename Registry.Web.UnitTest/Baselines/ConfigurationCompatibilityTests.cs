@@ -425,6 +425,21 @@ public class ConfigurationCompatibilityTests
             .ShouldBeEmpty();
     }
 
+    [TestCase("SnapshotIntervalSeconds", "0", "SnapshotIntervalSeconds is not valid (must be between 1 and 60)")]
+    [TestCase("SnapshotIntervalSeconds", "61", "SnapshotIntervalSeconds is not valid (must be between 1 and 60)")]
+    [TestCase("Health:LongRunFactor", "0", "Health:LongRunFactor is not valid (must be greater than 0)")]
+    [TestCase("Health:DiskFreeWarningPercent", "101", "Health:DiskFreeWarningPercent is not valid (must be between 0 and 100)")]
+    [TestCase("Health:QueueLatencyFailureMinutes", "14",
+        "Health:QueueLatencyFailureMinutes is not valid (must not be below the warning level, 15)")]
+    public void AJobsConsoleSettingOutOfRange_IsAValidatorRule(string key, string value, string reported)
+    {
+        var settings = Values(Load("docker/testing/appsettings-testing.json"));
+        settings["AppSettings:JobsConsole:" + key] = value;
+
+        RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), InstanceType.WebServer)
+            .ShouldHaveSingleItem().ShouldBe("AppSettings:JobsConsole:" + reported);
+    }
+
     /// <summary>The testing settings with a complete, enabled SMTP section.</summary>
     private static Dictionary<string, string?> EnabledSmtp()
     {

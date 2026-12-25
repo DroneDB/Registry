@@ -2,21 +2,29 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Hangfire;
+using Hangfire.InMemory;
+using Hangfire.States;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Models;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities;
 using Shouldly;
 using Registry.Web.Test.Support;
 
 namespace Registry.Web.Test;
 
 /// <summary>
-/// Forward-only JobIndex preparation and the conditional state update, on SQLite (set-based paths).
+/// Forward-only JobIndex preparation and the state changes of a row (the conditional, set-based one and the count of
+/// attempts included), on SQLite.
 /// </summary>
 [TestFixture]
 [NonParallelizable]
@@ -71,7 +79,7 @@ public class JobIndexWriterPreparationTests
             FailedAtUtc = state == "Failed" ? created.AddSeconds(2) : null,
             DeletedAtUtc = state == "Deleted" ? created.AddSeconds(2) : null,
             ScheduledAtUtc = created.AddSeconds(3), ProgressPercent = 77, PhaseMessage = "phase",
-            ArtifactSizeBytes = 99, ArtifactSha256 = "sha", ErrorType = state == "Failed" ? "Boom" : null,
+            ArtifactSizeBytes = 99, ArtifactSha256 = "sha", AttemptCount = 3, ErrorType = state == "Failed" ? "Boom" : null,
             ErrorMessage = state == "Failed" ? "The file is damaged or not a valid GeoTIFF" : null,
             LogTailJson = "[\"x\"]", ProgressUpdatedAtUtc = created.AddSeconds(4)
         };
@@ -107,6 +115,7 @@ public class JobIndexWriterPreparationTests
         row.MethodDisplay.ShouldBe("Method()");
         row.ProcessingAtUtc.ShouldBeNull();
         row.ProgressPercent.ShouldBeNull();
+        row.AttemptCount.ShouldBe(0);
     }
 
     [Test]
@@ -245,7 +254,7 @@ public class JobIndexWriterPreparationTests
     }
 
     [Test]
-    public async Task ResetForRequeue_KeepsTheOutputPathsAndTheLabel()
+    public async Task ResetForRequeue_KeepsTheOutputPathsTheLabelAndTheCountOfAttempts()
     {
         using var t = new Sqlite();
         var failed = Telemetry("1", "Failed", Created);
@@ -260,6 +269,7 @@ public class JobIndexWriterPreparationTests
         row.ErrorMessage.ShouldBeNull();
         row.OutputPathsJson.ShouldBe("[\"bands/merged.tif\"]");
         row.TargetLabel.ShouldBe("→ bands/merged.tif");
+        row.AttemptCount.ShouldBe(3);
     }
 
     // ---------------------------------------------------------------- Replaced (job id reuse)
@@ -295,6 +305,7 @@ public class JobIndexWriterPreparationTests
         row.FailedAtUtc.ShouldBeNull();
         row.DeletedAtUtc.ShouldBeNull();
         row.ScheduledAtUtc.ShouldBeNull();
+        row.AttemptCount.ShouldBe(0);
         row.ProgressPercent.ShouldBeNull();
         row.PhaseMessage.ShouldBeNull();
         row.ArtifactSizeBytes.ShouldBeNull();
@@ -422,6 +433,55 @@ public class JobIndexWriterPreparationTests
         a.LastStateChangeUtc.ShouldBe(Changed);
         t.Db.ChangeTracker.Entries<JobIndex>().ShouldNotContain(e => e.Entity.JobId == "a",
             "the set-based update must drop the stale tracked copy");
+    }
+
+    [TestCaseSource(typeof(JobAttemptHistories), nameof(JobAttemptHistories.Cases))]
+    public async Task AttemptCount_IsOneMoreForEachChangeIntoProcessing_WithBothWriters(int? before, string[] states,
+        int? after)
+    {
+        using var t = new Sqlite();
+        foreach (var (id, conditional) in new[] { ("tracked", false), ("conditional", true) })
+        {
+            t.Seed(new JobIndex
+            {
+                JobId = id, OrgSlug = "org", DsSlug = "ds", CreatedAtUtc = Created, CurrentState = states[0],
+                AttemptCount = before
+            });
+
+            await JobAttemptHistories.ApplyAsync(t.Writer, id, states, conditional);
+
+            t.Row(id)!.AttemptCount.ShouldBe(after, id);
+        }
+    }
+
+    // The queue a task is submitted with is not the one it runs on: the routing filter chooses that
+    [Test]
+    public void TheStateFilter_StoresTheQueueTheJobIsPutOn()
+    {
+        using var t = new Sqlite();
+        using var services = new ServiceCollection()
+            .AddScoped(_ => new RegistryContext(t.Options))
+            .AddScoped<IJobIndexWriter>(sp => PublicationEnv.NewWriter(sp.GetRequiredService<RegistryContext>()))
+            .BuildServiceProvider();
+        using var storage = new InMemoryStorage(new InMemoryStorageOptions { IdType = InMemoryStorageIdType.Guid });
+        var client = new BackgroundJobClient(storage, new Hangfire.Common.JobFilterCollection
+        {
+            new BuildQueueRoutingFilter((_, _) => false),
+            new JobIndexStateFilter(services.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<JobIndexStateFilter>.Instance)
+        });
+        var jobId = client.Create<DdbJobs>(j => j.Build("org", Guid.Empty, "m.obj", false, null),
+            new ScheduledState(TimeSpan.FromDays(1)));
+        t.Seed(new JobIndex
+        {
+            JobId = jobId, OrgSlug = "org", DsSlug = "ds", CreatedAtUtc = Created, CurrentState = "Scheduled",
+            Queue = JobQueues.Tasks
+        });
+
+        client.ChangeState(jobId, new EnqueuedState()).ShouldBeTrue();
+
+        t.Row(jobId)!.CurrentState.ShouldBe("Enqueued");
+        t.Row(jobId)!.Queue.ShouldBe(JobQueues.Builds);
     }
 
     [Test]

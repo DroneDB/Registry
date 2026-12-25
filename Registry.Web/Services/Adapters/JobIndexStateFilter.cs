@@ -26,7 +26,10 @@ public sealed class JobIndexStateFilter(IServiceScopeFactory scopes, ILogger<Job
             var jobId = context.BackgroundJob.Id;
             if (!LostRun.Follows(context.OldStateName, context.NewState.Name))
             {
-                writer.UpdateStateAsync(jobId, context.NewState.Name, DateTime.UtcNow).GetAwaiter().GetResult();
+                var change = context.NewState is EnqueuedState enqueued
+                    ? writer.MarkEnqueuedAsync(jobId, enqueued.Queue, DateTime.UtcNow)
+                    : writer.UpdateStateAsync(jobId, context.NewState.Name, DateTime.UtcNow);
+                change.GetAwaiter().GetResult();
                 // No run of the job is there to say why it failed
                 if (context.NewState is FailedState { Exception: ServerFailedWhileRunningException failure })
                     writer.UpdateErrorAsync(jobId, failure.GetType().Name, failure.Message).GetAwaiter().GetResult();

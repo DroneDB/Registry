@@ -57,6 +57,7 @@ public enum ConfigurationSection
     Cache,
     Redis,
     CronJobs,
+    JobsConsole,
     PasswordPolicy,
     HubOptions,
     OrgManagement,

@@ -47,6 +47,10 @@ internal sealed class JobIndexConfiguration : IEntityTypeConfiguration<JobIndex>
         e.HasIndex(x => new { x.OrgSlug, x.DsSlug, x.Hash });
         e.HasIndex(x => x.UserId);
         e.HasIndex(x => x.CreatedAtUtc);
+        // Read across all datasets: the rows of a state by their start, and the rows that finished in a time window
+        e.HasIndex(x => new { x.CurrentState, x.ProcessingAtUtc });
+        e.HasIndex(x => x.SucceededAtUtc);
+        e.HasIndex(x => x.FailedAtUtc);
 
         // Processing Platform (Layer 1) indexes
         e.HasIndex(x => new { x.Queue, x.OrgSlug, x.DsSlug, x.ToolId, x.CurrentState, x.CreatedAtUtc })

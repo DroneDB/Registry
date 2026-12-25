@@ -21,7 +21,8 @@ namespace Registry.Web.Test.Baselines;
 /// On SQLite: the migration of the task record columns of <c>JobIndices</c> (ErrorMessage, OutputPathsJson,
 /// TargetLabel, WaitingForNode, CancelledBy, WriteRecordJson) adds them with their types, a task stored before it
 /// reads no message, no paths, no label, not waiting, not cancelled by a user and no write record, and the migration
-/// can be undone. The MariaDB counterpart is <c>JobIndexColumnsMigrationMariaDbTests</c> (Registry.Web.IntegrationTest).
+/// can be undone. So for the later migration of the count of attempts (a task stored before it has none) and of the
+/// indexes on the state and on the times. The MariaDB counterpart is <c>JobIndexColumnsMigrationMariaDbTests</c> (Registry.Web.IntegrationTest).
 /// Run: dotnet test Registry.Web.UnitTest --filter "FullyQualifiedName~JobIndexColumnsMigrationTests"
 /// </summary>
 [TestFixture]
@@ -34,8 +35,12 @@ public class JobIndexColumnsMigrationTests
     private static readonly Dictionary<string, string> Columns = new()
     {
         ["ErrorMessage"] = "TEXT", ["OutputPathsJson"] = "TEXT", ["TargetLabel"] = "TEXT",
-        ["WaitingForNode"] = "INTEGER", ["CancelledBy"] = "TEXT", ["WriteRecordJson"] = "TEXT"
+        ["WaitingForNode"] = "INTEGER", ["CancelledBy"] = "TEXT", ["WriteRecordJson"] = "TEXT",
+        ["AttemptCount"] = "INTEGER"
     };
+
+    /// <summary>The indexes of the later migration, by their columns.</summary>
+    private static readonly string[] Indexes = ["CurrentState,ProcessingAtUtc", "SucceededAtUtc", "FailedAtUtc"];
 
     private string _root = null!;
 
@@ -75,6 +80,14 @@ public class JobIndexColumnsMigrationTests
             .SqlQueryRaw<ColumnRow>("SELECT name AS Name, type AS Type, dflt_value AS DefaultValue FROM pragma_table_info('JobIndices')")
             .ToListAsync();
 
+    /// <summary>The columns of each index of the table, comma separated, in the order of the index.</summary>
+    private static async Task<List<string>> JobIndexIndexesAsync(RegistryContext context) =>
+        await context.Database
+            .SqlQueryRaw<string>(
+                "SELECT (SELECT group_concat(name, ',') FROM (SELECT name FROM pragma_index_info(i.name) ORDER BY seqno)) " +
+                "AS Value FROM pragma_index_list('JobIndices') i")
+            .ToListAsync();
+
     /// <summary>A task written through the model keeps every new value.</summary>
     private static async Task AssertTheColumnsRoundTripAsync(Func<RegistryContext> context)
     {
@@ -86,7 +99,7 @@ public class JobIndexColumnsMigrationTests
             {
                 JobId = jobId, OrgSlug = "org", DsSlug = "ds", CreatedAtUtc = DateTime.UtcNow,
                 ErrorMessage = message, OutputPathsJson = "[\"a/b.tif\"]", TargetLabel = "b.tif",
-                WaitingForNode = true, CancelledBy = "user-id", WriteRecordJson = "{\"paths\":[]}"
+                WaitingForNode = true, CancelledBy = "user-id", WriteRecordJson = "{\"paths\":[]}", AttemptCount = 3
             });
             await write.SaveChangesAsync();
         }
@@ -99,6 +112,7 @@ public class JobIndexColumnsMigrationTests
         job.WaitingForNode.ShouldBeTrue();
         job.CancelledBy.ShouldBe("user-id");
         job.WriteRecordJson.ShouldBe("{\"paths\":[]}");
+        job.AttemptCount.ShouldBe(3);
     }
 
     [Test]
@@ -126,6 +140,8 @@ public class JobIndexColumnsMigrationTests
         legacy.CancelledBy.ShouldBeNull();
         legacy.WriteRecordJson.ShouldBeNull();
         legacy.CurrentState.ShouldBe("Deleted");
+        legacy.AttemptCount.ShouldBeNull();
+        Indexes.ShouldBeSubsetOf(await JobIndexIndexesAsync(context));
 
         await AssertTheColumnsRoundTripAsync(() => Context(services));
         context.Database.HasPendingModelChanges().ShouldBeFalse();
@@ -144,11 +160,13 @@ public class JobIndexColumnsMigrationTests
         var names = (await JobIndexColumnsAsync(context)).Select(c => c.Name).ToList();
         names.ShouldNotContain(n => Columns.ContainsKey(n));
         names.ShouldContain("ErrorType");
+        (await JobIndexIndexesAsync(context)).ShouldNotContain(columns => Indexes.Contains(columns));
         (await context.Database.SqlQueryRaw<string>("SELECT JobId AS Value FROM JobIndices").ToListAsync())
             .ShouldBe([LegacyJobId], "Down keeps the rows");
 
         await migrator.MigrateAsync();
         Columns.Keys.ShouldBeSubsetOf((await JobIndexColumnsAsync(context)).Select(c => c.Name));
+        Indexes.ShouldBeSubsetOf(await JobIndexIndexesAsync(context));
         await AssertTheColumnsRoundTripAsync(() => Context(services));
     }
 

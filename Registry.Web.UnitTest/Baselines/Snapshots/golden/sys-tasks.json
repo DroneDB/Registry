@@ -32,7 +32,11 @@
           "cancel"
         ],
         "waitingForNode": false,
-        "cancelledBy": null
+        "cancelledBy": null,
+        "queue": null,
+        "attemptCount": null,
+        "nodeId": null,
+        "nodeLabel": null
       }
     ],
     "total": 1,

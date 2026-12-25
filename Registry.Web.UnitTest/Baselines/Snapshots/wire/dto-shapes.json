@@ -1127,7 +1127,11 @@
             "Actions-text"
           ],
           "waitingForNode": true,
-          "cancelledBy": "CancelledBy-text"
+          "cancelledBy": "CancelledBy-text",
+          "queue": "Queue-text",
+          "attemptCount": 42,
+          "nodeId": "NodeId-text",
+          "nodeLabel": "NodeLabel-text"
         }
       ],
       "total": 1234567890123,
@@ -1169,7 +1173,11 @@
         "Actions-text"
       ],
       "waitingForNode": true,
-      "cancelledBy": "CancelledBy-text"
+      "cancelledBy": "CancelledBy-text",
+      "queue": "Queue-text",
+      "attemptCount": 42,
+      "nodeId": "NodeId-text",
+      "nodeLabel": "NodeLabel-text"
     },
     "sparse": {
       "taskId": null,
@@ -1194,7 +1202,11 @@
       "targetLabel": null,
       "actions": null,
       "waitingForNode": false,
-      "cancelledBy": null
+      "cancelledBy": null,
+      "queue": null,
+      "attemptCount": null,
+      "nodeId": null,
+      "nodeLabel": null
     }
   },
   "Registry.Web.Models.DTO.AlignRasterRequestDto": {
@@ -2275,6 +2287,85 @@
       "roles": null
     }
   },
+  "Registry.Web.Models.DTO.FailingToolDto": {
+    "full": {
+      "toolId": "ToolId-text",
+      "failed": 42
+    },
+    "sparse": {
+      "toolId": null,
+      "failed": 0
+    }
+  },
+  "Registry.Web.Models.DTO.FailureGroupDto": {
+    "full": {
+      "fingerprint": "Fingerprint-text",
+      "toolId": "ToolId-text",
+      "errorType": "ErrorType-text",
+      "message": "Message-text",
+      "count": 42,
+      "trend": [
+        42
+      ],
+      "firstSeen": "2026-10-21T07:31:17.123Z",
+      "lastSeen": "2026-10-21T07:31:17.123Z",
+      "organizations": [
+        "Organizations-text"
+      ],
+      "organizationCount": 42,
+      "sampleTaskId": "SampleTaskId-text",
+      "taskIds": [
+        "TaskIds-text"
+      ]
+    },
+    "sparse": {
+      "fingerprint": null,
+      "toolId": null,
+      "errorType": null,
+      "message": null,
+      "count": 0,
+      "trend": null,
+      "firstSeen": "0001-01-01T00:00:00Z",
+      "lastSeen": "0001-01-01T00:00:00Z",
+      "organizations": null,
+      "organizationCount": 0,
+      "sampleTaskId": null,
+      "taskIds": null
+    }
+  },
+  "Registry.Web.Models.DTO.FailureReportDto": {
+    "full": {
+      "range": "Range-text",
+      "total": 42,
+      "groups": [
+        {
+          "fingerprint": "Fingerprint-text",
+          "toolId": "ToolId-text",
+          "errorType": "ErrorType-text",
+          "message": "Message-text",
+          "count": 42,
+          "trend": [
+            42
+          ],
+          "firstSeen": "2026-10-21T07:31:17.123Z",
+          "lastSeen": "2026-10-21T07:31:17.123Z",
+          "organizations": [
+            "Organizations-text"
+          ],
+          "organizationCount": 42,
+          "sampleTaskId": "SampleTaskId-text",
+          "taskIds": [
+            "TaskIds-text"
+          ]
+        }
+      ]
+    },
+    "sparse": {
+      "range": null,
+      "total": 0,
+      "groups": null
+    }
+  },
   "Registry.Web.Models.DTO.FeaturesDto": {
     "full": {
       "organizationMemberManagement": true,
@@ -2933,6 +3024,885 @@
     },
     "sparse": {
       "jobId": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobActionRequestDto": {
+    "full": {
+      "action": "Action-text",
+      "ids": [
+        "Ids-text"
+      ]
+    },
+    "sparse": {
+      "action": null,
+      "ids": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobActionResultDto": {
+    "full": {
+      "id": "Id-text",
+      "result": "Result-text",
+      "reason": "Reason-text"
+    },
+    "sparse": {
+      "id": null,
+      "result": null,
+      "reason": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobActionResultsDto": {
+    "full": {
+      "results": [
+        {
+          "id": "Id-text",
+          "result": "Result-text",
+          "reason": "Reason-text"
+        }
+      ]
+    },
+    "sparse": {
+      "results": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobConsoleLineDto": {
+    "full": {
+      "at": "2026-10-21T07:31:17.123Z",
+      "text": "Text-text"
+    },
+    "sparse": {
+      "at": "0001-01-01T00:00:00Z",
+      "text": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobCountsDto": {
+    "full": {
+      "busyWorkers": 42,
+      "totalWorkers": 42,
+      "enqueued": 1234567890123,
+      "waitingForSlot": 42,
+      "waitingForNode": 42,
+      "scheduled": 42,
+      "indexing": 42,
+      "succeededLastHour": 42,
+      "failedLastHour": 42
+    },
+    "sparse": {
+      "busyWorkers": 0,
+      "totalWorkers": 0,
+      "enqueued": 0,
+      "waitingForSlot": 0,
+      "waitingForNode": 0,
+      "scheduled": 0,
+      "indexing": 0,
+      "succeededLastHour": 0,
+      "failedLastHour": 0
+    }
+  },
+  "Registry.Web.Models.DTO.JobDetailDto": {
+    "full": {
+      "jobId": "JobId-text",
+      "kind": "Kind-text",
+      "state": "State-text",
+      "name": "Name-text",
+      "task": {
+        "taskId": "TaskId-text",
+        "orgSlug": "OrgSlug-text",
+        "dsSlug": "DsSlug-text",
+        "toolId": "ToolId-text",
+        "version": "Version-text",
+        "state": "State-text",
+        "progressPercent": 42,
+        "phaseMessage": "PhaseMessage-text",
+        "createdAt": "2026-10-21T07:31:17.123Z",
+        "startedAt": "2026-10-21T07:31:17.123Z",
+        "finishedAt": "2026-10-21T07:31:17.123Z",
+        "path": "Path-text",
+        "userId": "UserId-text",
+        "owner": "Owner-text",
+        "errorType": "ErrorType-text",
+        "error": "Error-text",
+        "artifactExpiresAt": "2026-10-21T07:31:17.123Z",
+        "waitingForFiles": true,
+        "missingFiles": [
+          "MissingFiles-text"
+        ],
+        "targetLabel": "TargetLabel-text",
+        "actions": [
+          "Actions-text"
+        ],
+        "waitingForNode": true,
+        "cancelledBy": "CancelledBy-text",
+        "queue": "Queue-text",
+        "attemptCount": 42,
+        "nodeId": "NodeId-text",
+        "nodeLabel": "NodeLabel-text"
+      },
+      "system": {
+        "jobId": "JobId-text",
+        "state": "State-text",
+        "type": "Type-text",
+        "name": "Name-text",
+        "parameter": "Parameter-text",
+        "recurringJobId": "RecurringJobId-text",
+        "queue": "Queue-text",
+        "stateAt": "2026-10-21T07:31:17.123Z",
+        "durationSeconds": 1.0,
+        "error": "Error-text",
+        "actions": [
+          "Actions-text"
+        ]
+      },
+      "timeline": [
+        {
+          "state": "State-text",
+          "at": "2026-10-21T07:31:17.123Z",
+          "durationSeconds": 2.5
+        }
+      ],
+      "timelineSource": "TimelineSource-text",
+      "error": {
+        "message": "Message-text",
+        "type": "Type-text",
+        "details": "Details-text"
+      },
+      "parameters": [
+        {
+          "label": "Label-text",
+          "value": "Value-text",
+          "link": {
+            "kind": "Kind-text",
+            "orgSlug": "OrgSlug-text",
+            "dsSlug": "DsSlug-text",
+            "path": "Path-text",
+            "userId": "UserId-text",
+            "recurringJobId": "RecurringJobId-text"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "relation": "Relation-text",
+          "jobId": "JobId-text",
+          "toolId": "ToolId-text",
+          "state": "State-text",
+          "target": "Target-text",
+          "orgSlug": "OrgSlug-text",
+          "dsSlug": "DsSlug-text"
+        }
+      ],
+      "run": {
+        "serverId": "ServerId-text",
+        "attemptCount": 42,
+        "requestHash": "RequestHash-text",
+        "toolRunP95": 1E-05
+      },
+      "console": [
+        {
+          "at": "2026-10-21T07:31:17.123Z",
+          "text": "Text-text"
+        }
+      ],
+      "inHangfire": true
+    },
+    "sparse": {
+      "jobId": null,
+      "kind": null,
+      "state": null,
+      "name": null,
+      "task": null,
+      "system": null,
+      "timeline": null,
+      "timelineSource": null,
+      "error": null,
+      "parameters": null,
+      "relations": null,
+      "run": null,
+      "console": null,
+      "inHangfire": false
+    }
+  },
+  "Registry.Web.Models.DTO.JobErrorDto": {
+    "full": {
+      "message": "Message-text",
+      "type": "Type-text",
+      "details": "Details-text"
+    },
+    "sparse": {
+      "message": null,
+      "type": null,
+      "details": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobHostDiskDto": {
+    "full": {
+      "name": "Name-text",
+      "freeBytes": 1234567890123,
+      "totalBytes": 1234567890123
+    },
+    "sparse": {
+      "name": null,
+      "freeBytes": 0,
+      "totalBytes": 0
+    }
+  },
+  "Registry.Web.Models.DTO.JobHostDto": {
+    "full": {
+      "machine": "Machine-text",
+      "role": "Role-text",
+      "version": "Version-text",
+      "startedAt": "2026-10-21T07:31:17.123Z",
+      "updatedAt": "2026-10-21T07:31:17.123Z",
+      "lost": true,
+      "budget": {
+        "heavyWorkers": 42,
+        "lightWorkers": 42,
+        "buildThreads": 42,
+        "backgroundRebuildThreads": 42,
+        "buildCacheMb": 42,
+        "buildWarpMemoryMb": 42
+      },
+      "cpuPercent": 1.0,
+      "memoryUsedBytes": 1234567890123,
+      "memoryTotalBytes": 1234567890123,
+      "load1": 2.5,
+      "cores": 42,
+      "disks": [
+        {
+          "name": "Name-text",
+          "freeBytes": 1234567890123,
+          "totalBytes": 1234567890123
+        }
+      ]
+    },
+    "sparse": {
+      "machine": null,
+      "role": null,
+      "version": null,
+      "startedAt": "0001-01-01T00:00:00Z",
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "lost": false,
+      "budget": null,
+      "cpuPercent": null,
+      "memoryUsedBytes": null,
+      "memoryTotalBytes": null,
+      "load1": null,
+      "cores": 0,
+      "disks": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobLinkDto": {
+    "full": {
+      "kind": "Kind-text",
+      "orgSlug": "OrgSlug-text",
+      "dsSlug": "DsSlug-text",
+      "path": "Path-text",
+      "userId": "UserId-text",
+      "recurringJobId": "RecurringJobId-text"
+    },
+    "sparse": {
+      "kind": null,
+      "orgSlug": null,
+      "dsSlug": null,
+      "path": null,
+      "userId": null,
+      "recurringJobId": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobMetricsDto": {
+    "full": {
+      "range": "Range-text",
+      "bucketSeconds": 42,
+      "group": "Group-text",
+      "buckets": [
+        "2026-10-21T07:31:17.123Z"
+      ],
+      "succeeded": [
+        {
+          "key": "Key-text",
+          "values": [
+            42
+          ]
+        }
+      ],
+      "failed": [
+        {
+          "key": "Key-text",
+          "values": [
+            42
+          ]
+        }
+      ],
+      "waitP95": [
+        1.0
+      ]
+    },
+    "sparse": {
+      "range": null,
+      "bucketSeconds": 0,
+      "group": null,
+      "buckets": null,
+      "succeeded": null,
+      "failed": null,
+      "waitP95": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobMetricsTopDto": {
+    "full": {
+      "failedTasks": 42,
+      "failingTools": [
+        {
+          "toolId": "ToolId-text",
+          "failed": 42
+        }
+      ],
+      "organizations": [
+        {
+          "orgSlug": "OrgSlug-text",
+          "created": 42
+        }
+      ],
+      "users": [
+        {
+          "userId": "UserId-text",
+          "userName": "UserName-text",
+          "created": 42
+        }
+      ],
+      "buildRunP95": 1.0,
+      "tools": [
+        {
+          "toolId": "ToolId-text",
+          "count": 42,
+          "waitP50": 2.5,
+          "waitP95": 1E-05,
+          "runP50": 123456789.125,
+          "runP95": 1.0
+        }
+      ]
+    },
+    "sparse": {
+      "failedTasks": 0,
+      "failingTools": null,
+      "organizations": null,
+      "users": null,
+      "buildRunP95": null,
+      "tools": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobNodeDto": {
+    "full": {
+      "id": "Id-text",
+      "title": "Title-text",
+      "source": "Source-text",
+      "reachable": true,
+      "version": "Version-text",
+      "taskQueueCount": 42,
+      "maxParallelTasks": 42,
+      "error": "Error-text",
+      "waiting": 42,
+      "running": 42
+    },
+    "sparse": {
+      "id": null,
+      "title": null,
+      "source": null,
+      "reachable": null,
+      "version": null,
+      "taskQueueCount": null,
+      "maxParallelTasks": null,
+      "error": null,
+      "waiting": 0,
+      "running": 0
+    }
+  },
+  "Registry.Web.Models.DTO.JobOldestWaitDto": {
+    "full": {
+      "queue": "Queue-text",
+      "seconds": 1.0
+    },
+    "sparse": {
+      "queue": null,
+      "seconds": 0.0
+    }
+  },
+  "Registry.Web.Models.DTO.JobParameterDto": {
+    "full": {
+      "label": "Label-text",
+      "value": "Value-text",
+      "link": {
+        "kind": "Kind-text",
+        "orgSlug": "OrgSlug-text",
+        "dsSlug": "DsSlug-text",
+        "path": "Path-text",
+        "userId": "UserId-text",
+        "recurringJobId": "RecurringJobId-text"
+      }
+    },
+    "sparse": {
+      "label": null,
+      "value": null,
+      "link": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobPercentilesDto": {
+    "full": {
+      "count": 42,
+      "waitP50": 1.0,
+      "waitP95": 2.5,
+      "runP50": 1E-05,
+      "runP95": 123456789.125
+    },
+    "sparse": {
+      "count": 0,
+      "waitP50": null,
+      "waitP95": null,
+      "runP50": null,
+      "runP95": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobProblemDto": {
+    "full": {
+      "rule": "Rule-text",
+      "level": "Level-text",
+      "subject": "Subject-text",
+      "value": 1.0,
+      "limit": 2.5,
+      "jobId": "JobId-text",
+      "detail": "Detail-text"
+    },
+    "sparse": {
+      "rule": null,
+      "level": null,
+      "subject": null,
+      "value": null,
+      "limit": null,
+      "jobId": null,
+      "detail": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobQueueStateDto": {
+    "full": {
+      "name": "Name-text",
+      "busyWorkers": 42,
+      "totalWorkers": 42,
+      "enqueued": 1234567890123,
+      "latencySeconds": 1.0
+    },
+    "sparse": {
+      "name": null,
+      "busyWorkers": 0,
+      "totalWorkers": 0,
+      "enqueued": 0,
+      "latencySeconds": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobQueuesDto": {
+    "full": {
+      "slots": [
+        {
+          "scope": "Scope-text",
+          "id": "Id-text",
+          "name": "Name-text",
+          "used": 42,
+          "limit": 42,
+          "waiting": 42
+        }
+      ],
+      "queues": [
+        {
+          "queue": "Queue-text",
+          "succeededLastHour": 42,
+          "failedLastHour": 42,
+          "percentiles": {
+            "count": 42,
+            "waitP50": 1.0,
+            "waitP95": 2.5,
+            "runP50": 1E-05,
+            "runP95": 123456789.125
+          }
+        }
+      ]
+    },
+    "sparse": {
+      "slots": null,
+      "queues": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobRelationDto": {
+    "full": {
+      "relation": "Relation-text",
+      "jobId": "JobId-text",
+      "toolId": "ToolId-text",
+      "state": "State-text",
+      "target": "Target-text",
+      "orgSlug": "OrgSlug-text",
+      "dsSlug": "DsSlug-text"
+    },
+    "sparse": {
+      "relation": null,
+      "jobId": null,
+      "toolId": null,
+      "state": null,
+      "target": null,
+      "orgSlug": null,
+      "dsSlug": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobRetentionDto": {
+    "full": {
+      "succeededSeconds": 1.0,
+      "failedSeconds": 2.5
+    },
+    "sparse": {
+      "succeededSeconds": null,
+      "failedSeconds": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobRunDto": {
+    "full": {
+      "serverId": "ServerId-text",
+      "attemptCount": 42,
+      "requestHash": "RequestHash-text",
+      "toolRunP95": 1.0
+    },
+    "sparse": {
+      "serverId": null,
+      "attemptCount": null,
+      "requestHash": null,
+      "toolRunP95": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobSeriesDto": {
+    "full": {
+      "key": "Key-text",
+      "values": [
+        42
+      ]
+    },
+    "sparse": {
+      "key": null,
+      "values": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobServerDto": {
+    "full": {
+      "id": "Id-text",
+      "machine": "Machine-text",
+      "kind": "Kind-text",
+      "queues": [
+        "Queues-text"
+      ],
+      "workerCount": 42,
+      "startedAt": "2026-10-21T07:31:17.123Z",
+      "heartbeatAt": "2026-10-21T07:31:17.123Z",
+      "running": [
+        "Running-text"
+      ]
+    },
+    "sparse": {
+      "id": null,
+      "machine": null,
+      "kind": null,
+      "queues": null,
+      "workerCount": 0,
+      "startedAt": null,
+      "heartbeatAt": null,
+      "running": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobServersDto": {
+    "full": {
+      "machine": "Machine-text",
+      "budget": {
+        "heavyWorkers": 42,
+        "lightWorkers": 42,
+        "buildThreads": 42,
+        "backgroundRebuildThreads": 42,
+        "buildCacheMb": 42,
+        "buildWarpMemoryMb": 42
+      },
+      "hosts": [
+        {
+          "machine": "Machine-text",
+          "role": "Role-text",
+          "version": "Version-text",
+          "startedAt": "2026-10-21T07:31:17.123Z",
+          "updatedAt": "2026-10-21T07:31:17.123Z",
+          "lost": true,
+          "budget": {
+            "heavyWorkers": 42,
+            "lightWorkers": 42,
+            "buildThreads": 42,
+            "backgroundRebuildThreads": 42,
+            "buildCacheMb": 42,
+            "buildWarpMemoryMb": 42
+          },
+          "cpuPercent": 1.0,
+          "memoryUsedBytes": 1234567890123,
+          "memoryTotalBytes": 1234567890123,
+          "load1": 2.5,
+          "cores": 42,
+          "disks": [
+            {
+              "name": "Name-text",
+              "freeBytes": 1234567890123,
+              "totalBytes": 1234567890123
+            }
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "id": "Id-text",
+          "title": "Title-text",
+          "source": "Source-text",
+          "reachable": true,
+          "version": "Version-text",
+          "taskQueueCount": 42,
+          "maxParallelTasks": 42,
+          "error": "Error-text",
+          "waiting": 42,
+          "running": 42
+        }
+      ]
+    },
+    "sparse": {
+      "machine": null,
+      "budget": null,
+      "hosts": null,
+      "nodes": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobSlotDto": {
+    "full": {
+      "scope": "Scope-text",
+      "id": "Id-text",
+      "name": "Name-text",
+      "used": 42,
+      "limit": 42,
+      "waiting": 42
+    },
+    "sparse": {
+      "scope": null,
+      "id": null,
+      "name": null,
+      "used": 0,
+      "limit": 0,
+      "waiting": 0
+    }
+  },
+  "Registry.Web.Models.DTO.JobStateCountDto": {
+    "full": {
+      "state": "State-text",
+      "count": 1234567890123
+    },
+    "sparse": {
+      "state": null,
+      "count": 0
+    }
+  },
+  "Registry.Web.Models.DTO.JobStorageDto": {
+    "full": {
+      "available": true,
+      "tables": [
+        {
+          "name": "Name-text",
+          "rows": 1234567890123,
+          "dataBytes": 1234567890123,
+          "indexBytes": 1234567890123,
+          "autoIncrement": 42,
+          "maxId": 42,
+          "usedFraction": 1.0,
+          "level": "Level-text"
+        }
+      ],
+      "stateCounts": [
+        {
+          "state": "State-text",
+          "count": 1234567890123
+        }
+      ],
+      "retention": {
+        "hangfireDays": 42,
+        "taskDays": 42
+      },
+      "cleanups": [
+        {
+          "id": "Id-text",
+          "name": "Name-text",
+          "description": "Description-text",
+          "cron": "Cron-text",
+          "setting": "Setting-text",
+          "nextRun": "2026-10-21T07:31:17.123Z",
+          "status": "Status-text",
+          "outcome": "Outcome-text",
+          "lastRun": "2026-10-21T07:31:17.123Z",
+          "lastJobId": "LastJobId-text",
+          "durationSeconds": 2.5,
+          "error": "Error-text",
+          "scheduleError": "ScheduleError-text"
+        }
+      ]
+    },
+    "sparse": {
+      "available": false,
+      "tables": null,
+      "stateCounts": null,
+      "retention": null,
+      "cleanups": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobStorageRetentionDto": {
+    "full": {
+      "hangfireDays": 42,
+      "taskDays": 42
+    },
+    "sparse": {
+      "hangfireDays": null,
+      "taskDays": 0
+    }
+  },
+  "Registry.Web.Models.DTO.JobTableDto": {
+    "full": {
+      "name": "Name-text",
+      "rows": 1234567890123,
+      "dataBytes": 1234567890123,
+      "indexBytes": 1234567890123,
+      "autoIncrement": 42,
+      "maxId": 42,
+      "usedFraction": 1.0,
+      "level": "Level-text"
+    },
+    "sparse": {
+      "name": null,
+      "rows": 0,
+      "dataBytes": 0,
+      "indexBytes": 0,
+      "autoIncrement": null,
+      "maxId": null,
+      "usedFraction": null,
+      "level": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobTimelineStepDto": {
+    "full": {
+      "state": "State-text",
+      "at": "2026-10-21T07:31:17.123Z",
+      "durationSeconds": 1.0
+    },
+    "sparse": {
+      "state": null,
+      "at": "0001-01-01T00:00:00Z",
+      "durationSeconds": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobWaitingLineDto": {
+    "full": {
+      "kind": "Kind-text",
+      "count": 42,
+      "oldestSeconds": 1.0
+    },
+    "sparse": {
+      "kind": null,
+      "count": 0,
+      "oldestSeconds": null
+    }
+  },
+  "Registry.Web.Models.DTO.JobsSnapshotDto": {
+    "full": {
+      "computedAt": "2026-10-21T07:31:17.123Z",
+      "intervalSeconds": 42,
+      "counts": {
+        "busyWorkers": 42,
+        "totalWorkers": 42,
+        "enqueued": 1234567890123,
+        "waitingForSlot": 42,
+        "waitingForNode": 42,
+        "scheduled": 42,
+        "indexing": 42,
+        "succeededLastHour": 42,
+        "failedLastHour": 42
+      },
+      "oldestWait": {
+        "queue": "Queue-text",
+        "seconds": 1.0
+      },
+      "queues": [
+        {
+          "name": "Name-text",
+          "busyWorkers": 42,
+          "totalWorkers": 42,
+          "enqueued": 1234567890123,
+          "latencySeconds": 2.5
+        }
+      ],
+      "waitingLines": [
+        {
+          "kind": "Kind-text",
+          "count": 42,
+          "oldestSeconds": 1E-05
+        }
+      ],
+      "servers": [
+        {
+          "id": "Id-text",
+          "machine": "Machine-text",
+          "kind": "Kind-text",
+          "queues": [
+            "Queues-text"
+          ],
+          "workerCount": 42,
+          "startedAt": "2026-10-21T07:31:17.123Z",
+          "heartbeatAt": "2026-10-21T07:31:17.123Z",
+          "running": [
+            "Running-text"
+          ]
+        }
+      ],
+      "running": [
+        {
+          "jobId": "JobId-text",
+          "kind": "Kind-text",
+          "name": "Name-text",
+          "toolId": "ToolId-text",
+          "orgSlug": "OrgSlug-text",
+          "dsSlug": "DsSlug-text",
+          "target": "Target-text",
+          "userId": "UserId-text",
+          "queue": "Queue-text",
+          "serverId": "ServerId-text",
+          "startedAt": "2026-10-21T07:31:17.123Z",
+          "progressPercent": 42,
+          "phaseMessage": "PhaseMessage-text",
+          "waitingForNode": true,
+          "recurringJobId": "RecurringJobId-text",
+          "longRunning": true
+        }
+      ],
+      "runningTotal": 42,
+      "problems": [
+        {
+          "rule": "Rule-text",
+          "level": "Level-text",
+          "subject": "Subject-text",
+          "value": 123456789.125,
+          "limit": 1.0,
+          "jobId": "JobId-text",
+          "detail": "Detail-text"
+        }
+      ]
+    },
+    "sparse": {
+      "computedAt": "0001-01-01T00:00:00Z",
+      "intervalSeconds": 0,
+      "counts": null,
+      "oldestWait": null,
+      "queues": null,
+      "waitingLines": null,
+      "servers": null,
+      "running": null,
+      "runningTotal": 0,
+      "problems": null
     }
   },
   "Registry.Web.Models.DTO.LatinNameRuleDto": {
@@ -3710,6 +4680,16 @@
       "ok": false
     }
   },
+  "Registry.Web.Models.DTO.OrganizationActivityDto": {
+    "full": {
+      "orgSlug": "OrgSlug-text",
+      "created": 42
+    },
+    "sparse": {
+      "orgSlug": null,
+      "created": 0
+    }
+  },
   "Registry.Web.Models.DTO.OrganizationDto": {
     "full": {
       "slug": "Slug-text",
@@ -4125,6 +5105,24 @@
       "isDefault": false
     }
   },
+  "Registry.Web.Models.DTO.ProcessingBudgetDto": {
+    "full": {
+      "heavyWorkers": 42,
+      "lightWorkers": 42,
+      "buildThreads": 42,
+      "backgroundRebuildThreads": 42,
+      "buildCacheMb": 42,
+      "buildWarpMemoryMb": 42
+    },
+    "sparse": {
+      "heavyWorkers": 0,
+      "lightWorkers": 0,
+      "buildThreads": 0,
+      "backgroundRebuildThreads": 0,
+      "buildCacheMb": 0,
+      "buildWarpMemoryMb": 0
+    }
+  },
   "Registry.Web.Models.DTO.ProcessingNodeDto": {
     "full": {
       "id": "Id-text",
@@ -4174,6 +5172,26 @@
       "neededMeta": null,
       "pullRequired": false,
       "token": null
+    }
+  },
+  "Registry.Web.Models.DTO.QueueMetricsDto": {
+    "full": {
+      "queue": "Queue-text",
+      "succeededLastHour": 42,
+      "failedLastHour": 42,
+      "percentiles": {
+        "count": 42,
+        "waitP50": 1.0,
+        "waitP95": 2.5,
+        "runP50": 1E-05,
+        "runP95": 123456789.125
+      }
+    },
+    "sparse": {
+      "queue": null,
+      "succeededLastHour": 0,
+      "failedLastHour": 0,
+      "percentiles": null
     }
   },
   "Registry.Web.Models.DTO.RasterCrsPreviewRequestDto": {
@@ -4252,6 +5270,38 @@
       "samples": null,
       "nodata": null,
       "formula": null
+    }
+  },
+  "Registry.Web.Models.DTO.RecurringJobDto": {
+    "full": {
+      "id": "Id-text",
+      "name": "Name-text",
+      "description": "Description-text",
+      "cron": "Cron-text",
+      "setting": "Setting-text",
+      "nextRun": "2026-10-21T07:31:17.123Z",
+      "status": "Status-text",
+      "outcome": "Outcome-text",
+      "lastRun": "2026-10-21T07:31:17.123Z",
+      "lastJobId": "LastJobId-text",
+      "durationSeconds": 1.0,
+      "error": "Error-text",
+      "scheduleError": "ScheduleError-text"
+    },
+    "sparse": {
+      "id": null,
+      "name": null,
+      "description": null,
+      "cron": null,
+      "setting": null,
+      "nextRun": null,
+      "status": null,
+      "outcome": null,
+      "lastRun": null,
+      "lastJobId": null,
+      "durationSeconds": null,
+      "error": null,
+      "scheduleError": null
     }
   },
   "Registry.Web.Models.DTO.RemoteImportJobDto": {
@@ -4596,6 +5646,44 @@
       "stopOnError": false
     }
   },
+  "Registry.Web.Models.DTO.RunningJobDto": {
+    "full": {
+      "jobId": "JobId-text",
+      "kind": "Kind-text",
+      "name": "Name-text",
+      "toolId": "ToolId-text",
+      "orgSlug": "OrgSlug-text",
+      "dsSlug": "DsSlug-text",
+      "target": "Target-text",
+      "userId": "UserId-text",
+      "queue": "Queue-text",
+      "serverId": "ServerId-text",
+      "startedAt": "2026-10-21T07:31:17.123Z",
+      "progressPercent": 42,
+      "phaseMessage": "PhaseMessage-text",
+      "waitingForNode": true,
+      "recurringJobId": "RecurringJobId-text",
+      "longRunning": true
+    },
+    "sparse": {
+      "jobId": null,
+      "kind": null,
+      "name": null,
+      "toolId": null,
+      "orgSlug": null,
+      "dsSlug": null,
+      "target": null,
+      "userId": null,
+      "queue": null,
+      "serverId": null,
+      "startedAt": null,
+      "progressPercent": null,
+      "phaseMessage": null,
+      "waitingForNode": false,
+      "recurringJobId": null,
+      "longRunning": false
+    }
+  },
   "Registry.Web.Models.DTO.ShareInitDto": {
     "full": {
       "tag": "Tag-text",
@@ -4898,6 +5986,69 @@
       "errorFiles": null
     }
   },
+  "Registry.Web.Models.DTO.SystemJobDto": {
+    "full": {
+      "jobId": "JobId-text",
+      "state": "State-text",
+      "type": "Type-text",
+      "name": "Name-text",
+      "parameter": "Parameter-text",
+      "recurringJobId": "RecurringJobId-text",
+      "queue": "Queue-text",
+      "stateAt": "2026-10-21T07:31:17.123Z",
+      "durationSeconds": 1.0,
+      "error": "Error-text",
+      "actions": [
+        "Actions-text"
+      ]
+    },
+    "sparse": {
+      "jobId": null,
+      "state": null,
+      "type": null,
+      "name": null,
+      "parameter": null,
+      "recurringJobId": null,
+      "queue": null,
+      "stateAt": null,
+      "durationSeconds": null,
+      "error": null,
+      "actions": null
+    }
+  },
+  "Registry.Web.Models.DTO.SystemJobPageDto": {
+    "full": {
+      "items": [
+        {
+          "jobId": "JobId-text",
+          "state": "State-text",
+          "type": "Type-text",
+          "name": "Name-text",
+          "parameter": "Parameter-text",
+          "recurringJobId": "RecurringJobId-text",
+          "queue": "Queue-text",
+          "stateAt": "2026-10-21T07:31:17.123Z",
+          "durationSeconds": 1.0,
+          "error": "Error-text",
+          "actions": [
+            "Actions-text"
+          ]
+        }
+      ],
+      "next": 42,
+      "scanned": 42,
+      "retention": {
+        "succeededSeconds": 2.5,
+        "failedSeconds": 1E-05
+      }
+    },
+    "sparse": {
+      "items": null,
+      "next": null,
+      "scanned": 0,
+      "retention": null
+    }
+  },
   "Registry.Web.Models.DTO.TagDto": {
     "full": "organizationSlug-text/datasetSlug-text",
     "sparse": "/"
@@ -5158,6 +6309,24 @@
       "to": null
     }
   },
+  "Registry.Web.Models.DTO.ToolPercentilesDto": {
+    "full": {
+      "toolId": "ToolId-text",
+      "count": 42,
+      "waitP50": 1.0,
+      "waitP95": 2.5,
+      "runP50": 1E-05,
+      "runP95": 123456789.125
+    },
+    "sparse": {
+      "toolId": null,
+      "count": 0,
+      "waitP50": null,
+      "waitP95": null,
+      "runP50": null,
+      "runP95": null
+    }
+  },
   "Registry.Web.Models.DTO.UpdateCheckSettingsDto": {
     "full": {
       "useDeclaration": "UseDeclaration-text",
@@ -5407,6 +6576,18 @@
       "note": null
     }
   },
+  "Registry.Web.Models.DTO.UserActivityDto": {
+    "full": {
+      "userId": "UserId-text",
+      "userName": "UserName-text",
+      "created": 42
+    },
+    "sparse": {
+      "userId": null,
+      "userName": null,
+      "created": 0
+    }
+  },
   "Registry.Web.Models.DTO.UserDetailDto": {
     "full": {
       "id": "Id-text",
@@ -5597,6 +6778,38 @@
       "source": null,
       "label": null,
       "host": null
+    }
+  },
+  "Registry.Web.Services.JobsConsole.TaskListFilterQuery": {
+    "full": {
+      "toolId": "ToolId-text",
+      "state": "State-text",
+      "userId": "UserId-text",
+      "waiting": "Waiting-text",
+      "queue": "Queue-text",
+      "orgSlug": "OrgSlug-text",
+      "dsSlug": "DsSlug-text",
+      "nodeId": "NodeId-text",
+      "created": "Created-text",
+      "finished": "Finished-text",
+      "slow": "Slow-text",
+      "q": "Q-text",
+      "ids": "Ids-text"
+    },
+    "sparse": {
+      "toolId": null,
+      "state": null,
+      "userId": null,
+      "waiting": null,
+      "queue": null,
+      "orgSlug": null,
+      "dsSlug": null,
+      "nodeId": null,
+      "created": null,
+      "finished": null,
+      "slow": null,
+      "q": null,
+      "ids": null
     }
   },
   "Registry.Web.Services.Ports.UploadReceipt": {

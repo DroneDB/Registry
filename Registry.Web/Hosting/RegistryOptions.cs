@@ -46,7 +46,8 @@ public static class RegistryOptions
         [typeof(ReconciliationSettings)] = Nested("Reconciliation"),
         [typeof(HubOptions)] = Nested("HubOptions"),
         [typeof(SmtpSettings)] = Nested("Smtp"),
-        [typeof(BuildNotificationOptions)] = Nested("BuildNotifications")
+        [typeof(BuildNotificationOptions)] = Nested("BuildNotifications"),
+        [typeof(JobsConsoleSettings)] = Nested("JobsConsole")
     };
 
     private static string Nested(string name) => SectionName + ":" + name;
@@ -88,6 +89,7 @@ public static class RegistryOptions
         Add<HubOptions, HubOptionsValidator>(services, configuration);
         Add<SmtpSettings, SmtpSettingsValidator>(services, configuration);
         Add<BuildNotificationOptions, BuildNotificationOptionsValidator>(services, configuration);
+        Add<JobsConsoleSettings, JobsConsoleSettingsValidator>(services, configuration);
 
         // Rules of one role only
         switch (role)
