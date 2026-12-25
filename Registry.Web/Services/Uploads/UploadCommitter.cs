@@ -128,7 +128,7 @@ public sealed class UploadCommitter
             // Post-index finalization: the entries are committed, failures here never quarantine
             await _finalizer.FinalizeAsync(ctx, indexed.Select(m => m.Part).ToArray());
             foreach (var (i, m) in indexed)
-                outcomes[i] = new UploadPartOutcome(m.Part.Path, m.Entry!.ToDto(), null);
+                outcomes[i] = UploadPartOutcome.Indexed(m.Part, m.Entry!);
         }
         catch (Exception ex)
         {

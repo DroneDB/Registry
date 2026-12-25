@@ -90,7 +90,7 @@ internal sealed class LateIndexWrites
     private async Task CompleteChunkedAsync(StreamedPart part, Entry entry)
     {
         await _receipts.CompleteLateAsync(_ctx,
-            [new UploadPartOutcome(part.Path, entry.ToDto(), null).ToDto(authenticated: _ctx.User != null)]);
+            [UploadPartOutcome.Indexed(part, entry).ToDto(authenticated: _ctx.User != null)]);
         _files.DeleteLeftover(_ctx, part.File);
     }
 

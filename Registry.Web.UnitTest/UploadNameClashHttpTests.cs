@@ -492,9 +492,12 @@ public sealed class UploadNameClashHttpTests : IDisposable
         _entries[path] = new Entry
         {
             Path = path, Hash = Sha256(text), Size = text.Length, Type = EntryType.Generic,
-            ModifiedTime = System.IO.File.GetLastWriteTimeUtc(local)
+            ModifiedTime = WholeSeconds(System.IO.File.GetLastWriteTimeUtc(local))
         };
     }
+
+    // libddb gives the time of an entry in whole seconds
+    private static DateTime WholeSeconds(DateTime time) => new(time.Ticks - time.Ticks % TimeSpan.TicksPerSecond, time.Kind);
 
     private static string Sha256(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

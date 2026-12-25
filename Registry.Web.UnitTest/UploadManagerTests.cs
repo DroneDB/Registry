@@ -1076,15 +1076,16 @@ public class UploadManagerTests
     private static string Sha256(string text) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    // The entry of `path` as the index has it for a file with `content`, written when the file on disk was
+    // The entry of `path` as libddb gives it for a file with `content`, written when the file on disk was: its time is in
+    // whole seconds
     private void EntryOf(string path, string content)
     {
-        var local = Path.Combine(_root, path);
+        var written = File.GetLastWriteTimeUtc(Path.Combine(_root, path));
         _ddb.Setup(d => d.EntryExists(path)).Returns(true);
         _ddb.Setup(d => d.GetEntry(path)).Returns(new Entry
         {
             Path = path, Hash = Sha256(content), Size = content.Length, Type = EntryType.Generic,
-            ModifiedTime = File.GetLastWriteTimeUtc(local)
+            ModifiedTime = written.AddTicks(-(written.Ticks % TimeSpan.TicksPerSecond))
         });
     }
 
@@ -1157,20 +1158,107 @@ public class UploadManagerTests
     }
 
     // A file that replaced another one and is not indexed, or not yet, is in place under the entry of the old content: the
-    // hash of that entry is not the file's, so the commit is compared with the file itself
-    [Test]
-    public async Task ACommitWithAnExpectedHash_ComparesTheFileOnDisk_WhenTheEntryDoesNotDescribeIt()
+    // hash of that entry is not the file's, so the commit is compared with the file itself, also when the file has the size
+    // of the old one and was written in the same second
+    [TestCase("not indexed")]
+    [TestCase("new")]
+    public async Task ACommitWithAnExpectedHash_ComparesTheFileOnDisk_WhenTheEntryDoesNotDescribeIt(string onDisk)
     {
         var uploads = CreateManager();
-        File.WriteAllText(Path.Combine(_root, "stale.txt"), "old");
+        var file = Path.Combine(_root, "stale.txt");
+        var second = new DateTime(2024, 5, 1, 10, 0, 0, DateTimeKind.Utc);
+        File.WriteAllText(file, "old");
+        File.SetLastWriteTimeUtc(file, second.AddMilliseconds(200));
         EntryOf("stale.txt", "old");
-        File.WriteAllText(Path.Combine(_root, "stale.txt"), "not indexed");
+        File.WriteAllText(file, onDisk);
+        File.SetLastWriteTimeUtc(file, second.AddMilliseconds(700));
 
         Statuses(await Replace(uploads, "old", ("stale.txt", "mine"))).ShouldBe([StatusCodes.Status409Conflict]);
-        File.ReadAllText(Path.Combine(_root, "stale.txt")).ShouldBe("not indexed");
+        File.ReadAllText(file).ShouldBe(onDisk);
 
-        Statuses(await Replace(uploads, "not indexed", ("stale.txt", "mine")))
-            .ShouldBe([StatusCodes.Status201Created]);
+        Statuses(await Replace(uploads, onDisk, ("stale.txt", "mine"))).ShouldBe([StatusCodes.Status201Created]);
+    }
+
+    // Two clients save over the file they both read, at once: they meet in the check when nothing holds the path (one
+    // waits there for the other), and both would pass it before either replaced the file
+    [Test]
+    public async Task TwoOverlappingCommitsWithOneExpectedHash_ExactlyOneReplacesTheFile()
+    {
+        var uploads = CreateManager();
+        var file = Path.Combine(_root, "both.txt");
+        var old = new string('o', 4 * 1024 * 1024);
+        File.WriteAllText(file, old);
+        EntryOf("both.txt", old);
+        var entry = _ddb.Object.GetEntry("both.txt");
+        using var meeting = new Barrier(2);
+        _ddb.Setup(d => d.GetEntry("both.txt")).Returns(() =>
+        {
+            meeting.SignalAndWait(TimeSpan.FromMilliseconds(500));
+            return entry;
+        });
+
+        Task<IReadOnlyList<UploadPartResultDto>> Save(string mine) =>
+            Task.Run(() => Replace(uploads, old, ("both.txt", mine)));
+        var results = await Task.WhenAll(Save("one"), Save("two"));
+
+        results.Select(r => r.Single().Status).Order()
+            .ShouldBe([StatusCodes.Status201Created, StatusCodes.Status409Conflict]);
+        File.ReadAllText(file).ShouldBe(results[0].Single().Status == StatusCodes.Status201Created ? "one" : "two");
+    }
+
+    /// <summary>
+    /// Another upload replaces the file while the index write of a save runs, so the index answers the save with the
+    /// entry of the other file, at once or after its deadline. The answer and the stored one have the hash and the size of
+    /// the file that was saved, so the next save made with them is refused and the other file stays (red before: they had
+    /// the hash of the other file, and the next save replaced it).
+    /// </summary>
+    [Test]
+    public async Task Chunked_ASaveReplacedDuringItsIndexWrite_IsAnsweredWithItsOwnHash([Values] bool late)
+    {
+        const string theirs = "the work of another";
+        var uploads = CreateManager();
+        var chunks = CreateChunks(uploads);
+        File.WriteAllText(Path.Combine(_root, "big.bin"), "old");
+        EntryOf("big.bin", "old");
+        var enqueued = new TaskCompletionSource<LateIndexOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replaced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var indexed = new IndexOutcome(new Entry { Path = "big.bin", Hash = Sha256(theirs), Size = theirs.Length }, null);
+        _queue.Setup(q => q.EnqueueAsync(It.IsAny<DatasetKey>(), It.IsAny<IReadOnlyList<AddItem>>(),
+                It.IsAny<UploadTicket?>(), It.IsAny<LateIndexOutcome?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (DatasetKey _, IReadOnlyList<AddItem> _, UploadTicket? _, LateIndexOutcome? tell, CancellationToken _) =>
+            {
+                if (!enqueued.TrySetResult(tell!))
+                    return [indexed];
+                if (late)
+                    return [new IndexOutcome(null, new IndexWritePendingException("big.bin"))];
+                await replaced.Task;
+                return [indexed];
+            });
+        Task<EntryDto> Save() => chunks.CommitAsync(Org, Ds, "big-file-0001", overwrite: true, Sha256("old"));
+
+        await SendChunks(chunks);
+        var saving = Save();
+        var tellLate = await enqueued.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (late)
+            await Should.ThrowAsync<IndexWritePendingException>(() => saving);
+        Statuses(await Replace(uploads, "", ("big.bin", theirs))).ShouldBe([StatusCodes.Status201Created]);
+        replaced.SetResult();
+        if (late)
+        {
+            tellLate(0, indexed);
+            UploadEnded();
+            saving = Save();
+        }
+
+        foreach (var saved in new[] { await saving, await Save() })
+        {
+            saved.Hash.ShouldBe(Sha256(ChunksText));
+            saved.Size.ShouldBe(ChunksText.Length);
+        }
+
+        EntryOf("big.bin", theirs);
+        Statuses(await Replace(uploads, ChunksText, ("big.bin", "next"))).ShouldBe([StatusCodes.Status409Conflict]);
+        File.ReadAllText(Path.Combine(_root, "big.bin")).ShouldBe(theirs);
     }
 
     // ---- dataset lookups

@@ -17,8 +17,9 @@ public static class EntryFileState
         fs.GetFileSize(localPath) == entry.Size &&
         SameModifiedTime(entry.ModifiedTime, fs.GetLastWriteTime(localPath).ToUniversalTime());
 
-    // The index keeps sub-second times (whole seconds in older indexes): a whole-second time
-    // matches the file's time truncated to the second, as libddb compares them
+    // libddb gives the time of an entry in whole seconds, though its index keeps fractions: a whole-second time matches
+    // the file's time truncated to the second, so another file of that size written in the same second matches too. A
+    // time with a fraction is compared with it
     private static bool SameModifiedTime(DateTime indexedUtc, DateTime fileUtc)
     {
         var indexed = (indexedUtc - Epoch).TotalSeconds;

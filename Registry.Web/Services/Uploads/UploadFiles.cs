@@ -83,9 +83,15 @@ public sealed class UploadFiles
             throw new HashMismatchException(part.Path, current);
     }
 
-    // The hash of the file at `path`; null without an entry or a file. The entry's while the file is the one it was
-    // indexed from, else read from the disk: a file that replaced another one and is not indexed (yet) is in place under
-    // the entry of the old content
+    // Up to this size the file on disk is always hashed: the entry has the write time in whole seconds, so it also
+    // describes another file of its size written in the same second. The path is held meanwhile: about 2 seconds on a
+    // mechanical disk. Of two larger files of one size, both would have to end their upload in one second, and the commit
+    // to come before the second one is indexed
+    private const long AlwaysHashedUpTo = 256L * 1024 * 1024;
+
+    // The hash of the file at `path`; null without an entry or a file. Read from the disk: a file that replaced another
+    // one and is not indexed (yet) is in place under the entry of the old content. A large file has the hash of its entry
+    // while its size and write time are the ones it was indexed with
     private async Task<string?> CurrentHashAsync(IDDB ddb, string path)
     {
         if (ddb.GetEntry(path) is not { } entry)
@@ -95,7 +101,7 @@ public sealed class UploadFiles
         if (!_fs.Exists(local))
             return null;
 
-        return EntryFileState.IsAsIndexed(_fs, entry, local)
+        return _fs.GetFileSize(local) > AlwaysHashedUpTo && EntryFileState.IsAsIndexed(_fs, entry, local)
             ? entry.Hash
             : await FileHash.Sha256Async(local, CancellationToken.None);
     }
