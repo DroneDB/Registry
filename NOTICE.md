@@ -85,6 +85,8 @@ The build also contains work of others. The full licence texts of these parts, a
 | AprilTag tag36h11 codes | (C) 2013-2016 The Regents of The University of Michigan | BSD-2-Clause |
 | ArUco dictionaries of OpenCV | The OpenCV authors | Apache-2.0 |
 | Port of the radiometric model of MicaSense `imageprocessing` | (c) 2017 MicaSense, Inc. | MIT |
+| Simulation constants of CSF, in the ground filter | Copyright 2017 State Key Laboratory of Remote Sensing Science, Institute of Remote Sensing Science and Engineering, Beijing Normal University | Apache-2.0 |
+| Cut-off constant of MAGSAC++, in the match verifier | Daniel Barath, Czech Technical University | BSD-3-Clause |
 | `poisson_reconstruction` crate, changed | Sébastien Crozet and Foresight Mining | MIT or Apache-2.0 |
 | `rstar` crate | (c) 2018 The rstar project developers | MIT or Apache-2.0 |
 | `wasm_sync` crate | Its authors (<https://github.com/DouglasDwyer/wasm_sync>) | Apache-2.0 |
