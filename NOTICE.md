@@ -2,7 +2,7 @@
 
 Copyright © 2020–2026 Digipa S.R.L.
 
-DroneDB Registry and DroneDB Hub are licensed under the DroneDB Source-Available License 1.0 ([LICENSE.md](LICENSE.md)). Uses that the licence does not permit need a commercial licence: see [COMMERCIAL.md](COMMERCIAL.md).
+DroneDB Registry and DroneDB Hub are licensed under the DroneDB Source-Available License 1.1 ([LICENSE.md](LICENSE.md)). Uses that the licence does not permit need a commercial licence: see [COMMERCIAL.md](COMMERCIAL.md).
 
 ## Earlier releases
 

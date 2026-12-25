@@ -1,4 +1,4 @@
-# DroneDB Source-Available License 1.0
+# DroneDB Source-Available License 1.1
 
 ## Acceptance
 

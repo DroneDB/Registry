@@ -80,7 +80,7 @@ public static class RegistryApiServiceCollectionExtensions
                 },
                 License = new OpenApiLicense
                 {
-                    Name = "DroneDB Source-Available License 1.0",
+                    Name = "DroneDB Source-Available License 1.1",
                     Url = new Uri("https://github.com/DroneDB/Registry/blob/master/LICENSE.md"),
                 }
             });
