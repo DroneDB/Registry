@@ -70,10 +70,7 @@ If you make any written claim that the software infringes or contributes to infr
 
 ## Violations
 
-The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if, within 32 days of receiving notice, you:
-
-1. come into full compliance with these terms, which for a use that is not a permitted purpose means either getting a separate license for that use from the licensor or stopping that use and deleting your copies of the software; and
-2. pay the licensor, for the whole period of your past use not covered by your licenses, the fee that the licensor's published price list states for that use on the date of the notice.
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if, within 32 days of receiving notice, you come into full compliance with these terms. For a use that is not a permitted purpose, this means either getting a separate license for that use from the licensor or stopping that use and deleting your copies of the software.
 
 Otherwise, all your licenses end immediately.
 
