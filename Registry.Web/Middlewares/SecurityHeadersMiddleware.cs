@@ -10,10 +10,14 @@ namespace Registry.Web.Middlewares;
 /// Adds security-related HTTP headers to all responses. A page may be framed by another site only when it is a viewer
 /// page opened with <c>?embed=1</c> (<see cref="IsEmbeddablePage"/>): every other page, and the API, always answers
 /// <c>X-Frame-Options: SAMEORIGIN</c>, with or without that parameter, so a site cannot frame the sign-in, account,
-/// upload, administration or report pages of a signed-in user.
+/// upload, administration or report pages of a signed-in user. The page of a share link (<c>/s/...</c>) is never
+/// framed, not even by the Registry itself, and no search engine may index it.
 /// </summary>
 public sealed partial class SecurityHeadersMiddleware : IMiddleware
 {
+    // The page of the Hub that opens a share link
+    private static readonly PathString ShareLinkPage = new("/s");
+
     // The viewer pages of a dataset (/r/{org}/{ds}/view/{encoded path}/{viewer}) and its saved views
     // (/r/{org}/{ds}/views/{id}), in the raw form they are requested in: the encoded path of a file may hold %2F, %2B or %3D,
     // which one segment of it still matches. Agreed with the Hub (its router lets the same routes be embedded)
@@ -54,6 +58,7 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
     {
         // Decided before the response starts, from the request as it came in
         var embeddable = IsEmbeddablePage(context.Request);
+        var linkPage = context.Request.Path.StartsWithSegments(ShareLinkPage);
 
         context.Response.OnStarting(() =>
         {
@@ -61,7 +66,13 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
             headers.XContentTypeOptions = "nosniff";
 
             // Cross-origin embedding only for an embeddable page; everything else is restricted to the same origin
-            if (embeddable)
+            if (linkPage)
+            {
+                headers["X-Robots-Tag"] = "noindex";
+                headers.XFrameOptions = "DENY";
+                headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+            }
+            else if (embeddable)
                 headers.ContentSecurityPolicy = "frame-ancestors *";
             else
                 headers.XFrameOptions = "SAMEORIGIN";

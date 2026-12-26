@@ -6,6 +6,7 @@ using Registry.Web.Identity.Models;
 using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Managers;
+using Registry.Web.Services.ShareLinks;
 
 namespace Registry.Web.Services.Ports;
 
@@ -55,6 +56,14 @@ public interface IAuthManager
     public Task<bool> CanRefreshToken(User? user);
 
     public Task<DatasetPermissionsDto> GetDatasetPermissions(Dataset dataset);
+
+    /// <summary>
+    /// The share link through which alone the current caller reads <paramref name="dataset"/>: null when the rules of
+    /// their account let them read it (a member, or anyone for a public or unlisted dataset), and when they cannot read
+    /// it at all. A link only adds a read, which <see cref="RequestAccess{T}(T, AccessType)"/> and
+    /// <see cref="GetDatasetPermissions"/> include; no listing and no <see cref="IsReadableAnonymously"/> sees it.
+    /// </summary>
+    public Task<ShareLinkSnapshot?> GetSharedLinkAccess(Dataset dataset);
 
     /// <summary>
     /// Whether a listing of datasets shows <paramref name="dataset"/> to the current user: they can read it and, when

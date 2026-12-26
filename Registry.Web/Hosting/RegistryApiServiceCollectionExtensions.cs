@@ -57,6 +57,12 @@ public static class RegistryApiServiceCollectionExtensions
                 ApiErrorResponder.ToActionResult(actionContext.HttpContext.RequestServices
                     .GetRequiredService<ApiErrorResponder>()
                     .CreateValidation(actionContext.HttpContext, actionContext.ModelState));
+            // An ended share link has a title like the statuses the framework maps
+            o.ClientErrorMapping[StatusCodes.Status410Gone] = new ClientErrorData
+            {
+                Title = "Gone",
+                Link = "https://www.rfc-editor.org/rfc/rfc9110#section-15.5.11"
+            };
             // The quota refusal has a type and a title like the statuses the framework maps (FR-DEV-09)
             o.ClientErrorMapping[StatusCodes.Status507InsufficientStorage] = new ClientErrorData
             {

@@ -5,16 +5,14 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Logging;
 using Registry.Common;
-using Registry.Ports;
-using Registry.Web.Data;
 using Registry.Web.Data.Models;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.ShareLinks;
 using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Managers;
@@ -27,9 +25,8 @@ public class AuthManager : IAuthManager
     private readonly UserManager<User> _usersManager;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IUserAuthSnapshotProvider _snapshots;
-    private readonly ResourceAccessControl _resourceAccess;
-    private readonly OrganizationAccessControl _organizationAccess;
-    private readonly DatasetAccessControl _datasetAccess;
+    private readonly AccessControls _access;
+    private readonly IShareLinkSessions _links;
 
     // Request-scoped lazy cache for current user (AuthManager is Scoped)
     private readonly Lazy<Task<User?>> _currentUserLazy;
@@ -37,18 +34,15 @@ public class AuthManager : IAuthManager
     public AuthManager(
         UserManager<User> usersManager,
         IHttpContextAccessor httpContextAccessor,
-        IDdbManager ddbManager,
-        RegistryContext context,
-        ILogger<AuthManager> logger,
-        ICacheManager cacheManager,
-        IUserAuthSnapshotProvider snapshots)
+        IUserAuthSnapshotProvider snapshots,
+        AccessControls access,
+        IShareLinkSessions links)
     {
         _usersManager = usersManager;
         _httpContextAccessor = httpContextAccessor;
         _snapshots = snapshots;
-        _resourceAccess = new ResourceAccessControl(snapshots, context, logger);
-        _organizationAccess = new OrganizationAccessControl(snapshots, context, logger);
-        _datasetAccess = new DatasetAccessControl(snapshots, context, logger, ddbManager, cacheManager);
+        _access = access;
+        _links = links;
 
         // Initialize lazy - evaluated once per request (AuthManager is Scoped)
         _currentUserLazy = new Lazy<Task<User?>>(LoadCurrentUserAsync);
@@ -98,10 +92,10 @@ public class AuthManager : IAuthManager
     }
 
     public async Task<bool> IsOwnerOrAdmin(Organization org)
-        => await _resourceAccess.HasElevatedPrivileges(await _currentUserIdLazy.Value, org.OwnerId);
+        => await _access.Resource.HasElevatedPrivileges(await _currentUserIdLazy.Value, org.OwnerId);
 
     public async Task<bool> IsOwnerOrAdmin(Dataset ds)
-        => await _resourceAccess.HasElevatedPrivileges(await _currentUserIdLazy.Value, ds.Organization.OwnerId);
+        => await _access.Resource.HasElevatedPrivileges(await _currentUserIdLazy.Value, ds.Organization.OwnerId);
 
     public async Task<bool> UserExists(string userId)
     {
@@ -124,9 +118,9 @@ public class AuthManager : IAuthManager
         return (obj, action.Scope) switch
         {
             (Organization organization, PermissionScope.Organization) =>
-                await _organizationAccess.CanAccessOrganization(organization, action, userId),
+                await _access.Organization.CanAccessOrganization(organization, action, userId),
             (Dataset dataset, PermissionScope.Dataset) =>
-                await _datasetAccess.CanAccessDataset(dataset, action.Capability, userId),
+                await CanAccessDataset(dataset, action.Capability, userId),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action.Id,
                 $"The action is done on a {action.Scope.ToString().ToLowerInvariant()}, not on a {typeof(T).Name}")
         };
@@ -135,15 +129,15 @@ public class AuthManager : IAuthManager
     public async Task<bool> IsCurrentUserDeactivated()
     {
         var userId = await _currentUserIdLazy.Value;
-        return await _resourceAccess.IsUserDeactivated(userId);
+        return await _access.Resource.IsUserDeactivated(userId);
     }
 
-    public Task<bool> IsOwnerActive(string? ownerId) => _organizationAccess.IsOwnerActive(ownerId);
+    public Task<bool> IsOwnerActive(string? ownerId) => _access.Organization.IsOwnerActive(ownerId);
 
     public async Task<bool> CanListOrganizations(User? user)
     {
         // User can list organizations if it's not null and not deactivated
-        return user != null && !await _resourceAccess.IsUserDeactivated(user.Id);
+        return user != null && !await _access.Resource.IsUserDeactivated(user.Id);
     }
 
     public async Task<bool> CanRefreshToken(User? user)
@@ -158,10 +152,36 @@ public class AuthManager : IAuthManager
 
         return obj switch
         {
-            Organization organization => await _organizationAccess.CanAccessOrganization(organization, access, userId),
-            Dataset dataset => await _datasetAccess.CanAccessDataset(dataset, access, userId),
+            Organization organization => await _access.Organization.CanAccessOrganization(organization, access, userId),
+            Dataset dataset => access == AccessType.Read
+                ? await CanReadDataset(dataset, userId)
+                : await _access.Dataset.CanAccessDataset(dataset, access, userId),
             _ => throw new InvalidEnumArgumentException($"Not supported type {typeof(T)}")
         };
+    }
+
+    private Task<bool> CanAccessDataset(Dataset dataset, Capability capability, string? userId) =>
+        capability == Capability.Read
+            ? CanReadDataset(dataset, userId)
+            : _access.Dataset.CanAccessDataset(dataset, capability, userId);
+
+    // A share link only adds a read: the rule of the account first, and the link only where that refuses
+    private async Task<bool> CanReadDataset(Dataset dataset, string? userId) =>
+        await _access.Dataset.CanAccessDataset(dataset, Capability.Read, userId) ||
+        await LinkOfAsync(dataset, userId) != null;
+
+    // The link of the session of the request that reads the dataset; a deactivated account gets nothing from it
+    private async Task<ShareLinkSnapshot?> LinkOfAsync(Dataset dataset, string? userId) =>
+        await _access.Resource.IsUserDeactivated(userId) ? null : await _links.FindAsync(dataset);
+
+    public async Task<ShareLinkSnapshot?> GetSharedLinkAccess(Dataset dataset)
+    {
+        ArgumentNullException.ThrowIfNull(dataset);
+
+        var userId = await _currentUserIdLazy.Value;
+        return await _access.Dataset.CanAccessDataset(dataset, Capability.Read, userId)
+            ? null
+            : await LinkOfAsync(dataset, userId);
     }
 
     public async Task<DatasetPermissionsDto> GetDatasetPermissions(Dataset dataset)
@@ -170,9 +190,9 @@ public class AuthManager : IAuthManager
 
         return new DatasetPermissionsDto
         {
-            CanRead = await _datasetAccess.CanAccessDataset(dataset, Capability.Read, userId),
-            CanWrite = await _datasetAccess.CanAccessDataset(dataset, Capability.Write, userId),
-            CanDelete = await _datasetAccess.CanAccessDataset(dataset, Capability.Delete, userId)
+            CanRead = await CanReadDataset(dataset, userId),
+            CanWrite = await CanAccessDataset(dataset, Capability.Write, userId),
+            CanDelete = await CanAccessDataset(dataset, Capability.Delete, userId)
         };
     }
 
@@ -180,10 +200,10 @@ public class AuthManager : IAuthManager
         await CanListDataset(dataset, await _currentUserIdLazy.Value);
 
     public Task<bool> CanListDataset(Dataset dataset, string? userId) =>
-        _datasetAccess.CanListDataset(dataset, userId);
+        _access.Dataset.CanListDataset(dataset, userId);
 
     public Task<bool> IsReadableAnonymously(Dataset dataset) =>
-        _datasetAccess.CanAccessDataset(dataset, Capability.Read, userId: null);
+        _access.Dataset.CanAccessDataset(dataset, Capability.Read, userId: null);
 }
 
 // Enum for different access levels

@@ -19,7 +19,10 @@ using Registry.Web.Data.Models;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Models;
 using Registry.Web.Services.Managers;
+using IShareLinkSessions = Registry.Web.Services.Ports.IShareLinkSessions;
+using Registry.Web.Services.ShareLinks;
 using Entry = Registry.Ports.DroneDB.Entry;
 
 namespace Registry.Web.Test;
@@ -45,6 +48,7 @@ public class AuthManagerTests : TestBase
     private Dataset _privateDataset;
     private Mock<IDDB> _publicDdbMock;
     private Mock<IDDB> _privateDdbMock;
+    private Mock<IShareLinkSessions> _linksMock;
 
     #region Setup
 
@@ -163,8 +167,11 @@ public class AuthManagerTests : TestBase
                     args[2] == _ddbManagerMock.Object)))
             .ReturnsAsync(BitConverter.GetBytes((int)Visibility.Private));
 
+        // A link session of every dataset, for the tests of what a link adds; none until a test says so
+        _linksMock = new Mock<IShareLinkSessions>();
+
         // Setup AuthManager
-        _authManager = new AuthManager(
+        _authManager = TestAuth.Manager(
             _userManagerMock.Object,
             _httpContextAccessorMock.Object,
             _ddbManagerMock.Object,
@@ -173,7 +180,8 @@ public class AuthManagerTests : TestBase
             _cacheManagerMock.Object,
             // Rules only: no snapshot reuse between checks (see AuthSnapshotTests for the cache)
             new UserAuthSnapshotProvider(_userManagerMock.Object,
-                new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero))
+                new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero)),
+            _linksMock.Object
         );
     }
 
@@ -213,6 +221,42 @@ public class AuthManagerTests : TestBase
         {
             _httpContextAccessorMock.Setup(x => x.HttpContext).Returns((HttpContext?)null);
         }
+    }
+
+    #endregion
+
+    #region Share links
+
+    // caller, canRead through the link, the dataset is marked as read through a link
+    [TestCase(null, true, true)]
+    [TestCase("random1", true, true)]
+    [TestCase("user1", true, false)] // the owner: the rules of the account already say yes
+    [TestCase("admin1", true, false)]
+    [TestCase("deactivated1", false, false)]
+    public async Task LinkSession_AddsOnlyTheRead(string? userId, bool canRead, bool throughTheLink)
+    {
+        var link = new ShareLinkSnapshot(Guid.NewGuid(), _privateDataset.Id, 0, null, true);
+        _linksMock.Setup(x => x.FindAsync(_privateDataset)).ReturnsAsync(link);
+        SetupCurrentUser(new[] { _normalUser, _adminUser, _deactivatedUser, _randomUser }
+            .FirstOrDefault(u => u.Id == userId));
+        var elevated = userId is "user1" or "admin1";
+
+        (await _authManager.RequestAccess(_privateDataset, AccessType.Read)).ShouldBe(canRead);
+        (await _authManager.RequestAccess(_privateDataset, PermissionMatrix.DatasetRead)).ShouldBe(canRead);
+        (await _authManager.RequestAccess(_privateDataset, AccessType.Write)).ShouldBe(elevated);
+        (await _authManager.RequestAccess(_privateDataset, PermissionMatrix.DatasetEdit)).ShouldBe(elevated);
+        (await _authManager.RequestAccess(_privateDataset, AccessType.Delete)).ShouldBe(elevated);
+
+        var permissions = await _authManager.GetDatasetPermissions(_privateDataset);
+        permissions.CanRead.ShouldBe(canRead);
+        permissions.CanWrite.ShouldBe(elevated);
+        permissions.CanDelete.ShouldBe(elevated);
+
+        (await _authManager.GetSharedLinkAccess(_privateDataset)).ShouldBe(throughTheLink ? link : null);
+
+        // A link shows the dataset in no listing and makes it readable by nobody else
+        (await _authManager.CanListDataset(_privateDataset)).ShouldBe(elevated);
+        (await _authManager.IsReadableAnonymously(_privateDataset)).ShouldBeFalse();
     }
 
     #endregion

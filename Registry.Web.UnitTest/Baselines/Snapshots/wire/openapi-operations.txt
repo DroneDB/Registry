@@ -206,6 +206,32 @@ POST /orgs/{orgSlug}/ds/{dsSlug}/import/verify-url
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/ds/{dsSlug}/links
+  200 application/json array<ShareLinkDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+POST /orgs/{orgSlug}/ds/{dsSlug}/links
+  body application/json ShareLinkCreateDto
+  201 application/json ShareLinkDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+DELETE /orgs/{orgSlug}/ds/{dsSlug}/links/{id}
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+PUT /orgs/{orgSlug}/ds/{dsSlug}/links/{id}
+  body application/json ShareLinkUpdateDto
+  200 application/json ShareLinkDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
 GET /orgs/{orgSlug}/ds/{dsSlug}/list
   200 application/json array<EntryDto>
   400 application/problem+json ProblemDetails
@@ -970,6 +996,13 @@ POST /share/init
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   404 application/problem+json ProblemDetails
+POST /share/links/open
+  body application/json ShareLinkOpenDto
+  200 application/json ShareLinkOpenResultDto
+  400 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  410 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
 POST /share/rollback/{token}
   200
   400 application/problem+json ProblemDetails
@@ -1641,6 +1674,11 @@ schema RescanJobDto { jobId:string }
 schema RescanRequestDto { organizationSlug:string, datasetSlug:string, types:array<string>, extensions:array<string>, stopOnError:boolean }
 schema RunningJobDto { jobId:string, kind:string, name:string, toolId:string, orgSlug:string, dsSlug:string, target:string, userId:string, queue:string, serverId:string, startedAt:string(date-time), progressPercent:integer(int32), phaseMessage:string, waitingForNode:boolean, recurringJobId:string, longRunning:boolean }
 schema ShareInitResultDto { token:string }
+schema ShareLinkCreateDto { name:string, password:string, expiresAt:string, hideDownloads:boolean }
+schema ShareLinkDto { id:string(uuid), token:string, name:string, hasPassword:boolean, hideDownloads:boolean, expiresAt:string(date-time), state:string, createdAt:string(date-time), createdBy:string, version:integer(int32) }
+schema ShareLinkOpenDto { token:string, password:string }
+schema ShareLinkOpenResultDto { state:string, orgSlug:string, dsSlug:string }
+schema ShareLinkUpdateDto { name:string, expiresAt:string, password:string, removePassword:boolean, hideDownloads:boolean, version:integer(int32) }
 schema SlugFixEntryDto { kind:string, organizationSlug:string, oldSlug:string, newSlug:string, status:string, reason:string }
 schema StacCatalogDto { type:string, stac_version:string, id:string, description:string, links:array<StacLinkDto>, conformsTo:array<string> }
 schema StacCollectionsDto { collections:array<any>, links:array<StacLinkDto>, numberMatched:integer(int32), numberReturned:integer(int32) }

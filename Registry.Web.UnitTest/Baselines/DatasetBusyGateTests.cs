@@ -42,12 +42,19 @@ public sealed class DatasetBusyGateTests
         $"{nameof(TasksController)}.{nameof(TasksController.Cancel)}"
     ];
 
-    /// <summary>The map tiles: the hot path of every map, read-only, not checked at all.</summary>
+    /// <summary>
+    /// Not checked at all: the map tiles (the hot path of every map, read-only) and the management of the share links,
+    /// which does not touch the files of the dataset.
+    /// </summary>
     private static readonly string[] NotChecked =
     [
         $"{nameof(ObjectsController)}.{nameof(ObjectsController.GenerateTile)}",
         $"{nameof(RasterAnalysisController)}.{nameof(RasterAnalysisController.GenerateTileEx)}",
-        $"{nameof(MvtController)}.{nameof(MvtController.GetTile)}"
+        $"{nameof(MvtController)}.{nameof(MvtController.GetTile)}",
+        $"{nameof(ShareLinksController)}.{nameof(ShareLinksController.List)}",
+        $"{nameof(ShareLinksController)}.{nameof(ShareLinksController.Create)}",
+        $"{nameof(ShareLinksController)}.{nameof(ShareLinksController.Update)}",
+        $"{nameof(ShareLinksController)}.{nameof(ShareLinksController.Delete)}"
     ];
 
     /// <summary>The actions that reach a dataset through a share batch: the batch store refuses a busy one.</summary>
@@ -88,7 +95,7 @@ public sealed class DatasetBusyGateTests
         onDataset.Where(a => !Gated(a)).Select(Name).Distinct().Order()
             .ShouldBe(AllowedWhileBusy.Concat(NotChecked).Order());
         onDataset.Where(a => a.MethodInfo.GetCustomAttribute<SkipDatasetBusyCheckAttribute>() != null).Select(Name)
-            .Distinct().Order().ShouldBe(NotChecked.Order(), "only the map tiles skip the check");
+            .Distinct().Order().ShouldBe(NotChecked.Order(), "only the listed actions skip the check");
     }
 
     [Test]
