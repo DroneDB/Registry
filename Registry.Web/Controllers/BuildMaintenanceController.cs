@@ -16,7 +16,7 @@ namespace Registry.Web.Controllers;
 /// <summary>
 /// Build and index maintenance across datasets: the build cleanup,
 /// the system rescan, the pending-build sweep status, the job index retention, the artifact completeness check,
-/// the image metadata check.
+/// the image metadata check, the video rescan.
 /// Admin only.
 /// </summary>
 /// <remarks>Moved out of <see cref="SystemController"/>.</remarks>
@@ -148,5 +148,31 @@ public class BuildMaintenanceController : ControllerBaseEx
         CancellationToken ct)
     {
         return Accepted(await _maintenance.CheckImageMetadataAsync(request, ct));
+    }
+
+    /// <summary>
+    /// Rescans the videos of a scope that were not read, and queues their flight tracks.
+    /// Admin only. Run it once after the upgrade to the DroneDB release that reads videos.
+    /// A background job rescans the MP4, MOV and M4V videos of every dataset of the scope (all organizations, one
+    /// organization or one dataset) that have no cover information yet, or a warning that they or their telemetry were
+    /// not read, then queues the builds of those with a position. It runs one dataset at a time, a few videos at a time,
+    /// and does not lock the datasets (a dataset that becomes busy is left incomplete). Every video is read in full.
+    /// Only one run works at a time: a run started while another one works ends at once, and the call has to be
+    /// repeated.
+    /// </summary>
+    /// <param name="request">
+    /// Optional scope (OrganizationSlug, DatasetSlug; both null, or no body, for every dataset).
+    /// </param>
+    /// <returns>The id of the background job.</returns>
+    [HttpPost("rescan-videos", Name = SystemRoutes.Prefix + nameof(RescanVideos))]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(typeof(JobAcceptedDto), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<JobAcceptedDto>> RescanVideos([FromBody] RescanVideosRequestDto? request,
+        CancellationToken ct)
+    {
+        return Accepted(await _maintenance.RescanVideosAsync(request, ct));
     }
 }

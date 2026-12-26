@@ -741,6 +741,15 @@
       "datasetSlug": null
     }
   },
+  "sys-rescan-videos": {
+    "type": "RescanVideosRequestDto",
+    "input": "{\"organizationSlug\":\"o\",\"datasetSlug\":\"d\"}",
+    "outcome": "bound",
+    "model": {
+      "organizationSlug": "o",
+      "datasetSlug": "d"
+    }
+  },
   "sys-email-test": {
     "type": "TestEmailRequestDto",
     "input": "{\"to\":\"admin@example.com\"}",

@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -74,6 +75,10 @@ public sealed class RenderSources
         if (thumbnail && !_artifacts.HasThumbnail(entry.Type))
             throw new NotFoundException($"'{normalized}' has no thumbnail ({entry.Type} entries have none)");
 
+        // A video has a thumbnail only when it carries a cover picture, which libddb records when it reads the file
+        if (thumbnail && entry.Type is EntryType.Video or EntryType.Geovideo && !HasCover(entry))
+            throw new NotFoundException($"'{normalized}' has no thumbnail (the video has no cover picture)");
+
         var sourcePath = await SourceOfAsync(orgSlug, dsSlug, entry, access.Ddb, normalized);
         return new RenderSource(entry, access.Ddb, normalized, sourcePath, VersionOf(access.Ddb, sourcePath));
     }
@@ -101,6 +106,11 @@ public sealed class RenderSources
 
         return new RenderSource(entry, access.Ddb, normalized, entry.Path);
     }
+
+    // Absent (a video that was not read again since libddb records it) is the same as false
+    private static bool HasCover(Entry entry) =>
+        entry.Properties is { } properties && properties.TryGetValue("hasCover", out var value) &&
+        value.ValueKind == JsonValueKind.True;
 
     // The write time of the file a renderer reads, 0 when it cannot be read: part of every render cache key and of
     // the validator of a response, since a rebuild rewrites the artifact and keeps the entry hash

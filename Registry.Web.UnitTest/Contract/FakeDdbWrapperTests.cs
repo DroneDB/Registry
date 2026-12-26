@@ -103,6 +103,9 @@ public sealed class FakeDdbWrapperTests
         // A point cloud of a site grid, which has no footprint (its entry carries a warning instead), recorded on
         // another file without hashes; its schema checks it like every fixture
         "info-pointcloud-no-footprint",
+        // A video with flight data, recorded on another file, and the track its build writes (a file of the build
+        // folder, not an output of the C API): their schemas check them like every fixture
+        "info-geovideo", "video-track",
         // Not an output of the C API: the response of the helper program libddb starts to read files of users,
         // which Registry never reads
         "gdal-util-probe",

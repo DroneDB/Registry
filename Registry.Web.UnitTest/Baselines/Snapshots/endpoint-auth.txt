@@ -222,6 +222,7 @@ GET /sys/processingNodes/{nodeId}/options -> Authorize [authenticated] @ Process
 GET /sys/processingNodes/{nodeId}/status -> Authorize [authenticated] @ ProcessingNodesController.GetProcessingNodeStatus
 GET /sys/report -> Authorize + Authorize(Policy=Admin) [admin] @ SystemController.GetGlobalReport
 POST /sys/rescan -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.Rescan
+POST /sys/rescan-videos -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.RescanVideos
 GET /sys/tasks -> Authorize + Authorize(Policy=Admin) [admin] @ AdminTasksController.List
 POST /sys/tasks/{id}/delete -> Authorize + Authorize(Policy=Admin) [admin] @ AdminTasksController.Delete
 PUT /sys/update-check/settings -> Authorize + Authorize(Policy=Admin) [admin] @ UpdateCheckController.PutUpdateCheckSettings

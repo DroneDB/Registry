@@ -5646,6 +5646,16 @@
       "stopOnError": false
     }
   },
+  "Registry.Web.Models.DTO.RescanVideosRequestDto": {
+    "full": {
+      "organizationSlug": "OrganizationSlug-text",
+      "datasetSlug": "DatasetSlug-text"
+    },
+    "sparse": {
+      "organizationSlug": null,
+      "datasetSlug": null
+    }
+  },
   "Registry.Web.Models.DTO.RunningJobDto": {
     "full": {
       "jobId": "JobId-text",

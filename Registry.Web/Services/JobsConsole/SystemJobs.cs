@@ -85,6 +85,8 @@ public static class SystemJobs
             new(SystemJobType.Other, "Rescan datasets", args => Path(args, 0, 1)),
         [Key(nameof(ImageMetadataCheckService), nameof(ImageMetadataCheckService.CheckAsync))] =
             new(SystemJobType.Other, "Check image metadata", args => Path(args, 0, 1)),
+        [Key(nameof(VideoRescanService), nameof(VideoRescanService.RescanAsync))] =
+            new(SystemJobType.Other, "Rescan videos", args => Path(args, 0, 1)),
         [Key(nameof(RemoteImportJob), nameof(RemoteImportJob.RunAsync))] = new(SystemJobType.Other,
             "Import from another Registry", args => args is [RemoteImportRequest request, ..]
                 ? Path([request.DestinationOrganization, request.DestinationDataset], 0, 1)

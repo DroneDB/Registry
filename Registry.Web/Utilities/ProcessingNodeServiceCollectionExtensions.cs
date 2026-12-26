@@ -91,6 +91,7 @@ public static class ProcessingNodeServiceCollectionExtensions
         services.AddScoped<ArtifactCompletenessCheckerService>();
         services.AddScoped<IndexRescanService>();
         services.AddScoped<ImageMetadataCheckService>();
+        services.AddScoped<VideoRescanService>();
         services.AddScoped<ReconciliationDisk>();
         services.AddScoped<IndexReconciliationService>();
         services.AddScoped<AbandonedShareBatchesService>();

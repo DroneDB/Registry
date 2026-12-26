@@ -1,3 +1,4 @@
+using System;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
@@ -37,6 +38,7 @@ public class AdminPolicyTests
     private const string ConfigUrl = "/sys/config";
     private const string CompletenessUrl = "/sys/check-artifact-completeness";
     private const string ImageMetadataUrl = "/sys/check-image-metadata";
+    private const string VideosUrl = "/sys/rescan-videos";
     private const string QuickHealthUrl = "/quickhealth";
     private const string RegularUser = "adminpolicy-regular-user";
 
@@ -136,12 +138,15 @@ public class AdminPolicyTests
         return await _client.SendAsync(request);
     }
 
-    [TestCase(null)]
-    [TestCase("{}")]
-    [TestCase("""{"organizationSlug":null,"datasetSlug":null}""")]
-    public async Task CheckImageMetadata_Admin_EnqueuesTheJob_WithoutABodyOrASlug(string? json)
+    [TestCase(ImageMetadataUrl, typeof(ImageMetadataCheckService), nameof(ImageMetadataCheckService.CheckAsync), null)]
+    [TestCase(ImageMetadataUrl, typeof(ImageMetadataCheckService), nameof(ImageMetadataCheckService.CheckAsync), "{}")]
+    [TestCase(ImageMetadataUrl, typeof(ImageMetadataCheckService), nameof(ImageMetadataCheckService.CheckAsync),
+        """{"organizationSlug":null,"datasetSlug":null}""")]
+    [TestCase(VideosUrl, typeof(VideoRescanService), nameof(VideoRescanService.RescanAsync), null)]
+    public async Task ScopedJob_Admin_EnqueuesTheJob_WithoutABodyOrASlug(string url, Type type, string method,
+        string? json)
     {
-        using var response = await PostAsAdminAsync(ImageMetadataUrl, json);
+        using var response = await PostAsAdminAsync(url, json);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
 
@@ -149,24 +154,26 @@ public class AdminPolicyTests
         jobId.ShouldNotBeNullOrEmpty();
         using var connection = JobStorage.Current.GetConnection();
         var job = connection.GetJobData(jobId!).Job;
-        job.Type.ShouldBe(typeof(ImageMetadataCheckService));
-        job.Method.Name.ShouldBe(nameof(ImageMetadataCheckService.CheckAsync));
+        job.Type.ShouldBe(type);
+        job.Method.Name.ShouldBe(method);
         job.Args[0].ShouldBeNull();
         job.Args[1].ShouldBeNull();
     }
 
-    [Test]
-    public async Task CheckImageMetadata_DatasetSlugWithoutOrganizationSlug_IsABadRequest()
+    [TestCase(ImageMetadataUrl)]
+    [TestCase(VideosUrl)]
+    public async Task ScopedJob_DatasetSlugWithoutOrganizationSlug_IsABadRequest(string url)
     {
-        using var response = await PostAsAdminAsync(ImageMetadataUrl, """{"datasetSlug":"d"}""");
+        using var response = await PostAsAdminAsync(url, """{"datasetSlug":"d"}""");
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    [Test]
-    public async Task CheckImageMetadata_UnknownScope_IsAnsweredAsTheSystemRescanAnswersIt()
+    [TestCase(ImageMetadataUrl)]
+    [TestCase(VideosUrl)]
+    public async Task ScopedJob_UnknownScope_IsAnsweredAsTheSystemRescanAnswersIt(string url)
     {
-        using var check = await PostAsAdminAsync(ImageMetadataUrl, """{"organizationSlug":"nobody","datasetSlug":"nothing"}""");
+        using var check = await PostAsAdminAsync(url, """{"organizationSlug":"nobody","datasetSlug":"nothing"}""");
         using var rescan = await PostAsAdminAsync("/sys/rescan",
             """{"organizationSlug":"nobody","datasetSlug":"nothing","types":["image"]}""");
 

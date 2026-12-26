@@ -69,6 +69,8 @@ public static class UserContentPolicy
         new(".gpkg", "application/geopackage+sqlite3"),
         new(".bm3d", "application/vnd.dronedb.bm3d"),
         new(".dxf", "image/vnd.dxf"),
+        // The GeoJSON a build makes (the flight track of a video); a raw .geojson file stays application/json
+        new(".geojson", "application/geo+json"),
     ];
 
     // What the Hub shows in place in a tab, a lightbox or a viewer: images, PDF, audio and video, text. Every

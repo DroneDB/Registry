@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,7 @@ namespace Registry.Web.Services.Maintenance;
 
 /// <summary>
 /// Build and index maintenance across datasets (admin): the build cleanup, the system rescan, the job index
-/// retention, the image metadata check.
+/// retention, the image metadata check, the video rescan.
 /// </summary>
 public sealed class BuildMaintenance
 {
@@ -180,18 +181,30 @@ public sealed class BuildMaintenance
     /// dataset) as a background job: <see cref="ImageMetadataCheckService"/>.
     /// </summary>
     /// <returns>The id of the background job.</returns>
-    public async Task<JobAcceptedDto> CheckImageMetadataAsync(CheckImageMetadataRequestDto? request,
-        CancellationToken ct = default)
+    public Task<JobAcceptedDto> CheckImageMetadataAsync(CheckImageMetadataRequestDto? request,
+        CancellationToken ct = default) =>
+        EnqueueScopedAsync<ImageMetadataCheckService>("the check of the image metadata", request?.OrganizationSlug,
+            request?.DatasetSlug, (org, ds) => s => s.CheckAsync(org, ds, null, CancellationToken.None), ct);
+
+    /// <summary>
+    /// Starts the rescan of the videos that were not read in every dataset of a scope (all organizations, one
+    /// organization or one dataset) as a background job: <see cref="VideoRescanService"/>.
+    /// </summary>
+    /// <returns>The id of the background job.</returns>
+    public Task<JobAcceptedDto> RescanVideosAsync(RescanVideosRequestDto? request, CancellationToken ct = default) =>
+        EnqueueScopedAsync<VideoRescanService>("the rescan of the videos", request?.OrganizationSlug,
+            request?.DatasetSlug, (org, ds) => s => s.RescanAsync(org, ds, null, CancellationToken.None), ct);
+
+    // A job over the datasets of a scope, refused when the scope names a dataset or an organization that is not there
+    private async Task<JobAcceptedDto> EnqueueScopedAsync<TJob>(string what, string? organizationSlug,
+        string? datasetSlug, Func<string?, string?, Expression<Func<TJob, Task>>> job, CancellationToken ct)
     {
-        var scope = DatasetScope.Parse(request?.OrganizationSlug, request?.DatasetSlug);
+        var scope = DatasetScope.Parse(organizationSlug, datasetSlug);
         scope.EnsureFound(await scope.Apply(_context.Datasets).CountAsync(ct));
 
-        var orgSlug = scope.OrganizationSlug;
-        var dsSlug = scope.DatasetSlug;
-        var jobId = _backgroundJob.Enqueue<ImageMetadataCheckService>(s =>
-            s.CheckAsync(orgSlug, dsSlug, null, CancellationToken.None));
+        var jobId = _backgroundJob.Enqueue(job(scope.OrganizationSlug, scope.DatasetSlug));
 
-        _logger.LogInformation("Enqueued the check of the image metadata of {Scope} as job {JobId}", scope, jobId);
+        _logger.LogInformation("Enqueued {What} of {Scope} as job {JobId}", what, scope, jobId);
 
         return new JobAcceptedDto(jobId);
     }

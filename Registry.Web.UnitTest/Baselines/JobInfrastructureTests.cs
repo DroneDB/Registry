@@ -310,8 +310,9 @@ public class JobInfrastructureTests
         // The recovery pass is built to overlap (idempotent, bounded) and the expired-jobs sweep is a
         // short idempotent daily run; every other sweep is marked, so a second run ends without running. The
         // marker is the filter's, not Hangfire's DisableConcurrentExecution, whose zero-timeout lock excludes nothing.
-        // The image metadata check is started by hand, and two runs would read the same files twice
-        foreach (var type in RecurringServices.Append(typeof(AbandonedShareBatchesService)).Append(typeof(ImageMetadataCheckService)))
+        // The image metadata check and the video rescan are started by hand, and two runs would read the same files twice
+        foreach (var type in RecurringServices.Concat([
+                     typeof(AbandonedShareBatchesService), typeof(ImageMetadataCheckService), typeof(VideoRescanService)]))
         {
             type.GetCustomAttributes(typeof(OneRunAtATimeAttribute), true).ShouldHaveSingleItem(type.Name);
             type.GetCustomAttributes(typeof(DisableConcurrentExecutionAttribute), true).ShouldBeEmpty(type.Name);

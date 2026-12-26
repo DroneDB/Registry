@@ -1,13 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
 using Hangfire.Server;
 using Microsoft.Extensions.Logging;
-using Registry.Common;
 using Registry.Ports;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models;
@@ -49,7 +47,6 @@ public class ImageMetadataCheckService
 
     private const string DamagedCode = "xmp-damaged";
     private const string UnreadableCode = "metadata-unreadable";
-    private const string WarningCodeProperty = "warningCode";
 
     private static readonly EntryType[] PhotoTypes =
         [EntryType.Image, EntryType.GeoImage, EntryType.Panorama, EntryType.GeoPanorama];
@@ -105,7 +102,7 @@ public class ImageMetadataCheckService
         var report = new Report(dataset.Key);
 
         // Before the listing: the index of a dataset whose import has just started can have no photo yet
-        if (await BusyReasonAsync(dataset, ct) is { } busyAtStart)
+        if (await _activity.BusyReasonAsync(dataset, ct) is { } busyAtStart)
         {
             report.Stop(busyAtStart, null);
             totals.Add(report);
@@ -122,7 +119,7 @@ public class ImageMetadataCheckService
             foreach (var batch in photos.Chunk(BatchSize))
             {
                 ct.ThrowIfCancellationRequested();
-                if (report.Checked > 0 && await BusyReasonAsync(dataset, ct) is { } busy)
+                if (report.Checked > 0 && await _activity.BusyReasonAsync(dataset, ct) is { } busy)
                 {
                     report.Stop(busy, photos.Length - report.Checked);
                     break;
@@ -141,12 +138,8 @@ public class ImageMetadataCheckService
         {
             // A stop has to reach the caller, not a failure of what follows it (to the server log only: the job console
             // may be what failed)
-            if (ct.IsCancellationRequested)
-                await BestEffort.RunAsync(() => FinishAsync(dataset, report, console, totals), ex =>
-                    _logger.LogWarning(ex, "Cannot finish the stopped image metadata check of {Dataset}", dataset.Key),
-                    CancellationToken.None);
-            else
-                await FinishAsync(dataset, report, console, totals);
+            await DatasetRereads.FinishAsync(() => FinishAsync(dataset, report, console, totals), ex =>
+                _logger.LogWarning(ex, "Cannot finish the stopped image metadata check of {Dataset}", dataset.Key), ct);
         }
     }
 
@@ -171,16 +164,10 @@ public class ImageMetadataCheckService
     /// <summary>The index of the dataset; never created, so a dataset deleted during the run does not come back.</summary>
     private IDDB Open(SweptDataset dataset) => _ddbManager.Open(dataset.OrgSlug, dataset.InternalRef);
 
-    /// <summary>Why the dataset cannot be checked now, or null when it is not busy.</summary>
-    private async Task<string?> BusyReasonAsync(SweptDataset dataset, CancellationToken ct) =>
-        await _activity.GetAsync(dataset.OrgSlug, dataset.DsSlug, ct) is { } busy
-            ? $"the dataset is {busy.Kind} (task {busy.TaskId})"
-            : null;
-
     private static void CheckBatch(IDDB ddb, string[] batch, Report report, JobConsole console, CancellationToken ct)
     {
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
-        var infos = Run(batch, ddb.GetFilesInfo, errors, console, ct);
+        var infos = DatasetRereads.Answers(batch, ddb.GetFilesInfo, errors, console, ct);
 
         // Only now: a stop during the call leaves the photos of the batch unchecked
         report.Checked += batch.Length;
@@ -194,7 +181,7 @@ public class ImageMetadataCheckService
                 continue;
             }
 
-            switch (WarningCodeOf(entry))
+            switch (DatasetRereads.WarningCodeOf(entry))
             {
                 case DamagedCode:
                     report.Damaged.Add(path);
@@ -217,7 +204,7 @@ public class ImageMetadataCheckService
         report.RescanStarted = true;
 
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
-        var results = Run(affected,
+        var results = DatasetRereads.Answers(affected,
             paths => ddb.RescanIndex(new RescanOptions(Paths: paths, StopOnError: false))
                 .DistinctBy(r => r.Path).ToDictionary(r => r.Path, StringComparer.Ordinal),
             errors, console, ct);
@@ -233,51 +220,6 @@ public class ImageMetadataCheckService
                                           : "the rescan did not return it");
         }
     }
-
-    /// <summary>
-    /// One native call for <paramref name="paths"/>, answers by path. When the call throws, it is made again for each
-    /// path on its own, so that the one that makes it throw is the only failure (its reason is in <paramref name="errors"/>).
-    /// A stop cancels the run before anything of the call is counted: with a call that does not stop at an error,
-    /// a stop returns fewer answers, not an error.
-    /// </summary>
-    private static IReadOnlyDictionary<string, T> Run<T>(IReadOnlyList<string> paths,
-        Func<IReadOnlyList<string>, IReadOnlyDictionary<string, T>> call, Dictionary<string, string> errors,
-        JobConsole console, CancellationToken ct)
-    {
-        var answers = BestEffort.Get<IReadOnlyDictionary<string, T>?>(() =>
-        {
-            var all = call(paths);
-            ct.ThrowIfCancellationRequested();
-            return all;
-        }, ex =>
-        {
-            console.Warning(ex, "A batch of {Count} photo(s) failed, trying them one by one: {Error}", paths.Count,
-                ex.Message);
-            return null;
-        }, ct);
-        if (answers != null)
-            return answers;
-
-        var single = new Dictionary<string, T>(StringComparer.Ordinal);
-        foreach (var path in paths)
-        {
-            ct.ThrowIfCancellationRequested();
-            BestEffort.Run(() =>
-            {
-                foreach (var (key, value) in call([path]))
-                    single[key] = value;
-                ct.ThrowIfCancellationRequested();
-            }, ex => errors[path] = ex.Message, ct);
-        }
-
-        return single;
-    }
-
-    private static string? WarningCodeOf(Entry entry) =>
-        entry.Properties is { } properties && properties.TryGetValue(WarningCodeProperty, out var code) &&
-        code.ValueKind == JsonValueKind.String
-            ? code.GetString()
-            : null;
 
     /// <summary>What a run found in one dataset.</summary>
     private sealed class Report(string name)

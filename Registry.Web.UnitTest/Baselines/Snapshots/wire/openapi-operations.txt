@@ -1249,6 +1249,12 @@ POST /sys/rescan
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+POST /sys/rescan-videos
+  body application/*+json RescanVideosRequestDto; application/json RescanVideosRequestDto; text/json RescanVideosRequestDto
+  202 application/json JobAcceptedDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
 GET /sys/tasks
   200 application/json AdminTaskListDto
   400 application/problem+json ProblemDetails
@@ -1639,6 +1645,7 @@ schema ReportSettingsVersionDto { version:integer(int32) }
 schema ReportTemplateDto { id:string, name:string, logo:string, primary:string, accent:string, paper:string, orientation:string, headerText:string, footerText:string, disclaimer:string, defaultSections:array<string>, breakdownChart:string }
 schema RescanJobDto { jobId:string }
 schema RescanRequestDto { organizationSlug:string, datasetSlug:string, types:array<string>, extensions:array<string>, stopOnError:boolean }
+schema RescanVideosRequestDto { organizationSlug:string, datasetSlug:string }
 schema RunningJobDto { jobId:string, kind:string, name:string, toolId:string, orgSlug:string, dsSlug:string, target:string, userId:string, queue:string, serverId:string, startedAt:string(date-time), progressPercent:integer(int32), phaseMessage:string, waitingForNode:boolean, recurringJobId:string, longRunning:boolean }
 schema ShareInitResultDto { token:string }
 schema SlugFixEntryDto { kind:string, organizationSlug:string, oldSlug:string, newSlug:string, status:string, reason:string }

@@ -217,6 +217,7 @@ namespace Registry.Web.Utilities;
 [JsonSerializable(typeof(RemovedBatchDto))]
 [JsonSerializable(typeof(RescanJobDto))]
 [JsonSerializable(typeof(RescanRequestDto))]
+[JsonSerializable(typeof(RescanVideosRequestDto))]
 [JsonSerializable(typeof(ReportLogoDto))]
 [JsonSerializable(typeof(ReportSchemaChoiceDto))]
 [JsonSerializable(typeof(ReportSchemaDto))]
