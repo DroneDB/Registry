@@ -96,13 +96,13 @@ public sealed record InvitedOrganizationDto(string Name, OrganizationPermissions
 
 /// <summary>What an invitation link offers: <c>POST /invitations/open</c>.</summary>
 /// <param name="Email">The invited address.</param>
-/// <param name="Customer">Who the person joins, by name.</param>
+/// <param name="Customer">Who the person joins, by name: that of the brand when there is one.</param>
 /// <param name="InvitedBy">User name of who invites.</param>
 /// <param name="Organizations">The organizations and the level in each.</param>
-/// <param name="Brand">The brand of the customer, or null.</param>
+/// <param name="Brand">The brand of the customer, or null when none is shown or the invitations have two owners.</param>
 /// <param name="SignIn">Where the accounts come from: <c>website</c>, <c>local</c> or <c>directory</c>.</param>
 public sealed record InvitationOpeningDto(string Email, string Customer, string InvitedBy,
-    IReadOnlyList<InvitedOrganizationDto> Organizations, object? Brand, string SignIn);
+    IReadOnlyList<InvitedOrganizationDto> Organizations, BrandDto? Brand, string SignIn);
 
 /// <summary>The answer of an acceptance: the session, as a sign-in answers, and the organizations joined.</summary>
 public sealed class AcceptInvitationResponse : AuthenticateResponse

@@ -3217,20 +3217,14 @@
         }
       ],
       "brand": {
-        "snake_case": 1.5,
-        "whole": 2.0,
-        "count": 3,
-        "List": [
-          1,
-          2.5,
-          "text",
-          true,
-          null
-        ],
-        "nested": {
-          "Pascal": null,
-          "flag": false
-        }
+        "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+        "name": "Name-text",
+        "logoUrl": "LogoUrl-text",
+        "logoDarkUrl": "LogoDarkUrl-text",
+        "iconUrl": "IconUrl-text",
+        "accentColor": "AccentColor-text",
+        "poweredBy": true,
+        "address": "Address-text"
       },
       "signIn": "SignIn-text"
     },

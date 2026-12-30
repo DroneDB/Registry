@@ -83,6 +83,8 @@ public sealed partial class InvitationHttpTests : IDisposable
             ["AppSettings:EnableInvitations"] = "true",
             ["AppSettings:PasswordPolicy:MinLength"] = "8",
             ["AppSettings:ExternalUrlOverride"] = "https://hub.example",
+            ["AppSettings:Sites:Enabled"] = "true",
+            ["AppSettings:Sites:BaseDomain"] = "example.test",
             ["AppSettings:Smtp:Enabled"] = "true",
             ["AppSettings:Smtp:Host"] = "mail.example",
             ["AppSettings:Smtp:FromAddress"] = "registry@example.org",
@@ -341,6 +343,80 @@ public sealed partial class InvitationHttpTests : IDisposable
             .Where(a => a.OwnerId == ownerId && a.Action == ActivityActions.InvitationAccepted)
             .Select(a => $"{a.ActorName} {a.Target} {a.OrganizationSlug}").ToArrayAsync()))
             .ShouldBe(["order-other order-new@example.com order-org"]);
+    }
+
+    [Test]
+    public async Task TheInvitationOfACustomer_WearsTheirBrand_WhileThePlanGivesIt()
+    {
+        const string branded =
+            """{"active":true,"maxEditors":5,"maxViewers":50,"branding":true,"subdomain":true,"poweredBy":true}""";
+        const string trial =
+            """{"active":true,"trial":true,"maxEditors":5,"maxViewers":50,"branding":true,"subdomain":true}""";
+        const string site = "https://acme-invite.example.test";
+
+        await OwnerAsync("brand-owner", "brand-a", "brand-b");
+        await OwnerAsync("brand-other");
+        await PlanAsync("brand-owner", branded);
+        (await SendAsync(HttpMethod.Put, "/brand", "brand-owner",
+            new { name = "Acme Surveys", accentColor = "#0f766e", version = 0 })).ShouldBe(HttpStatusCode.OK);
+        await UploadAsync("brand-owner", "logo");
+        await UploadAsync("brand-owner", "logo-mail");
+        (await SendAsync(HttpMethod.Put, "/brand/subdomain", "brand-owner", new { name = "acme-invite" }))
+            .ShouldBe(HttpStatusCode.OK);
+
+        var token = await InviteAsync("brand-owner", "brand-new@example.com", Viewer, "brand-a", "brand-b");
+
+        var mail = _mailbox.Sent.Single();
+        mail.SenderName.ShouldBe("Acme Surveys");
+        mail.Subject.ShouldBe("Acme Surveys invites you");
+        mail.TextBody.ShouldContain($"brand-owner of Acme Surveys invites you");
+        mail.TextBody.ShouldContain($"{site}/invite/{token}");
+        mail.HtmlBody.ShouldNotBeNull().ShouldContain($"{site}/brands/");
+        mail.HtmlBody.ShouldContain("/logo-mail?v=");
+        mail.HtmlBody.ShouldNotContain("Sent by");
+
+        var opened = (await OpenAsync(token)).ShouldBe(HttpStatusCode.OK).Body!;
+        opened["customer"]!.GetValue<string>().ShouldBe("Acme Surveys");
+        opened["brand"]!["name"]!.GetValue<string>().ShouldBe("Acme Surveys");
+        opened["brand"]!["address"]!.GetValue<string>().ShouldBe(site);
+        opened["brand"]!["logoUrl"]!.GetValue<string>().ShouldStartWith("/brands/");
+
+        // In a trial, and after the plan lost branding: the installation's e-mail, link and page
+        foreach (var plan in new[] { trial, Team() })
+        {
+            await PlanAsync("brand-owner", plan);
+            var other = await InviteAsync("brand-owner", "brand-new@example.com", Viewer, "brand-a");
+
+            mail = _mailbox.Sent.Single();
+            mail.SenderName.ShouldBeNull();
+            mail.TextBody.ShouldContain($"https://hub.example/invite/{other}");
+            mail.TextBody.ShouldNotContain("Acme");
+            mail.HtmlBody.ShouldNotBeNull().ShouldContain("Sent by");
+            opened = (await OpenAsync(other)).ShouldBe(HttpStatusCode.OK).Body!;
+            opened["customer"]!.GetValue<string>().ShouldBe("brand-a");
+            opened["brand"].ShouldBeNull();
+        }
+
+        // Organizations of one link that got two owners since are nobody's brand
+        await PlanAsync("brand-owner", branded);
+        token = await InviteAsync("brand-owner", "brand-two@example.com", Viewer, "brand-a", "brand-b");
+        var newOwner = (await UserAsync("brand-other")).Id;
+        await WithRegistry(c => c.Organizations.Where(o => o.Slug == "brand-b")
+            .ExecuteUpdateAsync(set => set.SetProperty(o => o.OwnerId, newOwner)));
+        opened = (await OpenAsync(token)).ShouldBe(HttpStatusCode.OK).Body!;
+        opened["customer"]!.GetValue<string>().ShouldBe("brand-a and brand-b");
+        opened["brand"].ShouldBeNull();
+    }
+
+    private async Task UploadAsync(string user, string file)
+    {
+        var part = new ByteArrayContent([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1]);
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/brand/{file}")
+        {
+            Content = new MultipartFormDataContent { { part, "file", "logo.png" } }
+        };
+        using var response = await _client.SendAsync(request.AsUser(user));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Test]
@@ -796,7 +872,7 @@ public sealed partial class InvitationHttpTests : IDisposable
             return Task.CompletedTask;
         }
 
-        [GeneratedRegex("https://hub\\.example/invite/([A-Za-z0-9]+)")]
+        [GeneratedRegex("/invite/([A-Za-z0-9]+)")]
         private static partial Regex Link();
     }
 

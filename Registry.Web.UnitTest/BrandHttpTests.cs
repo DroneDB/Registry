@@ -495,6 +495,34 @@ public sealed class BrandHttpTests : IDisposable
         (await ComposeAsync("mail-owner-org", "gone-org")).SenderName.ShouldBeNull();
     }
 
+    // Without e-mail the answer has the link to pass on: on the customer's site while there is one
+    [Test]
+    public async Task WithoutEmail_TheInvitationLink_IsOnTheSiteOfTheCustomer()
+    {
+        await BrandedAsync("link-owner", "Link Co");
+        await ExpectAsync(HttpStatusCode.OK, HttpMethod.Put, "/brand/subdomain", "link-owner",
+            new { name = "link-name" });
+
+        async Task<string> LinkAsync(string email) =>
+            (await ExpectAsync(HttpStatusCode.OK, HttpMethod.Post, "/team/invitations", "link-owner", new
+            {
+                emails = new[] { email },
+                organizations = new[] { new { slug = "link-owner-org", permissions = 0 } }
+            })).Json["results"]![0]!["acceptUrl"]!.GetValue<string>();
+
+        _email.IsEnabled = false;
+        try
+        {
+            (await LinkAsync("one@example.com")).ShouldStartWith("https://link-name.example.test/invite/");
+            await PlanAsync("link-owner", trial: true);
+            (await LinkAsync("two@example.com")).ShouldStartWith(Main + "/invite/");
+        }
+        finally
+        {
+            _email.IsEnabled = true;
+        }
+    }
+
     [Test]
     public async Task TheDeletionOfAUser_RemovesTheBrand_AndHoldsTheName()
     {
@@ -560,7 +588,7 @@ public sealed class BrandHttpTests : IDisposable
     {
         public List<object> Models { get; } = [];
 
-        public bool IsEnabled => true;
+        public bool IsEnabled { get; set; } = true;
 
         public Task<string?> QueueAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model,
             IReadOnlyList<EmailAddress> recipients, CancellationToken ct = default)

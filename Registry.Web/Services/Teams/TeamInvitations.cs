@@ -141,13 +141,14 @@ public sealed class TeamInvitations
             await _context.SaveChangesAsync(ct);
         }
 
-        var sent = await DeliverAsync(letters);
+        var sent = await DeliverAsync(letters, ownerId);
+        var acceptUrl = _mailer.SendsEmail ? null : await _mailer.AcceptUrlsAsync(ownerId, ct);
 
         return new InvitationResultsDto(results.Select(r =>
         {
             var index = r.Result == AlreadyMember ? -1 : letters.FindIndex(l => l.Email == r.Email);
             return new InvitationResultDto(r.Email, r.Organization.Slug, r.Result, index >= 0 && sent[index],
-                index >= 0 && !_mailer.SendsEmail ? _mailer.AcceptUrl(letters[index].Token) : null);
+                index >= 0 ? acceptUrl?.Invoke(letters[index].Token) : null);
         }).ToList());
     }
 
@@ -211,12 +212,12 @@ public sealed class TeamInvitations
                 [new InvitedOrganizationDto(organization.Name, row.Permissions)], row.ExpiresAtUtc);
         }
 
-        await DeliverAsync([letter]);
+        await DeliverAsync([letter], ownerId);
 
         var stored = await _context.OrganizationInvitations.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct)
                      ?? throw NotFound();
         return InvitationRules.ToDto(stored, organization.Name, Now,
-            _mailer.SendsEmail ? null : _mailer.AcceptUrl(letter.Token));
+            _mailer.SendsEmail ? null : (await _mailer.AcceptUrlsAsync(ownerId, ct))(letter.Token));
     }
 
     /// <summary>Cancels an invitation; nothing when it is gone.</summary>
@@ -247,12 +248,12 @@ public sealed class TeamInvitations
     private DateTime? SendingAt(DateTime now) => _mailer.SendsEmail ? now : null;
 
     // The e-mails of rows that are stored. A row whose e-mail did not go out says so, if it still has that link
-    private async Task<bool[]> DeliverAsync(List<InvitationLetter> letters)
+    private async Task<bool[]> DeliverAsync(List<InvitationLetter> letters, string ownerId)
     {
         var sent = new bool[letters.Count];
         try
         {
-            sent = await _mailer.SendAsync(letters);
+            sent = await _mailer.SendAsync(letters, ownerId);
         }
         finally
         {

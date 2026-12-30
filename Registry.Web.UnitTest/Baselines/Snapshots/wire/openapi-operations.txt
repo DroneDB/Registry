@@ -1719,7 +1719,7 @@ schema InputRuleDto { pattern:string, minLength:integer(int32), maxLength:intege
 schema InputRulesDto { slug:InputRuleDto, name:InputRuleDto, email:InputRuleDto, entryName:EntryNameRuleDto, nameClash:NameClashRuleDto, cron:CronRuleDto, latinName:LatinNameRuleDto, displayName:InputRuleDto, descriptionText:InputRuleDto }
 schema InvitationDto { id:string(uuid), email:string, organization:OrganizationRefDto, permissions:OrganizationPermissions, invitedBy:string, createdAt:string(date-time), sentAt:string(date-time), expiresAt:string(date-time), state:string, sendCount:integer(int32), canSendAgainAt:string(date-time), acceptUrl:string }
 schema InvitationLevelRequestDto { permissions:OrganizationPermissions }
-schema InvitationOpeningDto { email:string, customer:string, invitedBy:string, organizations:array<InvitedOrganizationDto>, brand:any, signIn:string }
+schema InvitationOpeningDto { email:string, customer:string, invitedBy:string, organizations:array<InvitedOrganizationDto>, brand:BrandDto, signIn:string }
 schema InvitationResultDto { email:string, organization:string, result:string, sent:boolean, acceptUrl:string }
 schema InvitationResultsDto { results:array<InvitationResultDto> }
 schema InvitationTargetDto { slug:string, permissions:OrganizationPermissions }
