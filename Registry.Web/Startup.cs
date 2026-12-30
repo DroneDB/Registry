@@ -228,10 +228,12 @@ public class Startup
 
             // The Hub's pages are read, never posted to: a request with another method that no endpoint
             // matched is a 404 (the SPA default page answers GET and HEAD only and throws for the others); and
-            // a path of the API that no endpoint matched is a 404 of the API, not the Hub's page, whatever the method
+            // a path of the API that no endpoint matched is a 404 of the API, not the Hub's page, whatever the method.
+            // The request log writes the text of the exception, so the token of a share link is taken out of it here
             builder.UseWhen(context => !IsPageRead(context.Request.Method) || RoutesHelper.IsApiPath(context.Request.Path),
                 unmatched => unmatched.Run(context =>
-                    throw new NotFoundException($"No endpoint answers {context.Request.Method} {context.Request.Path}")
+                    throw new NotFoundException(ShareLinkTokenRedaction.Redact(
+                        $"No endpoint answers {context.Request.Method} {context.Request.Path}"))
                     {
                         NoRetry = true
                     }));

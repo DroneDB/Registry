@@ -5706,6 +5706,94 @@
       "token": null
     }
   },
+  "Registry.Web.Models.DTO.ShareLinkCreateDto": {
+    "full": {
+      "name": "Name-text",
+      "password": "Password-text",
+      "expiresAt": "ExpiresAt-text",
+      "hideDownloads": true
+    },
+    "sparse": {
+      "name": null,
+      "password": null,
+      "expiresAt": null,
+      "hideDownloads": null
+    }
+  },
+  "Registry.Web.Models.DTO.ShareLinkDto": {
+    "full": {
+      "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+      "token": "Token-text",
+      "name": "Name-text",
+      "hasPassword": true,
+      "hideDownloads": true,
+      "expiresAt": "2026-10-21T07:31:17.123Z",
+      "state": "State-text",
+      "createdAt": "2026-10-21T07:31:17Z",
+      "createdBy": "CreatedBy-text",
+      "version": 42
+    },
+    "sparse": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "token": null,
+      "name": null,
+      "hasPassword": false,
+      "hideDownloads": false,
+      "expiresAt": null,
+      "state": null,
+      "createdAt": "0001-01-01T00:00:00Z",
+      "createdBy": null,
+      "version": 0
+    }
+  },
+  "Registry.Web.Models.DTO.ShareLinkOpenDto": {
+    "full": {
+      "token": "Token-text",
+      "password": "Password-text"
+    },
+    "sparse": {
+      "token": null,
+      "password": null
+    }
+  },
+  "Registry.Web.Models.DTO.ShareLinkOpenResultDto": {
+    "full": {
+      "state": "State-text",
+      "orgSlug": "OrgSlug-text",
+      "dsSlug": "DsSlug-text"
+    },
+    "sparse": {
+      "state": null
+    }
+  },
+  "Registry.Web.Models.DTO.ShareLinkUpdateDto": {
+    "full": {
+      "name": "Name-text",
+      "expiresAt": "ExpiresAt-text",
+      "password": "Password-text",
+      "removePassword": true,
+      "hideDownloads": true,
+      "version": 42
+    },
+    "sparse": {
+      "name": null,
+      "expiresAt": null,
+      "password": null,
+      "removePassword": null,
+      "hideDownloads": null,
+      "version": null
+    }
+  },
+  "Registry.Web.Models.DTO.SharedLinkDto": {
+    "full": {
+      "hideDownloads": true,
+      "expiresAt": "2026-10-21T07:31:17.123Z"
+    },
+    "sparse": {
+      "hideDownloads": false,
+      "expiresAt": null
+    }
+  },
   "Registry.Web.Models.DTO.SlugFixEntryDto": {
     "full": {
       "kind": "Kind-text",

@@ -93,6 +93,18 @@ public class EmbedFramingTests
         csp.ShouldBeNull();
     }
 
+    [TestCase("/s/Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z")]
+    [TestCase("/s/Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z/view/" + EncodedPath + "/map?embed=1")]
+    [TestCase("/s")]
+    public async Task ThePageOfAShareLink_IsNeverFramedNorIndexed(string path)
+    {
+        using var response = await _client.GetAsync(path);
+
+        response.Headers.GetValues("X-Frame-Options").ShouldBe(["DENY"]);
+        response.Headers.GetValues("Content-Security-Policy").ShouldBe(["frame-ancestors 'none'"]);
+        response.Headers.GetValues("X-Robots-Tag").ShouldBe(["noindex"]);
+    }
+
     [Test]
     public async Task EmbedHasToBeOne()
     {

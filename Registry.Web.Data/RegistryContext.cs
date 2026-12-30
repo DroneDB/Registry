@@ -27,6 +27,9 @@ public class RegistryContext : DbContext, IDataProtectionKeyContext
     public DbSet<Dataset> Datasets { get; set; }
     public DbSet<Batch> Batches { get; set; }
 
+    /// <summary>The share links of the datasets.</summary>
+    public DbSet<DatasetShareLink> DatasetShareLinks => Set<DatasetShareLink>();
+
     public DbSet<JobIndex> JobIndices => Set<JobIndex>();
 
     /// <summary>What each host that runs jobs last said about itself.</summary>

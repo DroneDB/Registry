@@ -75,6 +75,14 @@ public sealed class RequestBindingTests : IDisposable
         // reportSettings.js
         yield return new BindingCase("hub-put-report-settings", typeof(ReportSettingsUpdateDto),
             """{"version":2,"templates":[{"id":"standard","name":"Standard","logo":"report-logo-standard.png","primary":"#0070e0","accent":"#0891b2","paper":"A4","orientation":"portrait","headerText":"","footerText":"","disclaimer":"","defaultSections":["cover","summary"],"breakdownChart":"donuts"}],"schema":{"categories":[{"id":"general","name":"General","colour":"#64748b"}],"severities":[],"statuses":[{"id":"open","name":"Open","closed":false}]}}""");
+        // dataset.js (share links): a name or an end date that is null is none, a password that is left out is kept
+        yield return new BindingCase("hub-create-share-link", typeof(ShareLinkCreateDto),
+            """{"name":"Client","password":"correct horse","expiresAt":"2027-03-01T10:00:00.000Z","hideDownloads":true}""");
+        yield return new BindingCase("hub-update-share-link", typeof(ShareLinkUpdateDto),
+            """{"name":null,"expiresAt":null,"hideDownloads":false,"version":2,"removePassword":true}""");
+        // registry.js
+        yield return new BindingCase("hub-open-share-link", typeof(ShareLinkOpenDto),
+            """{"token":"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z","password":"correct horse"}""");
         // processingNodesApi.js: a token that is left out is kept, null removes it, a string replaces it
         yield return new BindingCase("hub-create-processing-node", typeof(OrganizationNodeCreateDto),
             """{"title":"Studio box","url":"https://10.0.0.7:3000","token":"secret","provider":null}""");
