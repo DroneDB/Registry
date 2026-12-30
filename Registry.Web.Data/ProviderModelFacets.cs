@@ -20,7 +20,8 @@ internal static class ProviderModelFacets
     /// its column compares binary on MySQL, so the unique index calls two keys the same only when the application does.
     /// The id of an upload is the client's, compared as it is written (as SQLite and the application compare it): an id
     /// that differs from another in letter case only is another upload. The token of a share link is random text in both
-    /// cases: a token that differs in letter case only opens no link.
+    /// cases: a token that differs in letter case only opens no link. The hash of the token of an invitation compares
+    /// binary for the same reason.
     /// </summary>
     /// <param name="model">The model being built.</param>
     /// <param name="database">The database of the context, which says the provider.</param>
@@ -37,6 +38,9 @@ internal static class ProviderModelFacets
             .SetCollation(MySqlBinaryCollation);
         model.FindEntityType(typeof(DatasetShareLink))!
             .FindProperty(nameof(DatasetShareLink.Token))!
+            .SetCollation(MySqlBinaryCollation);
+        model.FindEntityType(typeof(OrganizationInvitation))!
+            .FindProperty(nameof(OrganizationInvitation.TokenHash))!
             .SetCollation(MySqlBinaryCollation);
     }
 }

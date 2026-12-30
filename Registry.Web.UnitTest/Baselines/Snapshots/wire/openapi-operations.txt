@@ -30,6 +30,12 @@ PUT /orgs/{orgSlug}
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
   404 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/activity
+  200 application/json array<ActivityDto>
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
 GET /orgs/{orgSlug}/ds
   200 application/json array<DatasetDto>
   400 application/problem+json ProblemDetails
@@ -1319,6 +1325,20 @@ GET /sys/version
   200 application/json string
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
+GET /team/activity
+  200 application/json array<ActivityDto>
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+GET /team/people
+  200 application/json TeamDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+DELETE /team/people/{userName}
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
 DELETE /users
   body multipart/form-data object
   200 application/json DeleteUserResultDto
@@ -1498,6 +1518,7 @@ GET /users/{userName}/storage
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
 
+schema ActivityDto { id:integer(int64), at:string(date-time), actor:string, action:string, target:string, organization:string, oldValue:string, newValue:string }
 schema AddOrganizationMemberDto { userName:string, permissions:OrganizationPermissions }
 schema AddUserToOrganizationDto { orgSlug:string, permissions:OrganizationPermissions }
 schema AdminTaskListDto { items:array<AdminTaskSummaryDto>, total:integer(int64), skip:integer(int32), take:integer(int32) }
@@ -1579,6 +1600,7 @@ schema ImportableOrganizationDto { orgSlug:string, orgName:string, nodes:array<I
 schema ImportedItemDto { organization:string, dataset:string, size:integer(int64), fileCount:integer(int32), skippedFileCount:integer(int32), importedAt:string(date-time) }
 schema InputRuleDto { pattern:string, minLength:integer(int32), maxLength:integer(int32), description:string, message:string }
 schema InputRulesDto { slug:InputRuleDto, name:InputRuleDto, email:InputRuleDto, entryName:EntryNameRuleDto, nameClash:NameClashRuleDto, cron:CronRuleDto, latinName:LatinNameRuleDto, displayName:InputRuleDto, descriptionText:InputRuleDto }
+schema InvitationDto { id:string(uuid), email:string, organization:OrganizationRefDto, permissions:OrganizationPermissions, invitedBy:string, createdAt:string(date-time), sentAt:string(date-time), expiresAt:string(date-time), state:string, sendCount:integer(int32), canSendAgainAt:string(date-time) }
 schema JobAcceptedDto { jobId:string }
 schema JobActionRequestDto { action:string, ids:array<string> }
 schema JobActionResultDto { id:string, result:string, reason:string }
@@ -1646,16 +1668,18 @@ schema OkDto { ok:boolean }
 schema OrganizationActivityDto { orgSlug:string, created:integer(int32) }
 schema OrganizationDto { slug:string, name:string, description:string, creationDate:string(date-time), owner:string, isPublic:boolean, logoUrl:string, datasetCount:integer(int32), lastModified:string(date-time), permissions:OrganizationPermissionsDto }
 schema OrganizationLogoDto { logoUrl:string }
-schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, grantedAt:string(date-time), grantedBy:string }
+schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, isEditor:boolean, grantedAt:string(date-time), grantedBy:string }
 schema OrganizationNodeCreateDto { nodeId:string, title:string, url:string, token:string, provider:string }
 schema OrganizationNodeDto { nodeId:string, title:string, provider:string, displayHost:string, verified:boolean, lastVerifyError:string, updatedBy:string, updatedAtUtc:string(date-time), version:integer(int32), source:string, hasToken:boolean, insecure:boolean }
 schema OrganizationNodeImportDto { sourceOrgSlug:string, sourceNodeId:string, title:string }
 schema OrganizationNodeUpdateDto { version:integer(int32), title:string, url:string, provider:string, token:any }
 schema OrganizationPermissions {  }
 schema OrganizationPermissionsDto { canRead:boolean, canWrite:boolean, canDelete:boolean, canAdmin:boolean, canManageMembers:boolean, isMember:boolean }
+schema OrganizationRefDto { slug:string, name:string }
 schema OrganizationReportSettingsDto { templates:array<ReportTemplateDto>, schema:ReportSchemaDto, organizationLogoUrl:string, version:integer(int32) }
 schema PasswordPolicyDto { minLength:integer(int32), requireDigit:boolean, requireUppercase:boolean, requireLowercase:boolean, requireNonAlphanumeric:boolean }
 schema PendingBuildInfoDto { path:string, hash:string, missingDependencies:array<string>, lastAttempt:string(date-time), awaitingFiles:boolean, artifacts:array<ArtifactLinkDto> }
+schema PersonOrganizationDto { slug:string, name:string, permissions:OrganizationPermissions }
 schema PhotogrammetryItemDto { path:string, name:string, type:string, files:integer(int32), images:integer(int32), size:integer(int64), state:string, hasChildren:boolean, reason:PhotogrammetryNoteDto }
 schema PhotogrammetryNoteDto { code:string, text:string }
 schema PhotogrammetryPreviewDto { paths:array<string>, exclude:array<string>, folder:string, items:array<PhotogrammetryItemDto>, moreItems:integer(int32), totals:PhotogrammetryTotalsDto, maxImages:integer(int32), warnings:array<PhotogrammetryNoteDto> }
@@ -1688,6 +1712,7 @@ schema RescanJobDto { jobId:string }
 schema RescanRequestDto { organizationSlug:string, datasetSlug:string, types:array<string>, extensions:array<string>, stopOnError:boolean }
 schema RescanVideosRequestDto { organizationSlug:string, datasetSlug:string }
 schema RunningJobDto { jobId:string, kind:string, name:string, toolId:string, orgSlug:string, dsSlug:string, target:string, userId:string, queue:string, serverId:string, startedAt:string(date-time), progressPercent:integer(int32), phaseMessage:string, waitingForNode:boolean, recurringJobId:string, longRunning:boolean }
+schema SeatLimitsDto { maxEditors:integer(int32), maxViewers:integer(int32), editors:integer(int32), viewers:integer(int32) }
 schema ShareInitResultDto { token:string }
 schema ShareLinkCreateDto { name:string, password:string, expiresAt:string, hideDownloads:boolean }
 schema ShareLinkDto { id:string(uuid), token:string, name:string, hasPassword:boolean, hideDownloads:boolean, expiresAt:string(date-time), state:string, createdAt:string(date-time), createdBy:string, version:integer(int32) }
@@ -1717,6 +1742,8 @@ schema TaskStatusDto { taskId:string, toolId:string, version:string, state:strin
 schema TaskToolDto { id:string, version:string, title:string, requiredAccess:string, producesArtifact:boolean, inputSchema:any, hidden:boolean, disabled:boolean, disabledMessage:string }
 schema TaskToolInfoDto { id:string, version:string, title:string, requiredAccess:string, producesArtifact:boolean, resultExtension:string, hidden:boolean, disabled:boolean, disabledMessage:string }
 schema TasksClearedDto { cleared:integer(int32) }
+schema TeamDto { limits:SeatLimitsDto, people:array<TeamPersonDto>, invitations:array<InvitationDto>, organizations:array<OrganizationRefDto> }
+schema TeamPersonDto { userName:string, email:string, isOwner:boolean, isEditor:boolean, organizations:array<PersonOrganizationDto> }
 schema TestEmailRequestDto { to:string }
 schema ToolPercentilesDto { count:integer(int32), waitP50:number(double), waitP95:number(double), runP50:number(double), runP95:number(double), toolId:string }
 schema UpdateCheckSettingsDto { useDeclaration:string, contactEmail:string, contactConsent:boolean }

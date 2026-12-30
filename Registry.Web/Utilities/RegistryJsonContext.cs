@@ -292,6 +292,16 @@ namespace Registry.Web.Utilities;
 [JsonSerializable(typeof(VerifyImportRequestDto))]
 [JsonSerializable(typeof(VolumeCalculationRequestDto))]
 [JsonSerializable(typeof(JsonElement))]
+// The people of an owner account and its log
+[JsonSerializable(typeof(ActivityDto))]
+[JsonSerializable(typeof(System.Collections.Generic.List<ActivityDto>))]
+[JsonSerializable(typeof(InvitationDto))]
+[JsonSerializable(typeof(OrganizationRefDto))]
+[JsonSerializable(typeof(PersonOrganizationDto))]
+[JsonSerializable(typeof(SeatLimitsDto))]
+[JsonSerializable(typeof(TeamDto))]
+[JsonSerializable(typeof(TeamPersonDto))]
+[JsonSerializable(typeof(Services.Teams.ActivityDetails))]
 // The texts of the editable e-mails (EditableEmailTemplateStore)
 [JsonSerializable(typeof(System.Collections.Generic.Dictionary<string, EmailTemplateText>))]
 public sealed partial class RegistryJsonContext : JsonSerializerContext;

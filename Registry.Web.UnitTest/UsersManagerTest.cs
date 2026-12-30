@@ -119,8 +119,7 @@ public class UsersManagerTest : TestBase
                 _passwordPolicyValidatorMock.Object, NullLogger<UserPasswords>.Instance),
             roles,
             new UserDirectory(_userManagerMock.Object, _authManagerMock.Object, _webUtils.Quota,
-                new OrganizationMembershipService(_context, _appContext, new UpperInvariantLookupNormalizer(),
-                    NullLogger<OrganizationMembershipService>.Instance), _appContext, _context, TestAuth.FullService()),
+                TestOrganizations.Memberships(_context, _appContext), _appContext, _context, TestAuth.FullService()),
             new UserDeletion(_loginManagerMock.Object, _userManagerMock.Object, roles, _organizationsManagerMock.Object,
                 _context, identity, _logger),
             new UserPreferences(_authManagerMock.Object, _appContext));
@@ -367,6 +366,8 @@ public class UsersManagerTest : TestBase
             .ReturnsAsync(testUser);
         _userManagerMock.Setup(x => x.DeleteAsync(testUser))
             .ReturnsAsync(IdentityResult.Success);
+        _organizationsManagerMock.Setup(x => x.RemoveFromAllAsync(testUser)).Returns(() =>
+            TestOrganizations.Memberships(_context, _appContext).RemoveFromAllAsync(testUser, null, "admin"));
 
         // Act
         var result = await _usersManager.DeleteUser("testuser");

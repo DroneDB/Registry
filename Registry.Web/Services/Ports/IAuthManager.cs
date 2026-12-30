@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Registry.Common;
 using Registry.Web.Data.Models;
@@ -83,6 +84,12 @@ public interface IAuthManager
     /// of the current user taken before (<see cref="GetCurrentUserId"/>), for work that outlives the request.
     /// </summary>
     public Task<bool> CanListDataset(Dataset dataset, string? userId);
+
+    /// <summary>
+    /// <see cref="IUserAuthSnapshotProvider.ReadNowAsync"/>: what decides the access of these users is read from the
+    /// store now, for an answer about to be kept.
+    /// </summary>
+    public Task ReadAccountsNowAsync(IReadOnlyCollection<string> userIds);
 
     /// <summary>
     /// Whether anyone, signed in or not, may read <paramref name="dataset"/> (the rule of an anonymous caller: it is

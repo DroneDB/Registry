@@ -25,6 +25,7 @@ public static class RecurringJobIds
     public const string IndexReconciliation = "index-reconciliation";
     public const string CheckUpdates = "check-updates";
     public const string RollbackAbandonedShareBatches = "rollback-abandoned-share-batches";
+    public const string CleanupTeamRecords = "cleanup-team-records";
 
     /// <summary>
     /// Every recurring job of the application, with what an administrator reads about it. A new job goes here: without
@@ -61,7 +62,10 @@ public static class RecurringJobIds
         new(CheckUpdates, "Update check", "Asks whether there is a newer Registry",
             nameof(UpdateCheckOptions.UpdateCheckCron), (_, updates) => updates.UpdateCheckCron),
         new(RollbackAbandonedShareBatches, "Abandoned share uploads",
-            "Rolls back the share uploads that were left unfinished")
+            "Rolls back the share uploads that were left unfinished"),
+        new(CleanupTeamRecords, "Old account log",
+            $"Removes the records of the account log older than {Teams.TeamCleanupService.ActivityRetentionMonths} months",
+            Cleanup: true)
     ];
 
     /// <summary>Every recurring job ID owned by the application (ordinal comparison, as Hangfire stores them).</summary>

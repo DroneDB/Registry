@@ -36,6 +36,12 @@ public abstract class RegistryException : Exception
     /// </summary>
     public IReadOnlyDictionary<string, string[]>? FieldErrors { get; init; }
 
+    /// <summary>
+    /// What the ProblemDetails body says besides <c>detail</c> and <c>noRetry</c>, by member name: the data a client
+    /// acts on (a <c>code</c>, a limit, the path in the way). Null: nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?>? ProblemMembers { get; init; }
+
     /// <summary>Seconds advertised in <c>Retry-After</c> (transient errors only).</summary>
     public virtual int? RetryAfterSeconds => null;
 

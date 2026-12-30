@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Registry.Common;
+using Registry.Web.Identity.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Organizations;
 using Registry.Web.Services.Ports;
@@ -50,6 +51,8 @@ public class OrganizationsManager : IOrganizationsManager
         ConflictResolutionStrategy conflictResolution = ConflictResolutionStrategy.HaltOnConflict,
         bool deleteSourceOrganization = true, CancellationToken ct = default) =>
         _merger.Merge(sourceOrgSlug, destOrgSlug, conflictResolution, deleteSourceOrganization, ct);
+
+    public Task RemoveFromAllAsync(User user) => _members.RemoveFromAllAsync(user);
 
     public Task<IEnumerable<OrganizationMemberDto>> GetMembers(string orgSlug, CancellationToken ct = default) =>
         _members.GetMembers(orgSlug, ct);

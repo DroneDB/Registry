@@ -12,6 +12,7 @@ using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.Teams;
 
 namespace Registry.Web.Services.Initialization;
 
@@ -144,6 +145,13 @@ internal sealed class HangfireJobsInitializer : IStartupTask
             cron => recurringJobManager.AddOrUpdate<AbandonedShareBatchesService>(
                 RecurringJobIds.RollbackAbandonedShareBatches,
                 service => service.RollbackAbandonedAsync(null, CancellationToken.None),
+                cron));
+
+        ScheduleJob(recurringJobManager, RecurringJobIds.CleanupTeamRecords,
+            TeamCleanupService.Cron,
+            cron => recurringJobManager.AddOrUpdate<TeamCleanupService>(
+                RecurringJobIds.CleanupTeamRecords,
+                service => service.CleanupAsync(null, CancellationToken.None),
                 cron));
 
         // The identity exists before the jobs are defined (StartupTaskOrder.InstanceIdentity)

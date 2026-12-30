@@ -14,6 +14,7 @@ GET /orgs/public -> AllowAnonymous [anonymous] @ OrganizationsController.GetAllP
 DELETE /orgs/{orgSlug} -> none [open] @ OrganizationsController.Delete
 GET /orgs/{orgSlug} -> none [open] @ OrganizationsController.Get
 PUT /orgs/{orgSlug} -> none [open] @ OrganizationsController.Update
+GET /orgs/{orgSlug}/activity -> Authorize [authenticated] @ TeamController.GetOrganizationActivity
 GET /orgs/{orgSlug}/ds -> none [open] @ DatasetsController.GetAll
 POST /orgs/{orgSlug}/ds -> none [open] @ DatasetsController.Create
 DELETE /orgs/{orgSlug}/ds/{dsSlug} -> none [open] @ DatasetsController.Delete
@@ -234,6 +235,9 @@ PUT /sys/update-check/settings -> Authorize + Authorize(Policy=Admin) [admin] @ 
 GET /sys/update-info -> Authorize + Authorize(Policy=Admin) [admin] @ UpdateCheckController.GetUpdateInfo
 POST /sys/upload-probe -> Authorize [authenticated] @ UploadProbeController.Probe
 GET /sys/version -> Authorize [authenticated] @ SystemController.GetVersion
+GET /team/activity -> Authorize [authenticated] @ TeamController.GetTeamActivity
+GET /team/people -> Authorize [authenticated] @ TeamController.GetTeam
+DELETE /team/people/{userName} -> Authorize [authenticated] @ TeamController.RemoveFromTeam
 DELETE /users -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.DeleteUser
 GET /users -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.GetAll
 POST /users -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.CreateUser

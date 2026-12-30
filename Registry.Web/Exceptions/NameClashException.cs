@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Exceptions;
@@ -21,6 +22,7 @@ public sealed class NameClashException : ConflictException
         ConflictPath = conflictPath;
         // The same request clashes again until the entry is gone or the request asks to replace it
         NoRetry = true;
+        ProblemMembers = new Dictionary<string, object?> { [ApiErrorResponder.ConflictPathMember] = conflictPath };
     }
 
     /// <summary>Dataset-relative path of the existing entry.</summary>

@@ -8,12 +8,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
 using Registry.Common;
 using Registry.Ports.DroneDB;
 using Registry.Web.Data;
+using Registry.Web.Identity;
 using Registry.Web.Data.Models;
 using Registry.Web.Services.Ports;
 using Registry.Web.Test.Support;
@@ -216,6 +218,44 @@ public sealed class PlanAccessHttpTests : IDisposable
         var share = await SendAsync(HttpMethod.Post, "/share/init", Member,
             new FormUrlEncodedContent(new Dictionary<string, string> { ["datasetName"] = "mine" }));
         share.Status.ShouldBe(HttpStatusCode.Forbidden, share.Body);
+    }
+
+    // The batch was opened with the right to write, and the dataset stays readable to everybody
+    [Test]
+    public async Task ARunningShareUpload_EndsWithTheRightToWrite()
+    {
+        await SetPlanAsync(Owner, Professional);
+        var init = await SendAsync(HttpMethod.Post, "/share/init", Member,
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["tag"] = $"{Org}/{PublicDs}" }));
+        init.Status.ShouldBe(HttpStatusCode.OK, init.Body);
+        var batch = JsonNode.Parse(init.Body)!["token"]!.GetValue<string>();
+        (await SendAsync(HttpMethod.Get, $"/share/info/{batch}", Member)).Status.ShouldBe(HttpStatusCode.OK);
+
+        await SetPlanAsync(Owner, Basic);
+
+        var commit = await SendAsync(HttpMethod.Post, $"/share/commit/{batch}", Member);
+        commit.Status.ShouldBe(HttpStatusCode.Forbidden, commit.Body);
+    }
+
+    // Another host changes the plan: nothing tells this one, which still holds what it read about the owner before
+    [Test]
+    public async Task ANewStacListing_IsMadeFromThePlanAsStored()
+    {
+        await SetPlanAsync(Owner, Professional);
+        (await ListsAsync("/stac/collections", Member, PrivateDs)).ShouldBeTrue();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var identity = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var owner = await identity.Users.SingleAsync(u => u.UserName == Owner);
+            owner.Metadata = new Dictionary<string, object>
+            {
+                ["plan"] = JsonSerializer.Deserialize<JsonElement>(Basic)
+            };
+            await identity.SaveChangesAsync();
+        }
+
+        (await ListsAsync("/stac/collections?limit=7", Member, PrivateDs)).ShouldBeFalse();
     }
 
     // A guest keeps a session only while a team has them

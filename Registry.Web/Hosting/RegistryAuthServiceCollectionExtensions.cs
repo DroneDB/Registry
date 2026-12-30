@@ -18,6 +18,7 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.ShareLinks;
+using Registry.Web.Services.Teams;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
 using Serilog.Core;
@@ -108,6 +109,9 @@ public static class RegistryAuthServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Scoped<Services.Builds.IBuildRequester, Services.Builds.CurrentUserBuildRequester>());
         services.AddScoped<IDatasetAccessResolver, DatasetAccessResolver>();
         services.AddScoped<OrganizationMembershipService>();
+        services.AddScoped<TeamSeats>();
+        services.AddScoped<AccountActivityLog>();
+        services.AddScoped<TeamPeople>();
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();
 
         return services;

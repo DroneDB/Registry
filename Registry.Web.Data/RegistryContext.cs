@@ -30,6 +30,12 @@ public class RegistryContext : DbContext, IDataProtectionKeyContext
     /// <summary>The share links of the datasets.</summary>
     public DbSet<DatasetShareLink> DatasetShareLinks => Set<DatasetShareLink>();
 
+    /// <summary>The invitations to the organizations that nobody has accepted or cancelled yet.</summary>
+    public DbSet<OrganizationInvitation> OrganizationInvitations => Set<OrganizationInvitation>();
+
+    /// <summary>The log of what was done to the people of each account.</summary>
+    public DbSet<AccountActivity> AccountActivities => Set<AccountActivity>();
+
     public DbSet<JobIndex> JobIndices => Set<JobIndex>();
 
     /// <summary>What each host that runs jobs last said about itself.</summary>

@@ -1,3 +1,5 @@
+using System;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -10,6 +12,7 @@ using Registry.Web.Services.Managers;
 using Registry.Web.Services.OrganizationAssets;
 using Registry.Web.Services.Organizations;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.Teams;
 
 namespace Registry.Web.Test.Support;
 
@@ -36,6 +39,13 @@ public static class TestOrganizations
             new OrganizationMerger(authManager, memberships, context, datasets, datasetsManager,
                 assets, NullLogger<OrganizationMerger>.Instance),
             new OrganizationMembers(authManager, memberships, appContext, accounts,
-                new OrganizationRights(authManager, context, datasets, access, snapshots)));
+                new OrganizationRights(authManager, context, datasets, access, snapshots),
+                new TeamSeats(context, appContext, snapshots, TimeProvider.System), TestAuth.Identity(false)));
     }
+
+    /// <summary>The service of the member rows over <paramref name="context"/>, with no limit of any plan.</summary>
+    public static OrganizationMembershipService Memberships(RegistryContext context, ApplicationDbContext appContext) =>
+        new(context, appContext, new UpperInvariantLookupNormalizer(),
+            new TeamSeats(context, appContext, TestAuth.FullService(), TimeProvider.System),
+            new AccountActivityLog(context, TimeProvider.System), NullLogger<OrganizationMembershipService>.Instance);
 }

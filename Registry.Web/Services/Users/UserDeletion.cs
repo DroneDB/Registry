@@ -195,15 +195,7 @@ public sealed class UserDeletion
         }
 
         // 3. Remove user from all organizations (membership)
-        var memberships = await _registryContext.OrganizationsUsers
-            .Where(ou => ou.UserId == user.Id)
-            .ToListAsync();
-
-        _registryContext.OrganizationsUsers.RemoveRange(memberships);
-        await _registryContext.SaveChangesAsync();
-
-        _logger.LogInformation("Removed {Count} organization memberships for user {UserName}",
-            memberships.Count, userName);
+        await _organizationsManager.RemoveFromAllAsync(user);
 
         // 3b. The personal tokens the user stored for the shared processing nodes go with the user: they are theirs alone
         var tokens = await UserNodeCredentialStore.DeleteAllOfAsync(_registryContext, user.Id);

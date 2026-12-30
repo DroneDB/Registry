@@ -307,6 +307,17 @@ public sealed class DatasetSlugRepair
                  .Where(n => n.OrgSlug == org.Slug))
             node.OrgSlug = newSlug;
 
+        // Its invitations cascade with it too: their rows are repointed
+        foreach (var invitation in await _context.OrganizationInvitations.AsTracking()
+                     .Where(i => i.OrganizationSlug == org.Slug).ToArrayAsync(ct))
+            invitation.OrganizationSlug = newSlug;
+
+        // It is the same organization under another slug: its part of the account log stays with it
+        foreach (var record in (await _context.AccountActivities.AsTracking()
+                     .Where(a => a.OwnerId == org.OwnerId && a.OrganizationSlug == org.Slug).ToArrayAsync(ct))
+                 .Where(a => a.OrganizationSlug == org.Slug && a.AtUtc >= org.CreationDate))
+            record.OrganizationSlug = newSlug;
+
         await _context.SaveChangesAsync(ct);
 
         // Deleting cascades to datasets: only once they all point to the new organization

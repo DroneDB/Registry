@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Linq;
 using System.Security.Claims;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -208,6 +209,8 @@ public class AuthManager : IAuthManager
 
     public Task<bool> CanListDataset(Dataset dataset, string? userId) =>
         _access.Dataset.CanListDataset(dataset, userId);
+
+    public Task ReadAccountsNowAsync(IReadOnlyCollection<string> userIds) => _snapshots.ReadNowAsync(userIds);
 
     public Task<bool> IsReadableAnonymously(Dataset dataset) =>
         _access.Dataset.CanAccessDataset(dataset, Capability.Read, userId: null);

@@ -24,6 +24,11 @@ public class OrganizationMemberDto
     public OrganizationPermissions Permissions { get; set; }
 
     /// <summary>
+    /// The member counts as an editor: a level above ReadOnly in at least one organization of the same owner
+    /// </summary>
+    public bool IsEditor { get; set; }
+
+    /// <summary>
     /// When the membership was granted
     /// </summary>
     public DateTime? GrantedAt { get; set; }

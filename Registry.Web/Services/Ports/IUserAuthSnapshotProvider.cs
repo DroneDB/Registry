@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Registry.Web.Models;
 using Registry.Web.Utilities.Auth;
@@ -43,4 +44,11 @@ public sealed record UserAuthSnapshot(bool Exists, string? UserName, bool IsAdmi
 public interface IUserAuthSnapshotProvider
 {
     Task<UserAuthSnapshot> GetAsync(string userId);
+
+    /// <summary>
+    /// Reads these users from the identity store now, whatever is cached, and answers with what was read for the rest of
+    /// the scope. For an answer that is itself kept: it must be no older than the answer, also when another host changed
+    /// a plan. A provider that caches nothing has nothing to do.
+    /// </summary>
+    Task ReadNowAsync(IReadOnlyCollection<string> userIds) => Task.CompletedTask;
 }

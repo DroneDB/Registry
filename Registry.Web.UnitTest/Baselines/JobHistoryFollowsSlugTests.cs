@@ -162,6 +162,8 @@ public class JobHistoryFollowsSlugTests
             // organization are repointed to its new slug by the repair, as the rows of its members are)
             "Organization.Slug", "Dataset.Slug", "Dataset.OrganizationSlug", "OrganizationUser.OrganizationSlug",
             "OrganizationProcessingNode.OrgSlug",
+            // the invitations and the log of the account are repointed by the repair too
+            "OrganizationInvitation.OrganizationSlug", "AccountActivity.OrganizationSlug",
             // written only through routes that accept a valid slug, so the organizations the repair renames (the invalid
             // slugs) have no such row
             "OrganizationReportSettings.OrganizationSlug",

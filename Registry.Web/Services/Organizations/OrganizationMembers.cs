@@ -14,6 +14,8 @@ using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.Teams;
+using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Organizations;
 
@@ -25,11 +27,15 @@ public sealed class OrganizationMembers
     private readonly ApplicationDbContext _appContext;
     private readonly IOptions<AccountOptions> _accounts;
     private readonly OrganizationRights _rights;
+    private readonly TeamSeats _seats;
+    private readonly IOptions<IdentityProviderOptions> _identity;
 
     public OrganizationMembers(IAuthManager authManager, OrganizationMembershipService memberships,
         ApplicationDbContext appContext, IOptions<AccountOptions> accounts,
-        OrganizationRights rights)
+        OrganizationRights rights, TeamSeats seats, IOptions<IdentityProviderOptions> identity)
     {
+        _seats = seats;
+        _identity = identity;
         _authManager = authManager;
         _memberships = memberships;
         _appContext = appContext;
@@ -52,6 +58,9 @@ public sealed class OrganizationMembers
 
         var members = new List<OrganizationMemberDto>();
 
+        // A person is an editor over all the organizations of the owner, not in this one only
+        var seats = org.OwnerId == null ? null : (await _seats.ReadAsync(org.OwnerId, ct)).Seats;
+
         foreach (var orgUser in org.Users ?? Enumerable.Empty<OrganizationUser>())
         {
             var user = await _appContext.Users.FindAsync([orgUser.UserId], ct);
@@ -66,6 +75,7 @@ public sealed class OrganizationMembers
                 UserName = user.UserName,
                 Email = user.Email,
                 Permissions = orgUser.Permissions,
+                IsEditor = seats?.IsEditor(orgUser.UserId) ?? orgUser.Permissions > OrganizationPermissions.ReadOnly,
                 GrantedAt = orgUser.GrantedAt,
                 GrantedBy = grantedByUser?.UserName
             });
@@ -75,6 +85,9 @@ public sealed class OrganizationMembers
         // of members changes order between two calls (FR-ORG-26)
         return members.OrderBy(m => m.UserName, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    private async Task<bool> MayAddByNameAsync() =>
+        !_accounts.Value.OnlyAdministratorsAddByName(_identity.Value) || await _authManager.IsUserAdmin();
 
     // The organization (with its members) whose members the current user is about to change: it must
     // exist, the user must be allowed to manage its members, and the feature must be on. The access
@@ -87,17 +100,29 @@ public sealed class OrganizationMembers
         await _rights.RequireAdministratorAsync(org);
         var currentUser = await _authManager.GetRequiredCurrentUser();
 
-        if (!IsMemberManagementEnabled)
-            throw new ForbiddenException("Organization member management is disabled");
+        EnsureMemberManagement();
 
         return (org, currentUser);
     }
 
-    /// <summary>Adds a member (whoever may manage the members, while the feature is on).</summary>
+    private void EnsureMemberManagement()
+    {
+        if (!IsMemberManagementEnabled)
+            throw new ForbiddenException("Organization member management is disabled");
+    }
+
+    /// <summary>
+    /// Adds a member (whoever may manage the members, while the feature is on). Where people are invited by address
+    /// (<see cref="AccountOptions.OnlyAdministratorsAddByName"/>), only an administrator of the server adds by name:
+    /// a name tells who has an account, and a member must agree to join.
+    /// </summary>
     public async Task AddMember(string orgSlug, string userName, OrganizationPermissions permissions = OrganizationPermissions.ReadWrite,
         CancellationToken ct = default)
     {
         var (org, currentUser) = await GetOrganizationToManageMembers(orgSlug, ct);
+        if (!await MayAddByNameAsync())
+            throw new ForbiddenException("Only an administrator can add a member by user name: invite the person by e-mail");
+
         await _memberships.AddAsync(org, userName, permissions, currentUser, CancellationToken.None);
     }
 
@@ -115,4 +140,24 @@ public sealed class OrganizationMembers
         var (org, currentUser) = await GetOrganizationToManageMembers(orgSlug, ct);
         await _memberships.RemoveAsync(org, userName, currentUser, CancellationToken.None);
     }
+
+    /// <summary>
+    /// Removes <paramref name="userName"/> from every organization of <paramref name="owner"/>, who is the current user
+    /// (while the feature is on); nothing when the user is in none.
+    /// </summary>
+    /// <exception cref="NotFoundException">There is no such user.</exception>
+    public async Task RemoveFromOwnerAsync(User owner, string userName, CancellationToken ct = default)
+    {
+        EnsureMemberManagement();
+
+        var user = await _memberships.FindUserAsync(userName, ct);
+        if (user.Id == owner.Id)
+            throw new BadRequestException("Cannot remove the owner from the organization");
+
+        await _memberships.RemoveFromAllAsync(user, owner.Id, owner.RequiredUserName(), CancellationToken.None);
+    }
+
+    /// <summary>Removes <paramref name="user"/> from every organization: the deletion of the user.</summary>
+    public async Task RemoveFromAllAsync(User user) =>
+        await _memberships.RemoveFromAllAsync(user, ownerId: null, await _authManager.SafeGetCurrentUserName());
 }

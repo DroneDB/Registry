@@ -10,6 +10,7 @@ using Registry.Web.Services.Initialization;
 using Registry.Web.Services.Jobs;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.RemoteImport;
+using Registry.Web.Services.Teams;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.JobsConsole;
@@ -66,6 +67,8 @@ public static class SystemJobs
             new(SystemJobType.Cleanup, "Clean up the cache"),
         [Key(nameof(AbandonedShareBatchesService), nameof(AbandonedShareBatchesService.RollbackAbandonedAsync))] =
             new(SystemJobType.Cleanup, "Roll back abandoned share batches"),
+        [Key(nameof(TeamCleanupService), nameof(TeamCleanupService.CleanupAsync))] =
+            new(SystemJobType.Cleanup, "Remove old account log records"),
 
         [Key(nameof(JobIndexSyncService), nameof(JobIndexSyncService.SyncJobIndexStates))] =
             new(SystemJobType.Other, "Synchronize task states"),

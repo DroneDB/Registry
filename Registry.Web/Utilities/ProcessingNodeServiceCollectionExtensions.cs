@@ -95,6 +95,7 @@ public static class ProcessingNodeServiceCollectionExtensions
         services.AddScoped<ReconciliationDisk>();
         services.AddScoped<IndexReconciliationService>();
         services.AddScoped<AbandonedShareBatchesService>();
+        services.AddScoped<Services.Teams.TeamCleanupService>();
 
         // The receipts of uploads, in the registry database: received by the web host, deleted when old by the nightly
         // cleanup on whichever host runs it

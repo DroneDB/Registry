@@ -88,9 +88,10 @@ public sealed class RecurringJobsReaderTests
                 [RecurringJobIds.CheckUpdates] = ("enabled", "never"),
                 [RecurringJobIds.RecurringDatasetCleanup] = ("enabled", "skipped"),
                 [RecurringJobIds.CheckArtifactCompleteness] = ("enabled", "running"),
-                // Neither is in the storage, and neither is switched off
+                // None of these is in the storage, and none is switched off
                 [RecurringJobIds.RecoverIndexedJobPublications] = ("not-scheduled", "never"),
-                [RecurringJobIds.RollbackAbandonedShareBatches] = ("not-scheduled", "never")
+                [RecurringJobIds.RollbackAbandonedShareBatches] = ("not-scheduled", "never"),
+                [RecurringJobIds.CleanupTeamRecords] = ("not-scheduled", "never")
             }, ignoreOrder: true);
 
             var done = jobs.Single(j => j.Id == RecurringJobIds.ProcessPendingBuilds);

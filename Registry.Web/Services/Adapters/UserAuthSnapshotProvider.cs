@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
@@ -43,20 +45,41 @@ public class UserAuthSnapshotProvider : IUserAuthSnapshotProvider
         return snapshot;
     }
 
+    public async Task ReadNowAsync(IReadOnlyCollection<string> userIds)
+    {
+        // Three queries, however many users
+        var users = await _userManager.Users.AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id);
+        var admins = await IdsInRoleAsync(ApplicationDbContext.AdminRoleName);
+        var deactivated = await IdsInRoleAsync(ApplicationDbContext.DeactivatedRoleName);
+
+        foreach (var id in userIds)
+        {
+            var snapshot = users.TryGetValue(id, out var user)
+                ? Snapshot(user, admins.Contains(id), deactivated.Contains(id))
+                : UserAuthSnapshot.Missing;
+            _scope[id] = (_cache.GenerationOf(id), Task.FromResult(snapshot));
+        }
+    }
+
+    private async Task<HashSet<string>> IdsInRoleAsync(string role) =>
+        (await _userManager.GetUsersInRoleAsync(role)).Select(u => u.Id).ToHashSet();
+
     private async Task<UserAuthSnapshot> LoadAsync(string userId)
     {
         var user = await _userManager.FindByIdAsync(userId);
         if (user == null)
             return UserAuthSnapshot.Missing;
 
-        return new UserAuthSnapshot(
-            true,
-            user.UserName,
+        return Snapshot(user,
             await _userManager.IsInRoleAsync(user, ApplicationDbContext.AdminRoleName),
-            await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName),
-            user.SecurityStamp)
+            await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName));
+    }
+
+    private UserAuthSnapshot Snapshot(User user, bool isAdmin, bool isDeactivated) =>
+        new(true, user.UserName, isAdmin, isDeactivated, user.SecurityStamp)
         {
             Plan = AccountPlan.InForce(user.Metadata, _identity.ExternalAuthSendsPlans)
         };
-    }
 }

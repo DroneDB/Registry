@@ -1067,6 +1067,28 @@
       "roles": null
     }
   },
+  "Registry.Web.Models.DTO.ActivityDto": {
+    "full": {
+      "id": 1234567890123,
+      "at": "2026-10-21T07:31:17.123Z",
+      "actor": "Actor-text",
+      "action": "Action-text",
+      "target": "Target-text",
+      "organization": "Organization-text",
+      "oldValue": "OldValue-text",
+      "newValue": "NewValue-text"
+    },
+    "sparse": {
+      "id": 0,
+      "at": "0001-01-01T00:00:00Z",
+      "actor": null,
+      "action": null,
+      "target": null,
+      "organization": null,
+      "oldValue": null,
+      "newValue": null
+    }
+  },
   "Registry.Web.Models.DTO.AddActionDto": {
     "full": {
       "path": "path-text",
@@ -3038,6 +3060,37 @@
       "descriptionText": null
     }
   },
+  "Registry.Web.Models.DTO.InvitationDto": {
+    "full": {
+      "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+      "email": "Email-text",
+      "organization": {
+        "slug": "Slug-text",
+        "name": "Name-text"
+      },
+      "permissions": 1,
+      "invitedBy": "InvitedBy-text",
+      "createdAt": "2026-10-21T07:31:17.123Z",
+      "sentAt": "2026-10-21T07:31:17Z",
+      "expiresAt": "2026-10-21T07:31:17.123Z",
+      "state": "State-text",
+      "sendCount": 42,
+      "canSendAgainAt": "2026-10-21T07:31:17Z"
+    },
+    "sparse": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "email": null,
+      "organization": null,
+      "permissions": 0,
+      "invitedBy": null,
+      "createdAt": "0001-01-01T00:00:00Z",
+      "sentAt": null,
+      "expiresAt": "0001-01-01T00:00:00Z",
+      "state": null,
+      "sendCount": 0,
+      "canSendAgainAt": null
+    }
+  },
   "Registry.Web.Models.DTO.IsBatchReadyResult": {
     "full": {
       "isReady": true,
@@ -4768,6 +4821,7 @@
       "userName": "UserName-text",
       "email": "Email-text",
       "permissions": 1,
+      "isEditor": true,
       "grantedAt": "2026-10-21T07:31:17.123Z",
       "grantedBy": "GrantedBy-text"
     },
@@ -4775,6 +4829,7 @@
       "userName": null,
       "email": null,
       "permissions": 0,
+      "isEditor": false,
       "grantedAt": null,
       "grantedBy": null
     }
@@ -4884,6 +4939,16 @@
       "canAdmin": false,
       "canManageMembers": false,
       "isMember": false
+    }
+  },
+  "Registry.Web.Models.DTO.OrganizationRefDto": {
+    "full": {
+      "slug": "Slug-text",
+      "name": "Name-text"
+    },
+    "sparse": {
+      "slug": null,
+      "name": null
     }
   },
   "Registry.Web.Models.DTO.OrganizationReportSettingsDto": {
@@ -5000,6 +5065,18 @@
       "missingDependencies": null,
       "lastAttempt": "0001-01-01T00:00:00Z",
       "awaitingFiles": false
+    }
+  },
+  "Registry.Web.Models.DTO.PersonOrganizationDto": {
+    "full": {
+      "slug": "Slug-text",
+      "name": "Name-text",
+      "permissions": 1
+    },
+    "sparse": {
+      "slug": null,
+      "name": null,
+      "permissions": 0
     }
   },
   "Registry.Web.Models.DTO.PhotogrammetryItemDto": {
@@ -5726,6 +5803,20 @@
       "longRunning": false
     }
   },
+  "Registry.Web.Models.DTO.SeatLimitsDto": {
+    "full": {
+      "maxEditors": 42,
+      "maxViewers": 42,
+      "editors": 42,
+      "viewers": 42
+    },
+    "sparse": {
+      "maxEditors": null,
+      "maxViewers": null,
+      "editors": 0,
+      "viewers": 0
+    }
+  },
   "Registry.Web.Models.DTO.ShareInitDto": {
     "full": {
       "tag": "Tag-text",
@@ -6429,6 +6520,83 @@
     },
     "sparse": {
       "cleared": 0
+    }
+  },
+  "Registry.Web.Models.DTO.TeamDto": {
+    "full": {
+      "limits": {
+        "maxEditors": 42,
+        "maxViewers": 42,
+        "editors": 42,
+        "viewers": 42
+      },
+      "people": [
+        {
+          "userName": "UserName-text",
+          "email": "Email-text",
+          "isOwner": true,
+          "isEditor": true,
+          "organizations": [
+            {
+              "slug": "Slug-text",
+              "name": "Name-text",
+              "permissions": 1
+            }
+          ]
+        }
+      ],
+      "invitations": [
+        {
+          "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+          "email": "Email-text",
+          "organization": {
+            "slug": "Slug-text",
+            "name": "Name-text"
+          },
+          "permissions": 1,
+          "invitedBy": "InvitedBy-text",
+          "createdAt": "2026-10-21T07:31:17.123Z",
+          "sentAt": "2026-10-21T07:31:17.123Z",
+          "expiresAt": "2026-10-21T07:31:17.123Z",
+          "state": "State-text",
+          "sendCount": 42,
+          "canSendAgainAt": "2026-10-21T07:31:17.123Z"
+        }
+      ],
+      "organizations": [
+        {
+          "slug": "Slug-text",
+          "name": "Name-text"
+        }
+      ]
+    },
+    "sparse": {
+      "limits": null,
+      "people": null,
+      "invitations": null,
+      "organizations": null
+    }
+  },
+  "Registry.Web.Models.DTO.TeamPersonDto": {
+    "full": {
+      "userName": "UserName-text",
+      "email": "Email-text",
+      "isOwner": true,
+      "isEditor": true,
+      "organizations": [
+        {
+          "slug": "Slug-text",
+          "name": "Name-text",
+          "permissions": 1
+        }
+      ]
+    },
+    "sparse": {
+      "userName": null,
+      "email": null,
+      "isOwner": false,
+      "isEditor": false,
+      "organizations": null
     }
   },
   "Registry.Web.Models.DTO.TestEmailRequestDto": {

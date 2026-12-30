@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Registry.Common;
+using Registry.Web.Identity.Models;
 using Registry.Web.Models.DTO;
 
 namespace Registry.Web.Services.Ports;
@@ -41,6 +42,9 @@ public interface IOrganizationsManager
         bool deleteSourceOrganization = true, CancellationToken ct = default);
 
     #region Member Management
+
+    /// <summary>Removes <paramref name="user"/> from every organization: the deletion of the user.</summary>
+    Task RemoveFromAllAsync(User user);
 
     /// <summary>
     /// Gets all members of an organization
