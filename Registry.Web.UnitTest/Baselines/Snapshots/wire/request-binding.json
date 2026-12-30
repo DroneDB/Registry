@@ -150,6 +150,39 @@
       "version": 2
     }
   },
+  "hub-create-share-link": {
+    "type": "ShareLinkCreateDto",
+    "input": "{\"name\":\"Client\",\"password\":\"correct horse\",\"expiresAt\":\"2027-03-01T10:00:00.000Z\",\"hideDownloads\":true}",
+    "outcome": "bound",
+    "model": {
+      "name": "Client",
+      "password": "correct horse",
+      "expiresAt": "2027-03-01T10:00:00.000Z",
+      "hideDownloads": true
+    }
+  },
+  "hub-update-share-link": {
+    "type": "ShareLinkUpdateDto",
+    "input": "{\"name\":null,\"expiresAt\":null,\"hideDownloads\":false,\"version\":2,\"removePassword\":true}",
+    "outcome": "bound",
+    "model": {
+      "name": null,
+      "expiresAt": null,
+      "password": null,
+      "removePassword": true,
+      "hideDownloads": false,
+      "version": 2
+    }
+  },
+  "hub-open-share-link": {
+    "type": "ShareLinkOpenDto",
+    "input": "{\"token\":\"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z\",\"password\":\"correct horse\"}",
+    "outcome": "bound",
+    "model": {
+      "token": "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z",
+      "password": "correct horse"
+    }
+  },
   "hub-create-processing-node": {
     "type": "OrganizationNodeCreateDto",
     "input": "{\"title\":\"Studio box\",\"url\":\"https://10.0.0.7:3000\",\"token\":\"secret\",\"provider\":null}",

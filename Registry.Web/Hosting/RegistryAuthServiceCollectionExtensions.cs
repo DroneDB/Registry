@@ -17,6 +17,7 @@ using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
+using Registry.Web.Services.ShareLinks;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
 using Serilog.Core;
@@ -83,6 +84,8 @@ public static class RegistryAuthServiceCollectionExtensions
         services.AddScoped<RegistryJwtBearerEvents>();
         // A refused token is the handler's one line with its reason, without its other record that carries the stack
         services.AddSingleton<ILogEventFilter, BearerTokenRefusalLog>();
+        // The token of a share link never reaches the log
+        services.AddSingleton<ILogEventEnricher, ShareLinkTokenRedaction>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PresentedTokenAuthorizationHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, RegistryAuthorizationResultHandler>();
@@ -98,7 +101,9 @@ public static class RegistryAuthServiceCollectionExtensions
 
         services.AddSingleton<UserAuthSnapshotCache>();
         services.AddScoped<IUserAuthSnapshotProvider, UserAuthSnapshotProvider>();
+        services.AddScoped<AccessControls>();
         services.AddScoped<IAuthManager, AuthManager>();
+        AddShareLinks(services);
         // A request queues builds as its signed-in user (the job hosts' requester is the service)
         services.Replace(ServiceDescriptor.Scoped<Services.Builds.IBuildRequester, Services.Builds.CurrentUserBuildRequester>());
         services.AddScoped<IDatasetAccessResolver, DatasetAccessResolver>();
@@ -106,6 +111,18 @@ public static class RegistryAuthServiceCollectionExtensions
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();
 
         return services;
+    }
+
+    // The share links: their sessions (which the access rules ask), their management and their opening
+    private static void AddShareLinks(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ShareLinkCache>();
+        services.AddSingleton<ShareLinkGuessLimits>();
+        services.AddScoped<ShareLinkPasswords>();
+        services.AddScoped<IShareLinkSessions, ShareLinkSessions>();
+        services.AddScoped<ShareLinkManager>();
+        services.AddScoped<ShareLinkOpener>();
     }
 
     /// <summary>Identity's password, lockout and user name rules (<paramref name="policy"/> null: no password requirements).</summary>

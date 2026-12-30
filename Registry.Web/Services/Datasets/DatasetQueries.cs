@@ -28,6 +28,8 @@ public sealed record DatasetListState(IDatasetSummaryProvider Summaries, IDatase
 /// <summary>The datasets as their readers see them: the datasets of an organization listed to them, one dataset, its root entry, its stamp.</summary>
 public sealed class DatasetQueries
 {
+    private const string SharedLinkProperty = "sharedLink";
+
     private readonly IDatasetAccessResolver _access;
     private readonly IAuthManager _authManager;
     private readonly RegistryContext _context;
@@ -189,6 +191,13 @@ public sealed class DatasetQueries
         // Whether the dataset has a cover: its thumbnail is requested only then, so a dataset without one
         // logs no 404 in the browser console (FR-XC-10, FR-EXP-28)
         dto.Properties["hasThumbnail"] = JsonSerializer.SerializeToElement(CheckHasThumbnail(ddb), ApiJson.Options);
+
+        // Tells the Hub that the caller reads the dataset only through a share link. Only the server says so: a
+        // property of that name stored in the dataset is not it
+        dto.Properties.Remove(SharedLinkProperty);
+        if (await _authManager.GetSharedLinkAccess(dataset) is { } link)
+            dto.Properties[SharedLinkProperty] = JsonSerializer.SerializeToElement(
+                new SharedLinkDto { HideDownloads = link.HideDownloads, ExpiresAt = link.ExpiresAtUtc }, ApiJson.Options);
 
         return [dto];
     }

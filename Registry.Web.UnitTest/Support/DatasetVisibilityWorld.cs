@@ -130,7 +130,7 @@ public sealed class DatasetVisibilityWorld : IDisposable
             : new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, caller.Id)])) });
 
         // Rules only: no snapshot reuse between checks
-        return new AuthManager(_users.Object, http.Object, DdbManager.Object, Context,
+        return TestAuth.Manager(_users.Object, http.Object, DdbManager.Object, Context,
             NullLogger<AuthManager>.Instance, Cache.Object,
             new UserAuthSnapshotProvider(_users.Object, new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero)));
     }

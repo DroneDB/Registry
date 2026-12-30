@@ -42,6 +42,10 @@ GET /orgs/{orgSlug}/ds/{dsSlug}/ex -> none [open] @ DatasetsController.GetEx
 GET /orgs/{orgSlug}/ds/{dsSlug}/export -> none [open] @ RasterAnalysisController.ExportRaster
 POST /orgs/{orgSlug}/ds/{dsSlug}/import/url -> none [open] @ DatasetImportController.ImportUrl
 POST /orgs/{orgSlug}/ds/{dsSlug}/import/verify-url -> none [open] @ DatasetImportController.VerifyUrlImport
+GET /orgs/{orgSlug}/ds/{dsSlug}/links -> Authorize [authenticated] @ ShareLinksController.List
+POST /orgs/{orgSlug}/ds/{dsSlug}/links -> Authorize [authenticated] @ ShareLinksController.Create
+DELETE /orgs/{orgSlug}/ds/{dsSlug}/links/{id} -> Authorize [authenticated] @ ShareLinksController.Delete
+PUT /orgs/{orgSlug}/ds/{dsSlug}/links/{id} -> Authorize [authenticated] @ ShareLinksController.Update
 GET /orgs/{orgSlug}/ds/{dsSlug}/list -> none [open] @ ObjectsController.GetInfo
 POST /orgs/{orgSlug}/ds/{dsSlug}/list -> none [open] @ ObjectsController.GetInfoEx
 POST /orgs/{orgSlug}/ds/{dsSlug}/mask-borders -> none [open] @ RasterAnalysisController.MaskBorders
@@ -167,6 +171,7 @@ GET /scalar/{documentName?} -> none [open] @ HTTP: GET /scalar/{documentName?}
 POST /share/commit/{token} -> Authorize [authenticated] @ ShareController.Commit
 GET /share/info/{token} -> Authorize [authenticated] @ ShareController.Info
 POST /share/init -> Authorize [authenticated] @ ShareController.Init
+POST /share/links/open -> AllowAnonymous [anonymous] @ ShareLinksController.Open
 POST /share/rollback/{token} -> Authorize [authenticated] @ ShareController.Rollback
 POST /share/upload-chunk/{token} -> Authorize [authenticated] @ ShareController.UploadChunked
 POST /share/upload/{token} -> Authorize [authenticated] @ ShareController.Upload

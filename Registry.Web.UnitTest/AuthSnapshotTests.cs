@@ -96,7 +96,7 @@ public class AuthSnapshotTests
                 User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, current.Id)]))
             });
 
-        return new AuthManager(_users.Object, http.Object, Mock.Of<IDdbManager>(), new Mock<RegistryContext>().Object,
+        return TestAuth.Manager(_users.Object, http.Object, Mock.Of<IDdbManager>(), new Mock<RegistryContext>().Object,
             Mock.Of<ILogger<AuthManager>>(), _cache.Object, new UserAuthSnapshotProvider(_users.Object, _snapshots));
     }
 
@@ -227,6 +227,12 @@ public class AuthSnapshotTests
         await loadStarted.Task;
 
         _snapshots.Invalidate(_member.Id); // role change committed meanwhile
+
+        // A reader that comes now does not wait for the load that read before the change
+        var afterTheChange = _snapshots.GetOrLoadAsync(_member.Id, () => Task.FromResult(fresh));
+        afterTheChange.IsCompleted.ShouldBeTrue();
+        (await afterTheChange).ShouldBe(fresh);
+
         releaseLoad.SetResult();
         (await racing).ShouldBe(stale);
 
@@ -239,7 +245,7 @@ public class AuthSnapshotTests
     {
         var stale = new UserAuthSnapshot(true, "member", true, false);
         var fresh = new UserAuthSnapshot(true, "member", false, false);
-        var cache = new WriteHookedCache(new MemoryCache(new MemoryCacheOptions()));
+        var cache = new HookedCache(new MemoryCache(new MemoryCacheOptions()));
         _snapshots = new UserAuthSnapshotCache(cache, TimeSpan.FromMinutes(5));
         // The role removal commits after the load checked the generation, before its write reaches the cache
         cache.BeforeWrite = () =>
@@ -254,10 +260,76 @@ public class AuthSnapshotTests
         next.ShouldBe(fresh);
     }
 
-    // A memory cache that runs an action before each write (an entry is created, then committed when disposed)
-    private sealed class WriteHookedCache(IMemoryCache inner) : IMemoryCache
+    [TestCase(null, 1)]
+    [TestCase(typeof(TimeoutException), 1)]
+    [TestCase(typeof(OperationCanceledException), 2)] // the request that loaded was aborted: one of the others loads
+    public async Task ConcurrentReaders_ShareOneLoad_WhoseFailureIsNotKept(Type? failure, int expectedLoads)
+    {
+        var snapshot = new UserAuthSnapshot(true, "member", false, false);
+        var loads = 0;
+        var release = new TaskCompletionSource();
+
+        // Only the first load fails
+        async Task<UserAuthSnapshot> Load()
+        {
+            var first = Interlocked.Increment(ref loads) == 1;
+            await release.Task;
+            return first && failure != null ? throw (Exception)Activator.CreateInstance(failure)! : snapshot;
+        }
+
+        // Each call returns when it waits: for its load, or for the one of the first reader
+        var readers = Enumerable.Range(0, 20).Select(_ => _snapshots.GetOrLoadAsync(_member.Id, Load)).ToList();
+        loads.ShouldBe(1);
+        release.SetResult();
+
+        for (var i = 0; i < readers.Count; i++)
+        {
+            if (failure == typeof(TimeoutException))
+                await Should.ThrowAsync<TimeoutException>(readers[i]);
+            else if (failure != null && i == 0)
+                await Should.ThrowAsync<OperationCanceledException>(readers[i]);
+            else
+                (await readers[i]).ShouldBe(snapshot);
+        }
+
+        loads.ShouldBe(expectedLoads);
+
+        // The record is kept, a failure is not
+        (await _snapshots.GetOrLoadAsync(_member.Id, Load)).ShouldBe(snapshot);
+        loads.ShouldBe(failure == typeof(TimeoutException) ? 2 : expectedLoads);
+    }
+
+    [Test]
+    public async Task ALoadThatEndsAfterTheMissOfAnotherReader_IsNotRepeated()
+    {
+        var snapshot = new UserAuthSnapshot(true, "member", false, false);
+        var cache = new HookedCache(new MemoryCache(new MemoryCacheOptions()));
+        _snapshots = new UserAuthSnapshotCache(cache, TimeSpan.FromMinutes(5));
+        var loads = 0;
+        Task<UserAuthSnapshot> Load()
+        {
+            loads++;
+            return Task.FromResult(snapshot);
+        }
+
+        // The whole read of another request, between the miss of this one and its load
+        cache.AfterMiss = () =>
+        {
+            cache.AfterMiss = null;
+            _snapshots.GetOrLoadAsync(_member.Id, Load).IsCompletedSuccessfully.ShouldBeTrue();
+        };
+
+        (await _snapshots.GetOrLoadAsync(_member.Id, Load)).ShouldBe(snapshot);
+
+        loads.ShouldBe(1);
+    }
+
+    // A memory cache that runs an action before each write (an entry is created, then committed when disposed) and
+    // after each read that finds nothing
+    private sealed class HookedCache(IMemoryCache inner) : IMemoryCache
     {
         public Action? BeforeWrite { get; set; }
+        public Action? AfterMiss { get; set; }
 
         public ICacheEntry CreateEntry(object key)
         {
@@ -265,7 +337,15 @@ public class AuthSnapshotTests
             return inner.CreateEntry(key);
         }
 
-        public bool TryGetValue(object key, out object? value) => inner.TryGetValue(key, out value);
+        public bool TryGetValue(object key, out object? value)
+        {
+            if (inner.TryGetValue(key, out value))
+                return true;
+
+            AfterMiss?.Invoke();
+            return false;
+        }
+
         public void Remove(object key) => inner.Remove(key);
         public void Dispose() => inner.Dispose();
     }

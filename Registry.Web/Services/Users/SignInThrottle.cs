@@ -13,7 +13,8 @@ namespace Registry.Web.Services.Users;
 /// <c>POST /users/authenticate</c> counts every attempt (<see cref="CountAttempt"/>); HTTP Basic, which OGC clients send
 /// with every request, asks first (<see cref="EnsureAllowed"/>) and counts only the credentials that fail, so a client
 /// with the right password is never limited. Its refusal reads as the lockout of a user name does
-/// (<see cref="TooManyRequestsException.SignInAttempts"/>): one message, with the wait.
+/// (<see cref="TooManyRequestsException.SignInAttempts"/>): one message, with the wait. The password of a share link
+/// counts in the same attempts of the address, with a message of its own.
 /// </summary>
 public sealed class SignInThrottle : IDisposable
 {
@@ -35,14 +36,20 @@ public sealed class SignInThrottle : IDisposable
     }
 
     /// <summary>Refuses the request when its address has used up its attempts of this minute; consumes nothing.</summary>
+    /// <param name="context">The request.</param>
+    /// <param name="refusal">The refusal for the seconds to wait, when it is not the one of a sign-in.</param>
     /// <exception cref="TooManyRequestsException">The attempts of this minute are spent.</exception>
-    public void EnsureAllowed(HttpContext context) => Acquire(context, 0);
+    public void EnsureAllowed(HttpContext context, Func<int, TooManyRequestsException>? refusal = null) =>
+        Acquire(context, 0, refusal);
 
     /// <summary>Counts one attempt of the address of the request.</summary>
+    /// <param name="context">The request.</param>
+    /// <param name="refusal">The refusal for the seconds to wait, when it is not the one of a sign-in.</param>
     /// <exception cref="TooManyRequestsException">The attempts of this minute are spent.</exception>
-    public void CountAttempt(HttpContext context) => Acquire(context, 1);
+    public void CountAttempt(HttpContext context, Func<int, TooManyRequestsException>? refusal = null) =>
+        Acquire(context, 1, refusal);
 
-    private void Acquire(HttpContext context, int permits)
+    private void Acquire(HttpContext context, int permits, Func<int, TooManyRequestsException>? refusal)
     {
         using var lease = _limiter.AttemptAcquire(_clientIps.AnonymousKey(context), permits);
         if (lease.IsAcquired)
@@ -51,7 +58,7 @@ public sealed class SignInThrottle : IDisposable
         var retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait)
             ? Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))
             : 60;
-        throw TooManyRequestsException.SignInAttempts(retryAfter);
+        throw (refusal ?? TooManyRequestsException.SignInAttempts)(retryAfter);
     }
 
     public void Dispose() => _limiter.Dispose();

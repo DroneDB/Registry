@@ -45,6 +45,13 @@ public class TooManyRequestsException : RegistryException
     }
 
     /// <summary>
+    /// The refusal of the password of a share link over a limit: the attempts of the client address or those of the
+    /// link. One text for both, with the wait, as <c>Retry-After</c> says it.
+    /// </summary>
+    public static TooManyRequestsException IncorrectLinkPasswords(int retryAfterSeconds) =>
+        new($"Too many incorrect passwords, try again in {WaitText(retryAfterSeconds)}", retryAfterSeconds);
+
+    /// <summary>
     /// A wait as a person reads it: whole seconds under a minute ("45 seconds", "1 second"), whole minutes from a
     /// minute on, rounded up so the text never promises less than <c>Retry-After</c> ("5 minutes" for 300 or 299).
     /// </summary>

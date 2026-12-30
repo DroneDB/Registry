@@ -18,6 +18,8 @@ public class CompressionPolicyTests
     [TestCase("/orgs/acme/ds/survey/push/init", true)]
     [TestCase("/orgs/acme/ds/survey/batches", true)]
     [TestCase("/sys/cleanupbatches", true)]
+    [TestCase("/orgs/acme/ds/survey/links", true)]
+    [TestCase("/orgs/acme/ds/survey/links/0f8fad5b-d9cb-469f-a165-70867728950e", true)]
     [TestCase("/users/storage", false)]
     [TestCase("/users", false)]
     [TestCase("/orgs/acme/ds/survey/list", false)]
