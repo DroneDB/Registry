@@ -1,4 +1,18 @@
 {
+  "user-plan": {
+    "type": "UserPlanRequestDto",
+    "input": "{\"plan\":{\"active\":true,\"name\":\"Studio\",\"maxEditors\":1,\"maxViewers\":null},\"maxStorageMB\":1048576}",
+    "outcome": "bound",
+    "model": {
+      "plan": {
+        "active": true,
+        "name": "Studio",
+        "maxEditors": 1,
+        "maxViewers": null
+      },
+      "maxStorageMB": 1048576
+    }
+  },
   "hub-create-user": {
     "type": "CreateUserRequest",
     "input": "{\"userName\":\"alice\",\"email\":\"alice@example.com\",\"password\":\"Secret123!\",\"roles\":[\"admin\"]}",

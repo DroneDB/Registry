@@ -61,6 +61,7 @@ public enum ConfigurationSection
     PasswordPolicy,
     HubOptions,
     OrgManagement,
+    Sites,
     Thumbnails,
     ExportZip,
     Ldap,

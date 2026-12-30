@@ -4,6 +4,7 @@ using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Registry.Ports;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Adapters;
 using Registry.Common;
 using Registry.Web.Data;

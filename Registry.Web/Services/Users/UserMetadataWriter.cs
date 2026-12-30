@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using Registry.Web.Identity;
+using Registry.Web.Identity.Models;
+using Registry.Web.Models;
+using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Caching;
+using Registry.Web.Services.Objects;
+using Registry.Web.Utilities.Auth;
+
+namespace Registry.Web.Services.Users;
+
+/// <summary>
+/// The one writer of <see cref="User.Metadata"/>, which holds the plan and the storage quota: a write is made with the
+/// user's lock held (<see cref="LockAsync"/>) and applies to the next request of this process (<see cref="SaveAsync"/>).
+/// </summary>
+public sealed class UserMetadataWriter
+{
+    // One per process: the sign-in, the plan and the metadata of an administrator replace parts of one column
+    private static readonly KeyedAsyncLock Writes = new();
+
+    private readonly ApplicationDbContext _context;
+    private readonly UserAuthSnapshotCache _snapshots;
+    private readonly IDatasetListingInvalidator _listings;
+
+    public UserMetadataWriter(ApplicationDbContext context, UserAuthSnapshotCache snapshots,
+        IDatasetListingInvalidator listings)
+    {
+        _context = context;
+        _snapshots = snapshots;
+        _listings = listings;
+    }
+
+    /// <summary>
+    /// Holds the metadata of <paramref name="user"/> for a read and the write that follows it, and reads the user again
+    /// as stored. Not reentrant: hold it around one write, and do not call another writer of the same user inside.
+    /// </summary>
+    /// <returns>The lease; disposing it releases the lock.</returns>
+    public async Task<IDisposable> LockAsync(User user, CancellationToken ct = default)
+    {
+        var lease = await Writes.AcquireAsync([user.Id], ct);
+        try
+        {
+            var entry = _context.Entry(user);
+            if (entry.State != EntityState.Detached)
+                await entry.ReloadAsync(ct);
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Saves <paramref name="user"/>, whose metadata was <paramref name="previous"/>, and drops what was decided from the
+    /// old one: the authorization snapshot of the user and, when the plan changed, the dataset listings.
+    /// </summary>
+    public async Task SaveAsync(User user, Dictionary<string, object> previous)
+    {
+        await _context.SaveChangesAsync();
+        _snapshots.Invalidate(user.Id);
+
+        if (AccountPlan.Stored(previous) != AccountPlan.Stored(user.Metadata))
+            await _listings.AccessChangedAsync();
+    }
+
+    /// <summary>
+    /// Saves a change of the user row that no call of Identity makes (an address, the role list): every column is
+    /// written, and the authorization snapshot dropped.
+    /// </summary>
+    public Task SaveUserAsync(User user)
+    {
+        _context.Entry(user).State = EntityState.Modified;
+        return SaveAsync(user, user.Metadata);
+    }
+}

@@ -70,8 +70,7 @@ public sealed class ShareLinkSessions : IShareLinkSessions
             ShareLinkState.IsEnded(link.ExpiresAtUtc, now))
             return null;
 
-        var ownerId = dataset.Organization.OwnerId;
-        return ownerId != null && (await _snapshots.GetAsync(ownerId)).IsActive ? link : null;
+        return await _snapshots.HasServiceAsync(dataset.Organization.OwnerId) ? link : null;
     }
 
     public void Start(DatasetShareLink link)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
@@ -13,6 +14,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using Microsoft.Extensions.Caching.Memory;
+using Registry.Common;
+using Registry.Web.Data;
+using Registry.Web.Data.Models;
+using Registry.Web.Exceptions;
+using Registry.Web.Models;
+using Registry.Web.Models.DTO;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
@@ -21,6 +30,7 @@ using Registry.Web.Services.Ports;
 using Registry.Web.Services.Users;
 using Registry.Web.Test.Support;
 using Shouldly;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Test;
 
@@ -40,6 +50,11 @@ public class ExternalSignInEmailTests
     private UserProvisioning _provisioning = null!;
     private UserManager<User> _users = null!;
     private RoleManager<IdentityRole> _roles = null!;
+    private TestDb<RegistryContext> _registryDb = null!;
+    private RegistryContext _registry = null!;
+    private Mock<IOrganizationsManager> _organizations = null!;
+    private UserAuthSnapshotCache _snapshots = null!;
+    private MemoryCache _memory = null!;
 
     [SetUp]
     public void SetUp()
@@ -53,11 +68,20 @@ public class ExternalSignInEmailTests
             NullLogger<UserManager<User>>.Instance);
         _roles = new RoleManager<IdentityRole>(new RoleStore<IdentityRole>(_context), [], normalizer,
             new IdentityErrorDescriber(), NullLogger<RoleManager<IdentityRole>>.Instance);
+        _registryDb = TestDb.Create<RegistryContext>();
+        _registry = _registryDb.NewContext();
+        // Long-lived, as on a server: a write must drop what was cached
+        _memory = new MemoryCache(new MemoryCacheOptions());
+        _snapshots = new UserAuthSnapshotCache(_memory, TimeSpan.FromMinutes(5));
+        _organizations = new Mock<IOrganizationsManager>();
+        _organizations.Setup(o => o.AddUserDefaultAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string ownerId, string name, CancellationToken _) => AddOrganizationAsync(name, ownerId));
         var policy = new Mock<IPasswordPolicyValidator>();
         policy.Setup(p => p.Validate(It.IsAny<string?>())).Returns(PasswordValidationResult.Success());
-        _provisioning = new UserProvisioning(_users, _roles, _context, policy.Object,
+        _provisioning = new UserProvisioning(_users, _roles, policy.Object,
             new NewUserOrganization(TestSettings.Options<AccountOptions>(TestSettings.Mutable()),
-                new Mock<IOrganizationsManager>().Object), NullLogger<UserProvisioning>.Instance);
+                _organizations.Object), TestAuth.MetadataWriter(_context, _snapshots),
+            NullLogger<UserProvisioning>.Instance);
     }
 
     [TearDown]
@@ -67,6 +91,9 @@ public class ExternalSignInEmailTests
         _roles.Dispose();
         _context.Dispose();
         _db.Dispose();
+        _registry.Dispose();
+        _registryDb.Dispose();
+        _memory.Dispose();
     }
 
     private async Task<User> AddUserAsync(string userName, string? email = null)
@@ -76,12 +103,41 @@ public class ExternalSignInEmailTests
         return user;
     }
 
-    private UserSessions Sessions(LoginService service, bool acceptsEmail, ILogger<RemoteLoginManager>? log = null)
+    private async Task<OrganizationDto> AddOrganizationAsync(string slug, string? ownerId, params string[] members)
+    {
+        _registry.Organizations.Add(new Organization
+        {
+            Slug = slug, Name = slug, OwnerId = ownerId, CreationDate = DateTime.UtcNow,
+            Users = [.. members.Select(id => new OrganizationUser { UserId = id, OrganizationSlug = slug })]
+        });
+        await _registry.SaveChangesAsync();
+        return new OrganizationDto { Slug = slug };
+    }
+
+    private UserPlans Plans(bool sendsPlans, bool invitations = false)
+    {
+        var identity = TestAuth.Identity(sendsPlans);
+        var accounts = Microsoft.Extensions.Options.Options.Create(new AccountOptions
+        {
+            EnableInvitations = invitations
+        });
+        return new UserPlans(_registry, new NewUserOrganization(accounts, _organizations.Object),
+            TestAuth.MetadataWriter(_context, _snapshots), TestAuth.Snapshots(_users, _snapshots, sendsPlans),
+            identity, accounts, NullLogger<UserPlans>.Instance);
+    }
+
+    private UserPlanUpdates PlanUpdates(bool sendsPlans) =>
+        new(_users, Plans(sendsPlans), TestAuth.MetadataWriter(_context, _snapshots), TestAuth.Identity(sendsPlans),
+            NullLogger<UserPlanUpdates>.Instance);
+
+    private UserSessions Sessions(LoginService service, bool acceptsEmail, ILogger<RemoteLoginManager>? log = null,
+        bool sendsPlans = false, bool invitations = false)
     {
         var settings = TestSettings.Mutable();
         settings.Value = new AppSettings
         {
             ExternalAuthUrl = "https://login.example/auth", ExternalAuthAcceptsEmail = acceptsEmail,
+            ExternalAuthSendsPlans = sendsPlans,
             Secret = new string('s', 64), TokenExpirationInDays = 1
         };
         var identity = TestSettings.Options<IdentityProviderOptions>(settings);
@@ -89,7 +145,7 @@ public class ExternalSignInEmailTests
             new RemoteLoginManager(log ?? NullLogger<RemoteLoginManager>.Instance, identity, service),
             _users, _provisioning,
             new JwtTokenIssuer(TestSettings.Options<AuthTokenOptions>(settings), _users, TimeProvider.System),
-            new Mock<IAuthManager>().Object, identity, NullLogger<UserSessions>.Instance);
+            new Mock<IAuthManager>().Object, Plans(sendsPlans, invitations), NullLogger<UserSessions>.Instance);
     }
 
     private static IEnumerable<TestCaseData> Addresses()
@@ -126,7 +182,7 @@ public class ExternalSignInEmailTests
 
     [Test]
     public async Task ASignInThroughTheLoginService_StoresItsAddress_AndTheLogDoesNotHaveIt([Values] bool withToken,
-        [Values] bool acceptsEmail)
+        [Values] bool acceptsEmail, [Values] bool sendsPlans)
     {
         await AddUserAsync("jane");
         // Where addresses are accepted, a password sign-in types one, and the service says that it matched it
@@ -134,7 +190,7 @@ public class ExternalSignInEmailTests
         var service = new LoginService("""{"username":"jane","email":"jane@example.com","maxStorageMB":1024,"roles":[]""" +
                                        (byEmail ? ""","matchedBy":"email"}""" : "}"));
         var log = new RecordingLogger<RemoteLoginManager>();
-        var sessions = Sessions(service, acceptsEmail, log);
+        var sessions = Sessions(service, acceptsEmail, log, sendsPlans);
 
         var session = withToken
             ? await sessions.Authenticate("a-token")
@@ -149,6 +205,8 @@ public class ExternalSignInEmailTests
         service.Form.ContainsKey("acceptEmail").ShouldBe(byEmail);
         if (byEmail)
             service.Form["acceptEmail"].ShouldBe("1");
+        // Only a service that sends plans is asked to answer for an account without one
+        service.Form.ContainsKey("acceptNoPlan").ShouldBe(sendsPlans);
     }
 
     private static IEnumerable<TestCaseData> PasswordSignIns()
@@ -220,6 +278,149 @@ public class ExternalSignInEmailTests
         var mike = check.Users.Single(user => user.UserName == "mike1");
         mike.Email.ShouldBe("mike@example.com");
         check.UserRoles.Count(role => role.UserId == mike.Id).ShouldBe(1);
+    }
+
+    // ---- Plans ----
+
+    private const string Studio =
+        """{"active":true,"trial":false,"name":"Studio","maxEditors":1,"maxViewers":20,"branding":true,"subdomain":false,"poweredBy":true}""";
+
+    private const string Basic = """{"active":true,"name":"Basic","maxEditors":1,"maxViewers":0}""";
+    private const string NoPlan = """{"active":false}""";
+
+    private static string Answer(string? plan, string roles = "[]") =>
+        "{\"username\":\"jane\",\"maxStorageMB\":1024,\"roles\":" + roles + (plan == null ? "" : ",\"plan\":" + plan) + "}";
+
+    private async Task<User> AddUserWithPlanAsync(string userName, string? plan)
+    {
+        var user = await AddUserAsync(userName);
+        if (plan != null)
+            await _provisioning.SyncFromProviderAsync(user, Metadata(plan), managesProfile: false);
+        return user;
+    }
+
+    private static Dictionary<string, object> Metadata(string plan)
+    {
+        using var document = JsonDocument.Parse(plan);
+        return new Dictionary<string, object> { ["plan"] = PlainValue.From(document.RootElement)! };
+    }
+
+    private PlanState StoredPlan(string userName)
+    {
+        using var check = _db.NewContext();
+        return AccountPlan.Stored(check.Users.Single(u => u.UserName == userName).Metadata).State;
+    }
+
+    /// <summary>What jane is before the sign-in.</summary>
+    public enum Before
+    {
+        Unknown,
+        Stored,
+        MemberOfATeam,
+        MemberOfNoTeam,
+        Administrator,
+        OwnsAnOrganization
+    }
+
+    // The plan of the answer, what jane is, whether she gets a session, the plan stored afterwards (null: no user) and
+    // the number of organizations made for her
+    [TestCase(NoPlan, Before.Unknown, false, null, 0, TestName = "No plan, unknown user: refused, nobody is created")]
+    [TestCase(NoPlan, Before.Stored, false, PlanState.Active, 0, TestName = "No plan, no team: refused, the stored plan stays")]
+    [TestCase(NoPlan, Before.MemberOfNoTeam, false, PlanState.Active, 0, TestName = "No plan, the owner has no team: refused")]
+    [TestCase(NoPlan, Before.MemberOfATeam, true, PlanState.None, 0, TestName = "No plan, member of a team: a guest without organization")]
+    [TestCase(NoPlan, Before.Administrator, true, PlanState.None, 0, TestName = "No plan, administrator by the stored role: signs in")]
+    [TestCase(Studio, Before.Unknown, true, PlanState.Active, 1, TestName = "A plan, unknown user: created with an organization")]
+    [TestCase(Studio, Before.Stored, true, PlanState.Active, 1, TestName = "A plan, no own organization: one is made")]
+    [TestCase(Studio, Before.OwnsAnOrganization, true, PlanState.Active, 0, TestName = "A plan and an own organization: none is made")]
+    [TestCase(null, Before.Unknown, true, PlanState.Unknown, 1, TestName = "No plan information, unknown user: as before")]
+    public async Task ASignInWithPlans(string? plan, Before before, bool signsIn, PlanState? stored, int organizations)
+    {
+        if (before != Before.Unknown)
+        {
+            var jane = await AddUserWithPlanAsync("jane", before == Before.Administrator ? null : Basic);
+            var owner = await AddUserWithPlanAsync("owner", before == Before.MemberOfNoTeam ? Basic : Studio);
+            if (before is Before.MemberOfATeam or Before.MemberOfNoTeam)
+                await AddOrganizationAsync("shared", owner.Id, jane.Id);
+            if (before == Before.OwnsAnOrganization)
+                await AddOrganizationAsync("jane", jane.Id);
+            if (before == Before.Administrator)
+            {
+                await _roles.CreateAsync(new IdentityRole(ApplicationDbContext.AdminRoleName));
+                await _users.AddToRoleAsync(jane, ApplicationDbContext.AdminRoleName);
+            }
+        }
+
+        // A list of roles in the answer replaces the stored ones, so the stored administrator is one who sends none
+        var answer = before == Before.Administrator ? Answer(plan, "null") : Answer(plan);
+        var sessions = Sessions(new LoginService(answer), acceptsEmail: false, sendsPlans: true, invitations: true);
+
+        if (signsIn)
+            (await sessions.Authenticate("jane", "secret")).ShouldNotBeNull();
+        else
+            (await Should.ThrowAsync<NoActivePlanException>(() => sessions.Authenticate("jane", "secret")))
+                .Message.ShouldContain("not in any team");
+
+        using var check = _db.NewContext();
+        check.Users.Any(u => u.UserName == "jane").ShouldBe(stored != null);
+        if (stored != null)
+            StoredPlan("jane").ShouldBe(stored.Value);
+        _organizations.Verify(o => o.AddUserDefaultAsync(It.IsAny<string>(), "jane", It.IsAny<CancellationToken>()),
+            Times.Exactly(organizations));
+    }
+
+    [Test]
+    public async Task TheAdministratorRoleOfTheAnswer_IsReadBeforeThePlanRefusesTheSignIn()
+    {
+        var sessions = Sessions(new LoginService(Answer(NoPlan, "[\"admin\"]")), acceptsEmail: false, sendsPlans: true);
+        await _roles.CreateAsync(new IdentityRole(ApplicationDbContext.AdminRoleName));
+
+        (await sessions.Authenticate("jane", "secret")).ShouldNotBeNull();
+
+        _organizations.Verify(o => o.AddUserDefaultAsync(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public async Task APlanForAGuest_IsSeenAtOnce_AndMakesTheOrganizationOnce([Values] bool withToken)
+    {
+        var jane = await AddUserWithPlanAsync("jane", NoPlan);
+        var accounts = TestAuth.Snapshots(_users, _snapshots, sendsPlans: true);
+        (await accounts.GetAsync(jane.Id)).IsGuest.ShouldBeTrue();
+        using var plan = JsonDocument.Parse(Studio);
+        using var quota = JsonDocument.Parse("2048");
+
+        await PlanUpdates(sendsPlans: true).SetAsync("jane", plan.RootElement, withToken ? quota.RootElement : default);
+        // The website repeats what it sent, after jane deleted the organization
+        _registry.Organizations.RemoveRange(_registry.Organizations);
+        await _registry.SaveChangesAsync();
+        await PlanUpdates(sendsPlans: true).SetAsync("jane", plan.RootElement, default);
+
+        (await accounts.GetAsync(jane.Id)).HasTeam.ShouldBeTrue();
+        _organizations.Verify(o => o.AddUserDefaultAsync(jane.Id, "jane", It.IsAny<CancellationToken>()), Times.Once);
+        using var check = _db.NewContext();
+        check.Users.Single().Metadata.GetValueOrDefault("maxStorageMB").ShouldBe(withToken ? 2048L : null);
+    }
+
+    [TestCase(false, "jane", Studio, "1", typeof(NotFoundException), "not enabled")]
+    [TestCase(true, "nobody", Studio, "1", typeof(NotFoundException), "User 'nobody' does not exist")]
+    [TestCase(true, "jane", "\"Studio\"", "1", typeof(InvalidFieldException), "plan")]
+    [TestCase(true, "jane", """{"active":"yes"}""", "1", typeof(InvalidFieldException), "plan")]
+    [TestCase(true, "jane", Studio, "-1", typeof(InvalidFieldException), "storage quota")]
+    public async Task APlanThatIsNotTaken_ChangesNothing(bool sendsPlans, string userName, string plan, string quota,
+        Type refusal, string message)
+    {
+        await AddUserWithPlanAsync("jane", Basic);
+        using var planDocument = JsonDocument.Parse(plan);
+        using var quotaDocument = JsonDocument.Parse(quota);
+
+        var error = await Should.ThrowAsync<Exception>(() =>
+            PlanUpdates(sendsPlans).SetAsync(userName, planDocument.RootElement, quotaDocument.RootElement));
+
+        error.ShouldBeOfType(refusal);
+        error.Message.ShouldContain(message);
+        using var check = _db.NewContext();
+        check.Users.Single().Metadata.Keys.ShouldBe(["plan"]);
+        StoredPlan("jane").ShouldBe(PlanState.Active);
     }
 
     /// <summary>A login service that gives every request the same answer, or fails it, and records what it was sent.</summary>

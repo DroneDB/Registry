@@ -89,7 +89,7 @@ public class DatasetAccessControl : AccessControlBase
         if (userId == null)
         {
             // Anonymous users can access only public or unlisted datasets with Read access,
-            // and only while the owner is not deactivated
+            // and only while the owner has service
             if (capability != Capability.Read || !isPublicOrUnlisted) return false;
 
             return await IsOwnerActive(org.OwnerId);
@@ -108,25 +108,25 @@ public class DatasetAccessControl : AccessControlBase
             return true;
         }
 
-        // Owner privileges
+        // Owner privileges: the owner can access and modify the datasets while the account has service
         if (org.OwnerId == userId)
-        {
-            // Owner can access and modify datasets
-            return true;
-        }
+            return user.HasService;
 
         if (org.Users == null)
             await Context.Entry(org).Collection(o => o.Users).LoadAsync();
 
-        // Organization member access
+        // Organization member access, which counts only while the owner has a team
         var orgUser = org.Users?.FirstOrDefault(u => u.UserId == userId);
-        if (orgUser == null)
+        var level = await Snapshots.PermissionsAsync(org.OwnerId, userId, orgUser?.Permissions);
+        if (level == null)
         {
-            // Non-organization members can only read public or unlisted datasets
-            return capability == Capability.Read && isPublicOrUnlisted;
+            // Non-organization members can only read public or unlisted datasets, of an owner who has service (the
+            // public organization has no owner)
+            return capability == Capability.Read && isPublicOrUnlisted &&
+                   (org.OwnerId == null || await IsOwnerActive(org.OwnerId));
         }
 
         // Check permission level against requested capability
-        return capability.IsGrantedBy(orgUser.Permissions);
+        return capability.IsGrantedBy(level.Value);
     }
 }

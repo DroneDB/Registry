@@ -286,6 +286,7 @@ namespace Registry.Web.Utilities;
 [JsonSerializable(typeof(UserActivityDto))]
 [JsonSerializable(typeof(UserDetailDto))]
 [JsonSerializable(typeof(UserDto))]
+[JsonSerializable(typeof(UserPlanRequestDto))]
 [JsonSerializable(typeof(UserOrganizationMembershipDto))]
 [JsonSerializable(typeof(UserStorageInfo))]
 [JsonSerializable(typeof(VerifyImportRequestDto))]

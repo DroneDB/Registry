@@ -6,6 +6,10 @@
   "bodyKind": "json",
   "body": {
     "organizationMemberManagement": false,
+    "invitations": false,
+    "addMemberByName": "managers",
+    "branding": false,
+    "siteDomain": null,
     "userManagement": true,
     "emailSignIn": false,
     "storageLimiter": false,

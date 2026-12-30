@@ -3,18 +3,17 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models;
-using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Users;
 
-/// <summary>Sign-in: the credentials or the external token are checked by the login provider, the user is provisioned on a first login, a deactivated user is refused, a JWT is issued.</summary>
+/// <summary>Sign-in: the credentials or the external token are checked by the login provider, an account without a plan and without a team is refused, the user is provisioned on a first login, a deactivated user is refused, a JWT is issued.</summary>
 public interface IUserSessions
 {
     /// <summary>
@@ -38,17 +37,17 @@ public sealed class UserSessions : IUserSessions
     private readonly UserProvisioning _provisioning;
     private readonly JwtTokenIssuer _tokens;
     private readonly IAuthManager _authManager;
-    private readonly IdentityProviderOptions _identity;
     private readonly ILogger<UserSessions> _logger;
+    private readonly UserPlans _plans;
 
-    public UserSessions(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, JwtTokenIssuer tokens, IAuthManager authManager, IOptions<IdentityProviderOptions> identity, ILogger<UserSessions> logger)
+    public UserSessions(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, JwtTokenIssuer tokens, IAuthManager authManager, UserPlans plans, ILogger<UserSessions> logger)
     {
+        _plans = plans;
         _loginManager = loginManager;
         _userManager = userManager;
         _provisioning = provisioning;
         _tokens = tokens;
         _authManager = authManager;
-        _identity = identity.Value;
         _logger = logger;
     }
 
@@ -67,10 +66,7 @@ public sealed class UserSessions : IUserSessions
 
     public async Task<AuthenticateResponse?> Authenticate(string token)
     {
-        // Internal auth does not support token auth
-        if (_identity.ExternalAuthUrl == null)
-            return null;
-
+        // The local accounts and a directory refuse every token themselves
         var res = await _loginManager.CheckAccess(token);
 
         // A provider that accepts the token but names no user cannot sign anyone in
@@ -98,22 +94,30 @@ public sealed class UserSessions : IUserSessions
     }
 
     /// <summary>
-    /// The session of the user <paramref name="userName"/> the provider has accepted: the user is created on a first
-    /// login, refused when deactivated, and takes the profile the provider sends.
+    /// The session of the user <paramref name="userName"/> the provider has accepted: refused when the answer says that
+    /// the account has no plan and it is in no team, created on a first login, refused when deactivated, and then it
+    /// takes the profile the provider sends.
     /// </summary>
     /// <param name="password">The password of a password sign-in; null for a token.</param>
     private async Task<AuthenticateResponse?> SignInAsync(string userName, LoginResultDto res, string? password = null)
     {
+        var user = await _userManager.FindByNameAsync(userName);
+
+        // The answer of the provider decides before a user is created or changed
+        var plan = _plans.Received(userName, res.Metadata);
+        if (plan.State == PlanState.None)
+            await _plans.EnsureMaySignInWithoutPlanAsync(user, res.Metadata);
+
         // Create user if not exists because login manager has greenlit us.
         // For external providers (LDAP, Remote) store a random internal password that is never
         // used for authentication - the provider handles all credential verification.
-        var user = await _userManager.FindByNameAsync(userName);
         if (user == null)
         {
             var localPassword = password != null && Caps.SupportsPasswordChange
                 ? password
                 : _provisioning.ExternalUserPassword();
-            user = await _provisioning.CreateAsync(new User { UserName = userName }, localPassword);
+            user = await _provisioning.CreateAsync(new User { UserName = userName }, localPassword,
+                ownOrganization: plan.State != PlanState.None);
         }
 
         // Deny access to deactivated accounts. External providers (LDAP/Remote) authorize the bind
@@ -126,6 +130,10 @@ public sealed class UserSessions : IUserSessions
         }
 
         await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally);
+
+        // A user who has a plan has an own organization
+        if (plan.State == PlanState.Active)
+            await _plans.EnsureOwnOrganizationAsync(user);
 
         // Authentication successful so generate jwt token
         return await IssueSessionAsync(user);

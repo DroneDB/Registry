@@ -4,7 +4,6 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Registry.Common;
@@ -23,21 +22,22 @@ public sealed class UserProvisioning
 {
     private readonly UserManager<User> _userManager;
     private readonly RoleManager<IdentityRole> _roleManager;
-    private readonly ApplicationDbContext _applicationDbContext;
     private readonly IPasswordPolicyValidator _passwordPolicyValidator;
     private readonly NewUserOrganization _newUserOrganization;
     private readonly ILogger<UserProvisioning> _logger;
     private readonly TimeProvider _time;
+    private readonly UserMetadataWriter _metadata;
 
     /// <param name="time">The clock of <see cref="User.CreatedDate"/>; <see cref="TimeProvider.System"/> when null.</param>
     public UserProvisioning(UserManager<User> userManager, RoleManager<IdentityRole> roleManager,
-        ApplicationDbContext applicationDbContext, IPasswordPolicyValidator passwordPolicyValidator,
-        NewUserOrganization newUserOrganization, ILogger<UserProvisioning> logger, TimeProvider? time = null)
+        IPasswordPolicyValidator passwordPolicyValidator,
+        NewUserOrganization newUserOrganization, UserMetadataWriter metadata, ILogger<UserProvisioning> logger,
+        TimeProvider? time = null)
     {
+        _metadata = metadata;
         _time = time ?? TimeProvider.System;
         _userManager = userManager;
         _roleManager = roleManager;
-        _applicationDbContext = applicationDbContext;
         _passwordPolicyValidator = passwordPolicyValidator;
         _newUserOrganization = newUserOrganization;
         _logger = logger;
@@ -61,7 +61,8 @@ public sealed class UserProvisioning
 
     /// <summary>
     /// Stores the metadata the login provider returned for <paramref name="user"/>, saving only when it
-    /// changed. A provider may return none: <see cref="User.Metadata"/> stores null as empty.
+    /// changed. A provider may return none: <see cref="User.Metadata"/> stores null as empty. It takes the lock of the
+    /// user's writes (<see cref="UserMetadataWriter.LockAsync"/>) for itself.
     /// </summary>
     /// <param name="user">The user who signed in.</param>
     /// <param name="metadata">What the provider returned.</param>
@@ -72,13 +73,19 @@ public sealed class UserProvisioning
     /// </param>
     public async Task SyncFromProviderAsync(User user, Dictionary<string, object>? metadata, bool managesProfile)
     {
+        // The local provider answers with the stored metadata itself: after the user is read again under the lock it
+        // must not be written back over what was saved meanwhile
+        var answeredWithStored = ReferenceEquals(metadata, user.Metadata);
+
+        using var writes = await _metadata.LockAsync(user);
+
         var previous = user.Metadata;
-        user.Metadata = metadata;
+        user.Metadata = answeredWithStored ? previous : metadata;
 
         var emailChanged = managesProfile && SyncEmail(user);
 
         if (emailChanged || !previous.IsSameAs(user.Metadata))
-            await _applicationDbContext.SaveChangesAsync();
+            await _metadata.SaveAsync(user, previous);
 
         await SyncRolesAsync(user);
     }
@@ -140,10 +147,7 @@ public sealed class UserProvisioning
         }
 
         if (edited)
-        {
-            _applicationDbContext.Entry(user).State = EntityState.Modified;
-            await _applicationDbContext.SaveChangesAsync();
-        }
+            await _metadata.SaveUserAsync(user);
     }
 
     /// <summary>The roles listed in user metadata (its <c>roles</c> key); null when none are listed.</summary>
@@ -186,8 +190,9 @@ public sealed class UserProvisioning
     /// <summary>
     /// Creates <paramref name="user"/> (password policy, roles that must exist, the default organization when enabled),
     /// with the time of its creation (<see cref="User.CreatedDate"/>, now in UTC unless the caller gave one).
+    /// <paramref name="ownOrganization"/> is false for a user without a plan, who gets no organization.
     /// </summary>
-    public async Task<User> CreateAsync(User user, string password, string[]? roles = null)
+    public async Task<User> CreateAsync(User user, string password, string[]? roles = null, bool ownOrganization = true)
     {
         await RefuseDeactivatedAsync(null, roles);
         await ValidateRoles(roles);
@@ -209,7 +214,8 @@ public sealed class UserProvisioning
             throw new BadRequestException("Error in creating user");
         }
 
-        await _newUserOrganization.AddForAsync(user);
+        if (ownOrganization)
+            await _newUserOrganization.AddForAsync(user);
 
         await AddUserToRoles(user, roles);
 

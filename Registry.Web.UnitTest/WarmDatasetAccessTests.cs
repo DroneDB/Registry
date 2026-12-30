@@ -99,7 +99,7 @@ public class WarmDatasetAccessTests
     public async Task SetUp()
     {
         _lookups = new DatasetLookupCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.FromMinutes(1));
-        _db = TestDb.Create<RegistryContext>(b => b.AddInterceptors(new DatasetChangeInterceptor(_lookups), _rows));
+        _db = TestDb.Create<RegistryContext>(b => b.AddInterceptors(new DatasetChangeInterceptor(_lookups, TestCaches.Generations()), _rows));
         _options = _db.Options;
 
         await using (var seed = new RegistryContext(_options))

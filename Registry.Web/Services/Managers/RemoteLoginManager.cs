@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -40,6 +41,10 @@ public class RemoteLoginManager : ILoginManager
     public Task<LoginResultDto> CheckAccess(string token) =>
         SendAsync([new KeyValuePair<string, string>("token", token)], typedName: null);
 
+    // A service that sends plans answers for an account without one too, when told so: the Registry decides
+    private IEnumerable<KeyValuePair<string, string>> WithPlanRequest(IEnumerable<KeyValuePair<string, string>> form) =>
+        _settings.ExternalAuthSendsPlans ? form.Append(new KeyValuePair<string, string>("acceptNoPlan", "1")) : form;
+
     public Task<LoginResultDto> CheckAccess(string userName, string password)
     {
         List<KeyValuePair<string, string>> form =
@@ -68,7 +73,7 @@ public class RemoteLoginManager : ILoginManager
 
         try
         {
-            using var res = await client.PostAsync(_settings.ExternalAuthUrl, new FormUrlEncodedContent(form));
+            using var res = await client.PostAsync(_settings.ExternalAuthUrl, new FormUrlEncodedContent(WithPlanRequest(form)));
 
             if (res.StatusCode == System.Net.HttpStatusCode.PaymentRequired)
                 throw new NoActivePlanException();

@@ -40,7 +40,7 @@ public class OrganizationAccessControl : AccessControlBase
     /// <summary>
     /// Whether the user may do <paramref name="action"/> to the organization. The rules that are not levels are here and
     /// apply to every action, in this order: a deactivated account, a server administrator, the owner
-    /// (who may do every action except <see cref="PermissionMatrix.OrganizationDelete"/> in the <c>public</c>
+    /// (who, while the account has service, may do every action except <see cref="PermissionMatrix.OrganizationDelete"/> in the <c>public</c>
     /// organization: it keeps <see cref="PermissionMatrix.OrganizationEdit"/>,
     /// <see cref="PermissionMatrix.OrganizationManageMembers"/> and <see cref="PermissionMatrix.DatasetCreate"/>, and
     /// every action on its datasets, deletes included, which <see cref="DatasetAccessControl"/> judges), and the level of
@@ -84,21 +84,20 @@ public class OrganizationAccessControl : AccessControlBase
             return true;
         }
 
-        // Owner privileges: the owner may do everything, except delete the public organization
-        var isOwner = org.OwnerId == userId;
-        if (isOwner)
-            return org.Slug != MagicStrings.PublicOrganizationSlug || !deletesOrganization;
+        // Owner privileges: the owner may do everything, except delete the public organization, while the account has
+        // service
+        if (org.OwnerId == userId)
+            return user.HasService && (org.Slug != MagicStrings.PublicOrganizationSlug || !deletesOrganization);
 
         // Load organization users if not already loaded
         if (org.Users == null)
             await Context.Entry(org).Collection(o => o.Users).LoadAsync();
 
-        // Find the user's membership
+        // A membership counts only while the owner has a team
         var orgUser = org.Users?.FirstOrDefault(u => u.UserId == userId);
-        if (orgUser == null)
-            return false;
+        var level = await Snapshots.PermissionsAsync(org.OwnerId, userId!, orgUser?.Permissions);
 
         // Check permission level against requested capability
-        return capability.IsGrantedBy((OrganizationPermissions)orgUser.Permissions);
+        return level != null && capability.IsGrantedBy(level.Value);
     }
 }

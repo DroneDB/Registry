@@ -16,6 +16,7 @@ using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.Users;
 using Registry.Web.Test.Support;
@@ -64,12 +65,13 @@ public class UserRolesTests
 
         var policy = new Mock<IPasswordPolicyValidator>();
         policy.Setup(p => p.Validate(It.IsAny<string>())).Returns(PasswordValidationResult.Success());
-        _provisioning = new UserProvisioning(_users, _roleManager, context, policy.Object,
+        _provisioning = new UserProvisioning(_users, _roleManager, policy.Object,
             new NewUserOrganization(TestSettings.Options<AccountOptions>(TestSettings.Default),
-                new Mock<IOrganizationsManager>().Object), NullLogger<UserProvisioning>.Instance);
-        _roles = new UserRoles(_login.Object, _users, _roleManager, _provisioning, _auth.Object);
-        _accounts = new UserAccounts(_login.Object, _users, _provisioning, _auth.Object, context, null!,
-            NullLogger<UserAccounts>.Instance);
+                new Mock<IOrganizationsManager>().Object), TestAuth.MetadataWriter(context), NullLogger<UserProvisioning>.Instance);
+        _roles = new UserRoles(_login.Object, _users, _roleManager, _provisioning, _auth.Object,
+            Mock.Of<IDatasetListingInvalidator>());
+        _accounts = new UserAccounts(_login.Object, _users, _provisioning, _auth.Object, null!,
+            TestAuth.MetadataWriter(context), NullLogger<UserAccounts>.Instance);
 
         foreach (var role in new[] { Admin, Deactivated, "editor", "viewer", "pilot" })
             (await _roleManager.CreateAsync(new IdentityRole(role))).Succeeded.ShouldBeTrue();
@@ -356,14 +358,14 @@ public class UserRolesTests
     public async Task DisableUser_AddsDeactivated_AndTheCachedAuthorizationIsDroppedAtOnce()
     {
         var jane = await CreateUser("jane", "editor");
-        var provider = new UserAuthSnapshotProvider(_users, _snapshots);
+        var provider = TestAuth.Snapshots(_users, _snapshots);
         (await provider.GetAsync(jane.Id)).IsActive.ShouldBeTrue();
 
         await _roles.DisableUser("jane");
 
         (await RolesOf("jane")).ShouldBe([Deactivated, "editor"]);
         // A new request (a new scoped provider) reads the shared cache, which the role change invalidated
-        (await new UserAuthSnapshotProvider(_users, _snapshots).GetAsync(jane.Id)).IsDeactivated.ShouldBeTrue();
+        (await TestAuth.Snapshots(_users, _snapshots).GetAsync(jane.Id)).IsDeactivated.ShouldBeTrue();
     }
 
     [Test]
@@ -374,7 +376,7 @@ public class UserRolesTests
         await _roles.EnableUser("jane");
 
         (await RolesOf("jane")).ShouldBe(["editor"]);
-        (await new UserAuthSnapshotProvider(_users, _snapshots).GetAsync(jane.Id)).IsActive.ShouldBeTrue();
+        (await TestAuth.Snapshots(_users, _snapshots).GetAsync(jane.Id)).IsActive.ShouldBeTrue();
     }
 
     [Test]
@@ -482,6 +484,23 @@ public class UserRolesTests
             MsOptions.Create(new IdentityProviderOptions { DefaultAdmin = new AdminInfo { UserName = "admin" } }),
             NullLogger<UserDeletion>.Instance);
         return deletion.DeleteUser(userName, successor);
+    }
+
+    [Test]
+    public async Task DeleteUser_Directory_WithTheAccount_Is400_AndChangesNothing()
+    {
+        await CreateUser("jane", "editor");
+        _login.Setup(l => l.Capabilities).Returns(AuthProviderCapabilities.External);
+        var deletion = new UserDeletion(_login.Object, _users, _roles, new Mock<IOrganizationsManager>().Object, null!,
+            MsOptions.Create(new IdentityProviderOptions
+            {
+                DefaultAdmin = new AdminInfo { UserName = "admin" }, LdapSettings = new LdapSettings { Enabled = true }
+            }),
+            NullLogger<UserDeletion>.Instance);
+
+        await Should.ThrowAsync<BadRequestException>(() => deletion.DeleteUser("jane", removeAccount: true));
+
+        (await RolesOf("jane")).ShouldBe(["editor"]);
     }
 
     [Test]
@@ -597,7 +616,8 @@ public class UserRolesTests
             new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), NullLogger<RoleManager<IdentityRole>>.Instance);
         var janesAuth = new Mock<IAuthManager>();
         janesAuth.Setup(a => a.GetCurrentUserId()).ReturnsAsync(janeId);
-        var janesRoles = new UserRoles(_login.Object, janesUsers, janesRoleManager, _provisioning, janesAuth.Object);
+        var janesRoles = new UserRoles(_login.Object, janesUsers, janesRoleManager, _provisioning, janesAuth.Object,
+            Mock.Of<IDatasetListingInvalidator>());
         var disableRead = false;
         janesUsers.BeforeFindByName = () => disableRead = true;
 

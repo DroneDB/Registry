@@ -56,7 +56,39 @@ public class HubOptions
     public string? PasswordResetUrl
     {
         get;
-        set => field = string.IsNullOrWhiteSpace(value) ? null : value;
+        set => field = NullWhenBlank(value);
+    }
+
+    /// <summary>The privacy policy (absolute <c>http</c> or <c>https</c> URL); no link without it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrivacyUrl
+    {
+        get;
+        set => field = NullWhenBlank(value);
+    }
+
+    /// <summary>The terms of use (absolute <c>http</c> or <c>https</c> URL); no link without it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TermsUrl
+    {
+        get;
+        set => field = NullWhenBlank(value);
+    }
+
+    /// <summary>Where abuse is reported (absolute <c>http</c> or <c>https</c> URL); no link without it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AbuseUrl
+    {
+        get;
+        set => field = NullWhenBlank(value);
+    }
+
+    /// <summary>The page of the plans (absolute <c>http</c> or <c>https</c> URL); no link without it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlansUrl
+    {
+        get;
+        set => field = NullWhenBlank(value);
     }
 
     /// <summary>
@@ -92,4 +124,6 @@ public class HubOptions
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FaviconOptions? Favicon { get; set; }
+
+    private static string? NullWhenBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

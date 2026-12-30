@@ -32,9 +32,12 @@ public class UsersController : ControllerBaseEx
     private readonly UsersManager _usersManager;
     private readonly AuthTokenOptions _tokens;
     private readonly NotificationStatus _notificationStatus;
+    private readonly UserPlanUpdates _planUpdates;
 
-    public UsersController(UsersManager usersManager, IOptions<AuthTokenOptions> tokens, NotificationStatus notificationStatus)
+    public UsersController(UsersManager usersManager, IOptions<AuthTokenOptions> tokens, NotificationStatus notificationStatus,
+        UserPlanUpdates planUpdates)
     {
+        _planUpdates = planUpdates;
         _usersManager = usersManager;
         _tokens = tokens.Value;
         _notificationStatus = notificationStatus;
@@ -227,7 +230,8 @@ public class UsersController : ControllerBaseEx
         if (model == null)
             throw new BadRequestException("No user data provided");
 
-        var result = await _usersManager.DeleteUser(model.UserName, model.Successor, model.ConflictResolution);
+        var result = await _usersManager.DeleteUser(model.UserName, model.Successor, model.ConflictResolution,
+            model.RemoveAccount);
 
         return result;
     }
@@ -304,8 +308,8 @@ public class UsersController : ControllerBaseEx
         await _notificationStatus.GetAsync(ct);
 
     /// <summary>
-    /// Gets the current user. The answer has their name, e-mail, roles and the slugs of the organizations they own or
-    /// belong to.
+    /// Gets the current user. The answer has their name, e-mail, roles, what their plan gives them (<c>account</c>) and
+    /// the slugs of the organizations they own or belong to that are open to them.
     /// </summary>
     /// <returns>The current user.</returns>
     [HttpGet("me", Name = nameof(GetCurrentUser))]
@@ -396,6 +400,30 @@ public class UsersController : ControllerBaseEx
         await _usersManager.SetUserMeta(userName, meta);
 
         return Ok();
+    }
+
+    /// <summary>
+    /// Stores the plan of a user, as the sign-in service sends it, with the storage quota when it is given. Requires
+    /// admin privileges. 404 on a server that takes no plans (<c>ExternalAuthSendsPlans</c>).
+    /// </summary>
+    /// <param name="userName">The username of the user.</param>
+    /// <param name="request">The plan and the storage quota, named as in the answer of the sign-in service.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>No content on success.</returns>
+    [HttpPut("{userName}/plan", Name = nameof(SetUserPlan))]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetUserPlan(
+        [FromRoute, Required] string userName,
+        [FromBody, Required] UserPlanRequestDto request, CancellationToken ct)
+    {
+        await _planUpdates.SetAsync(userName, request.Plan, request.MaxStorageMb, ct);
+
+        return NoContent();
     }
 
     #region Organizations

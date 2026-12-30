@@ -9,9 +9,13 @@ namespace Registry.Web.Exceptions;
 public class NoActivePlanException : RegistryException
 {
     public NoActivePlanException()
-        : base(StatusCodes.Status402PaymentRequired,
-            "Your account has no active plan or trial. Renew it on the website where you registered, then sign in again.",
-            noRetry: true)
+        : this("Your account has no active plan or trial. Renew it on the website where you registered, then sign in again.")
+    {
+    }
+
+    /// <param name="message">Client-facing message.</param>
+    public NoActivePlanException(string message)
+        : base(StatusCodes.Status402PaymentRequired, message, noRetry: true)
     {
     }
 }

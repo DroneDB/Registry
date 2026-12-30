@@ -1,9 +1,13 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
+using Registry.Web.Models;
+using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Adapters;
 
@@ -17,12 +21,15 @@ public class UserAuthSnapshotProvider : IUserAuthSnapshotProvider
 {
     private readonly UserManager<User> _userManager;
     private readonly UserAuthSnapshotCache _cache;
+    private readonly IdentityProviderOptions _identity;
     private readonly Dictionary<string, (long Generation, Task<UserAuthSnapshot> Snapshot)> _scope = new();
 
-    public UserAuthSnapshotProvider(UserManager<User> userManager, UserAuthSnapshotCache cache)
+    public UserAuthSnapshotProvider(UserManager<User> userManager, UserAuthSnapshotCache cache,
+        IOptions<IdentityProviderOptions> identity)
     {
         _userManager = userManager;
         _cache = cache;
+        _identity = identity.Value;
     }
 
     public Task<UserAuthSnapshot> GetAsync(string userId)
@@ -47,6 +54,9 @@ public class UserAuthSnapshotProvider : IUserAuthSnapshotProvider
             user.UserName,
             await _userManager.IsInRoleAsync(user, ApplicationDbContext.AdminRoleName),
             await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName),
-            user.SecurityStamp);
+            user.SecurityStamp)
+        {
+            Plan = AccountPlan.InForce(user.Metadata, _identity.ExternalAuthSendsPlans)
+        };
     }
 }

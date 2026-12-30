@@ -74,6 +74,11 @@ public sealed class OrganizationCommands
             if (currentUser == null)
                 throw new NotSignedInException();
 
+            // A guest works in the organizations of others and has none of its own
+            if (await _authManager.IsCurrentUserGuest())
+                throw new ForbiddenException(
+                    "Your account has no plan: choose a plan to create organizations", noRetry: true);
+
             if (!SlugRules.IsValid(organization.Slug))
                 throw new BadRequestException(SlugRules.InvalidMessage("Organization"));
 

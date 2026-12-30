@@ -14,6 +14,7 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities.Auth;
@@ -331,9 +332,7 @@ public class PermissionMatrixTest : TestBase
     }
 
     // Rules only: no snapshot reuse between checks
-    private UserAuthSnapshotProvider Snapshots() =>
-        new(_userManagerMock.Object,
-            new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero));
+    private UserAuthSnapshotProvider Snapshots() => TestAuth.Snapshots(_userManagerMock.Object);
 
     private OrganizationAccessControl CreateOrgAccessControl()
     {

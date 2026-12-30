@@ -27,10 +27,12 @@ public sealed class OrganizationRights
     private readonly RegistryContext _context;
     private readonly IDatasetResolver _datasets;
     private readonly IDatasetAccessResolver _access;
+    private readonly IUserAuthSnapshotProvider _accounts;
 
     public OrganizationRights(IAuthManager authManager, RegistryContext context, IDatasetResolver datasets,
-        IDatasetAccessResolver access)
+        IDatasetAccessResolver access, IUserAuthSnapshotProvider accounts)
     {
+        _accounts = accounts;
         _authManager = authManager;
         _context = context;
         _datasets = datasets;
@@ -68,31 +70,46 @@ public sealed class OrganizationRights
 
     /// <summary>
     /// Whether the user <paramref name="userId"/> (null: anonymous) is a member of <paramref name="org"/>, whatever the
-    /// permission: an administrator of the instance, its owner, or one of its members. A deactivated account is none of them.
+    /// permission: an administrator of the instance, its owner, or one of its members, while the plan lets the ownership
+    /// or the membership count (<see cref="AccountRules.PermissionsAsync"/>). A deactivated account is none of them.
     /// </summary>
     public async Task<bool> IsMemberAsync(Organization org, string? userId, CancellationToken ct = default)
     {
         if (userId == null || await _authManager.IsCurrentUserDeactivated())
             return false;
 
-        if (await _authManager.IsUserAdmin() || org.OwnerId == userId)
+        if (await _authManager.IsUserAdmin())
             return true;
 
-        return await MembershipAsync(org, userId, ct) != null;
+        var membership = org.OwnerId == userId ? null : await MembershipAsync(org, userId, ct);
+        return await _accounts.PermissionsAsync(org.OwnerId, userId, membership?.Permissions) != null;
     }
 
     /// <summary>
     /// The organizations <paramref name="userId"/> administers by membership alone: the ones they own and the ones where a
     /// member row gives them the <see cref="OrganizationPermissions.Admin"/> permission, oldest slug first. The rights an
     /// administrator of the instance has over every organization do not count here: this is who a user IS in an
-    /// organization, for what must not be offered to a person only because they can administer everything.
+    /// organization, for what must not be offered to a person only because they can administer everything. The plan
+    /// rule applies (<see cref="AccountRules.PermissionsAsync"/>).
     /// </summary>
-    public async Task<List<Organization>> AdministeredByMembershipAsync(string userId, CancellationToken ct = default) =>
-        await _context.Organizations.AsNoTracking()
+    public async Task<List<Organization>> AdministeredByMembershipAsync(string userId, CancellationToken ct = default)
+    {
+        var candidates = await _context.Organizations.AsNoTracking()
             .Where(o => o.OwnerId == userId ||
                         o.Users.Any(u => u.UserId == userId && u.Permissions == OrganizationPermissions.Admin))
             .OrderBy(o => o.Slug)
             .ToListAsync(ct);
+
+        var administered = new List<Organization>(candidates.Count);
+        foreach (var org in candidates)
+        {
+            // A candidate the user does not own has an Admin row
+            if (await _accounts.PermissionsAsync(org.OwnerId, userId, OrganizationPermissions.Admin) != null)
+                administered.Add(org);
+        }
+
+        return administered;
+    }
 
     // From the members the organization was loaded with, else from the table
     private async Task<OrganizationUser?> MembershipAsync(Organization org, string userId, CancellationToken ct) =>

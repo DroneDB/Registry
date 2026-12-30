@@ -24,17 +24,17 @@ public sealed class UserAccounts
     private readonly UserManager<User> _userManager;
     private readonly UserProvisioning _provisioning;
     private readonly IAuthManager _authManager;
-    private readonly ApplicationDbContext _applicationDbContext;
     private readonly RegistryContext _registryContext;
     private readonly ILogger<UserAccounts> _logger;
+    private readonly UserMetadataWriter _metadata;
 
-    public UserAccounts(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, IAuthManager authManager, ApplicationDbContext applicationDbContext, RegistryContext registryContext, ILogger<UserAccounts> logger)
+    public UserAccounts(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, IAuthManager authManager, RegistryContext registryContext, UserMetadataWriter metadata, ILogger<UserAccounts> logger)
     {
+        _metadata = metadata;
         _loginManager = loginManager;
         _userManager = userManager;
         _provisioning = provisioning;
         _authManager = authManager;
-        _applicationDbContext = applicationDbContext;
         _registryContext = registryContext;
         _logger = logger;
     }
@@ -123,8 +123,7 @@ public sealed class UserAccounts
             }
         }
 
-        _applicationDbContext.Entry(user).State = EntityState.Modified;
-        await _applicationDbContext.SaveChangesAsync();
+        await _metadata.SaveUserAsync(user);
     }
 
     public async Task<Dictionary<string, object>> GetUserMeta(string? userName = null)
@@ -167,9 +166,12 @@ public sealed class UserAccounts
         // The roles of the metadata are applied: they cannot disable the user (D-043)
         await _provisioning.RefuseDeactivatedAsync(user, UserProvisioning.RequestedMetadataRoles(meta));
 
+        using var writes = await _metadata.LockAsync(user);
+
         // The given keys are merged into the metadata, which keeps its other keys (the storage quota is one key among
         // them, FR-ADM-16); a null value removes its key
-        var merged = new Dictionary<string, object>(user.Metadata);
+        var previous = user.Metadata;
+        var merged = new Dictionary<string, object>(previous);
         foreach (var (key, value) in meta)
         {
             if (value is null or JsonElement { ValueKind: JsonValueKind.Null })
@@ -185,7 +187,7 @@ public sealed class UserAccounts
         if (UserProvisioning.RequestedMetadataRoles(meta) != null)
             await _provisioning.SyncRolesAsync(user);
 
-        await _applicationDbContext.SaveChangesAsync();
+        await _metadata.SaveAsync(user, previous);
     }
 
     /// <summary>Why a storage quota that is not a whole number of MB, zero or more, is refused.</summary>

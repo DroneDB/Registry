@@ -1809,6 +1809,22 @@
       "description": null
     }
   },
+  "Registry.Web.Models.DTO.CurrentAccountDto": {
+    "full": {
+      "service": true,
+      "team": true,
+      "branding": true,
+      "guest": true,
+      "ownsOrganizations": true
+    },
+    "sparse": {
+      "service": false,
+      "team": false,
+      "branding": false,
+      "guest": false,
+      "ownsOrganizations": false
+    }
+  },
   "Registry.Web.Models.DTO.DatasetBusyDto": {
     "full": {
       "kind": "Kind-text",
@@ -1973,17 +1989,20 @@
     "full": {
       "userName": "UserName-text",
       "successor": "Successor-text",
-      "conflictResolution": 1
+      "conflictResolution": 1,
+      "removeAccount": true
     },
     "sparse": {
       "userName": null,
       "successor": null,
-      "conflictResolution": 0
+      "conflictResolution": 0,
+      "removeAccount": false
     }
   },
   "Registry.Web.Models.DTO.DeleteUserResultDto": {
     "full": {
       "userName": "UserName-text",
+      "accountRemoved": true,
       "successor": "Successor-text",
       "organizationsTransferred": 42,
       "organizationsDeleted": 42,
@@ -2001,6 +2020,7 @@
     },
     "sparse": {
       "userName": null,
+      "accountRemoved": false,
       "successor": null,
       "organizationsTransferred": 0,
       "organizationsDeleted": 0,
@@ -2369,6 +2389,10 @@
   "Registry.Web.Models.DTO.FeaturesDto": {
     "full": {
       "organizationMemberManagement": true,
+      "invitations": true,
+      "addMemberByName": "AddMemberByName-text",
+      "branding": true,
+      "siteDomain": "SiteDomain-text",
       "userManagement": true,
       "emailSignIn": true,
       "storageLimiter": true,
@@ -2504,6 +2528,10 @@
         "appIcon": "AppIcon-text",
         "showRegistrationLink": true,
         "passwordResetUrl": "PasswordResetUrl-text",
+        "privacyUrl": "PrivacyUrl-text",
+        "termsUrl": "TermsUrl-text",
+        "abuseUrl": "AbuseUrl-text",
+        "plansUrl": "PlansUrl-text",
         "disableDatasetCreation": true,
         "disableStorageInfo": true,
         "disableAccountManagement": true,
@@ -2527,6 +2555,10 @@
     },
     "sparse": {
       "organizationMemberManagement": false,
+      "invitations": false,
+      "addMemberByName": null,
+      "branding": false,
+      "siteDomain": null,
       "userManagement": false,
       "emailSignIn": false,
       "storageLimiter": false,
@@ -6725,7 +6757,14 @@
       ],
       "organizations": [
         "Organizations-text"
-      ]
+      ],
+      "account": {
+        "service": true,
+        "team": true,
+        "branding": true,
+        "guest": true,
+        "ownsOrganizations": true
+      }
     },
     "sparse": {
       "userName": null,
@@ -6754,6 +6793,46 @@
       "permissions": null,
       "grantedAt": null,
       "grantedBy": null
+    }
+  },
+  "Registry.Web.Models.DTO.UserPlanRequestDto": {
+    "full": {
+      "plan": {
+        "snake_case": 1.5,
+        "whole": 2.0,
+        "count": 3,
+        "List": [
+          1,
+          2.5,
+          "text",
+          true,
+          null
+        ],
+        "nested": {
+          "Pascal": null,
+          "flag": false
+        }
+      },
+      "maxStorageMB": {
+        "snake_case": 1.5,
+        "whole": 2.0,
+        "count": 3,
+        "List": [
+          1,
+          2.5,
+          "text",
+          true,
+          null
+        ],
+        "nested": {
+          "Pascal": null,
+          "flag": false
+        }
+      }
+    },
+    "sparse": {
+      "plan": null,
+      "maxStorageMB": null
     }
   },
   "Registry.Web.Models.DTO.UserStorageInfo": {

@@ -19,6 +19,7 @@ public sealed class HubSections : IConfigurationSectionBuilder
     [
         new(ConfigurationSection.HubOptions, BuildHubOptionsSection()),
         new(ConfigurationSection.OrgManagement, BuildOrgManagementSection()),
+        new(ConfigurationSection.Sites, BuildSitesSection()),
         new(ConfigurationSection.Thumbnails, BuildThumbnailsSection())
     ];
 
@@ -53,6 +54,22 @@ public sealed class HubSections : IConfigurationSectionBuilder
                 StringField("PasswordResetUrl", "Password Reset URL",
                     "Web page where users reset a forgotten password. When set, the login page links to it.",
                     ho?.PasswordResetUrl, do_.PasswordResetUrl),
+
+                StringField("PrivacyUrl", "Privacy URL",
+                    "Privacy policy linked by the Hub. No link when empty.",
+                    ho?.PrivacyUrl, do_.PrivacyUrl),
+
+                StringField("TermsUrl", "Terms URL",
+                    "Terms of use linked by the Hub. No link when empty.",
+                    ho?.TermsUrl, do_.TermsUrl),
+
+                StringField("AbuseUrl", "Abuse URL",
+                    "Where abuse is reported. No link when empty.",
+                    ho?.AbuseUrl, do_.AbuseUrl),
+
+                StringField("PlansUrl", "Plans URL",
+                    "Page of the plans. No link when empty.",
+                    ho?.PlansUrl, do_.PlansUrl),
 
                 BoolField("DisableDatasetCreation", "Disable Dataset Creation",
                     "Hides the 'New dataset' button and all dataset creation entry-points.",
@@ -91,9 +108,33 @@ public sealed class HubSections : IConfigurationSectionBuilder
                     "When enabled, organization owners can manage members. When disabled, only system admins can.",
                     account.EnableOrganizationMemberManagement, accountDefault.EnableOrganizationMemberManagement),
 
+                BoolField("EnableInvitations", "Enable Invitations",
+                    "Invitations by e-mail and the People page. Requires member management.",
+                    account.EnableInvitations, accountDefault.EnableInvitations),
+
                 BoolField("EnableDefaultUserOrganization", "Enable Default User Organization",
                     "When enabled, new users automatically get a personal default organization.",
                     account.EnableDefaultUserOrganization, accountDefault.EnableDefaultUserOrganization)
+            ]);
+    }
+
+    private ConfigurationSectionDataDto BuildSitesSection()
+    {
+        var sites = _view.Configured<SiteOptions>();
+        var sitesDefault = _view.Shipped<SiteOptions>();
+        return Section("Sites", "Brands and Sites",
+            "Brands of the owners and their sites at subdomains of one domain.",
+            [
+                BoolField("Enabled", "Enabled", "Turns brands and sites on.",
+                    sites.Enabled, sitesDefault.Enabled),
+
+                StringField("BaseDomain", "Base Domain",
+                    "Domain the sites are subdomains of. Without it there are brands but no sites.",
+                    sites.BaseDomain, sitesDefault.BaseDomain),
+
+                ArrayField("ReservedNames", "Reserved Names",
+                    "Subdomain names no owner may take, added to the ones the server keeps.",
+                    sites.ReservedNames, sitesDefault.ReservedNames)
             ]);
     }
 

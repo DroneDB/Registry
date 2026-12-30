@@ -319,6 +319,17 @@ public class ConfigurationCompatibilityTests
     [TestCase("AppSettings:HubOptions:PasswordResetUrl", "ftp://example.org/reset", "PasswordResetUrl")]
     [TestCase("AppSettings:HubOptions:PasswordResetUrl", "javascript:alert(1)", "PasswordResetUrl")]
     [TestCase("AppSettings:HubOptions:PasswordResetUrl", "/account/reset", "PasswordResetUrl")]
+    // Plans and accounts come from an external sign-in service, and invitations add members
+    [TestCase("AppSettings:ExternalAuthSendsPlans", "true", "ExternalAuthSendsPlans requires")]
+    [TestCase("AppSettings:ExternalAccountUrl", "/account", "ExternalAccountUrl")]
+    [TestCase("AppSettings:ExternalAccountSecret", "0123456789012345678901234567890", "ExternalAccountSecret")]
+    [TestCase("AppSettings:EnableInvitations", "true", "requires AppSettings:EnableOrganizationMemberManagement")]
+    [TestCase("AppSettings:HubOptions:PrivacyUrl", "/privacy", "PrivacyUrl")]
+    [TestCase("AppSettings:HubOptions:TermsUrl", "/terms", "TermsUrl")]
+    [TestCase("AppSettings:HubOptions:AbuseUrl", "mailto:abuse@example.org", "AbuseUrl")]
+    [TestCase("AppSettings:HubOptions:PlansUrl", "plans", "PlansUrl")]
+    [TestCase("AppSettings:Sites:BaseDomain", "https://example.org", "Sites:BaseDomain")]
+    [TestCase("AppSettings:Sites:ReservedNames:0", " ", "Sites:ReservedNames")]
     public void VerifySettingsRule_IsAValidatorRule(string key, string? value, string reported)
     {
         var settings = Values(Load("docker/testing/appsettings-testing.json"));
@@ -341,6 +352,33 @@ public class ConfigurationCompatibilityTests
 
         RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), InstanceType.WebServer)
             .ShouldBeEmpty();
+    }
+
+    // Invitations through an external sign-in service: its account service, the shared secret and sign-in by address
+    [TestCase(null, null)]
+    [TestCase("ExternalAccountUrl", "requires AppSettings:ExternalAccountUrl")]
+    [TestCase("ExternalAccountSecret", "requires AppSettings:ExternalAccountSecret")]
+    [TestCase("ExternalAuthAcceptsEmail", "requires AppSettings:ExternalAuthAcceptsEmail")]
+    public void InvitationsWithAnExternalSignIn_NeedItsAccountService(string? missing, string? reported)
+    {
+        var settings = Values(Load("docker/testing/appsettings-testing.json"));
+        settings["AppSettings:ExternalAuthUrl"] = "https://auth.example.org";
+        settings["AppSettings:ExternalAuthSendsPlans"] = "true";
+        settings["AppSettings:ExternalAuthAcceptsEmail"] = "true";
+        settings["AppSettings:ExternalAccountUrl"] = "https://www.example.org/account";
+        settings["AppSettings:ExternalAccountSecret"] = new string('s', 32);
+        settings["AppSettings:EnableOrganizationMemberManagement"] = "true";
+        settings["AppSettings:EnableInvitations"] = "true";
+        if (missing != null)
+            settings.Remove("AppSettings:" + missing);
+
+        var errors = RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+            InstanceType.WebServer);
+
+        if (reported == null)
+            errors.ShouldBeEmpty();
+        else
+            errors.ShouldHaveSingleItem().ShouldContain(reported);
     }
 
     [TestCase("ExternalAuthUrl", "https://auth.example.org", "Cannot enable both LDAP")]

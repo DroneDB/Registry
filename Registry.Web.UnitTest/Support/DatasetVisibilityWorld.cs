@@ -132,7 +132,7 @@ public sealed class DatasetVisibilityWorld : IDisposable
         // Rules only: no snapshot reuse between checks
         return TestAuth.Manager(_users.Object, http.Object, DdbManager.Object, Context,
             NullLogger<AuthManager>.Instance, Cache.Object,
-            new UserAuthSnapshotProvider(_users.Object, new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero)));
+            TestAuth.Snapshots(_users.Object));
     }
 
     public DatasetAccessResolver Access(AuthManager auth) =>

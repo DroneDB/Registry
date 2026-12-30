@@ -132,6 +132,12 @@ public class AuthManager : IAuthManager
         return await _access.Resource.IsUserDeactivated(userId);
     }
 
+    public async Task<bool> IsCurrentUserGuest()
+    {
+        var userId = await _currentUserIdLazy.Value;
+        return userId != null && (await _snapshots.GetAsync(userId)).IsGuest;
+    }
+
     public Task<bool> IsOwnerActive(string? ownerId) => _access.Organization.IsOwnerActive(ownerId);
 
     public async Task<bool> CanListOrganizations(User? user)
@@ -143,7 +149,8 @@ public class AuthManager : IAuthManager
     public async Task<bool> CanRefreshToken(User? user)
     {
         // Read the identity store, not the snapshot: a refresh extends the token's life
-        return user != null && !await _usersManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName);
+        return user != null && !await _usersManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName) &&
+               await _access.Resource.MayStaySignedIn(user.Id);
     }
 
     private async Task<bool> RequestAccessById<T>(T obj, AccessType access, string? userId) where T : IRequestAccess

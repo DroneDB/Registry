@@ -28,6 +28,12 @@ public interface IDatasetListingInvalidator
     /// any other key changes no cache.
     /// </summary>
     Task MetaChangedAsync(string orgSlug, Guid internalRef, string key, string? path, CancellationToken ct = default);
+
+    /// <summary>
+    /// Who may see what changed with no change of a dataset (a plan, a deactivation, a member or an owner of an
+    /// organization): every listing goes.
+    /// </summary>
+    Task AccessChangedAsync(CancellationToken ct = default);
 }
 
 /// <summary>Default <see cref="IDatasetListingInvalidator"/>.</summary>
@@ -44,8 +50,11 @@ public sealed class DatasetListingInvalidator(ICacheManager cacheManager, IDdbMa
     public async Task ListingChangedAsync(string orgSlug, Guid internalRef, CancellationToken ct = default)
     {
         await cacheManager.RemoveDatasetNameAsync(orgSlug, internalRef, ddbManager);
-        await generations.RenewAsync(CacheCategories.StacGeneration, ct);
+        await AccessChangedAsync(ct);
     }
+
+    public Task AccessChangedAsync(CancellationToken ct = default) =>
+        generations.RenewAsync(CacheCategories.StacGeneration, ct);
 
     public async Task MetaChangedAsync(string orgSlug, Guid internalRef, string key, string? path,
         CancellationToken ct = default)

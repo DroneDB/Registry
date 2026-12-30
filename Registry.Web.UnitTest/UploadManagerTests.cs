@@ -944,7 +944,7 @@ public class UploadManagerTests
         var lookups = new DatasetLookupCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.FromMinutes(1));
         var counter = new QueryCounter();
         await using var db = TestDb.Create<RegistryContext>(b =>
-            b.AddInterceptors(new DatasetChangeInterceptor(lookups), counter));
+            b.AddInterceptors(new DatasetChangeInterceptor(lookups, TestCaches.Generations()), counter));
 
         await using (var seed = db.NewContext())
         {

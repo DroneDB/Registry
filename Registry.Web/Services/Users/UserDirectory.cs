@@ -15,6 +15,7 @@ using Registry.Web.Identity.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Users;
 
@@ -27,9 +28,11 @@ public sealed class UserDirectory
     private readonly OrganizationMembershipService _memberships;
     private readonly ApplicationDbContext _applicationDbContext;
     private readonly RegistryContext _registryContext;
+    private readonly IUserAuthSnapshotProvider _accounts;
 
-    public UserDirectory(UserManager<User> userManager, IAuthManager authManager, IStorageQuota quota, OrganizationMembershipService memberships, ApplicationDbContext applicationDbContext, RegistryContext registryContext)
+    public UserDirectory(UserManager<User> userManager, IAuthManager authManager, IStorageQuota quota, OrganizationMembershipService memberships, ApplicationDbContext applicationDbContext, RegistryContext registryContext, IUserAuthSnapshotProvider accounts)
     {
+        _accounts = accounts;
         _userManager = userManager;
         _authManager = authManager;
         _quota = quota;
@@ -106,24 +109,44 @@ public sealed class UserDirectory
     }
 
     /// <summary>
-    /// The signed-in user as they see themselves: their name, e-mail, roles and the slugs of the organizations they own
-    /// or belong to (by slug), the same organizations an administrator sees for them.
+    /// The signed-in user as they see themselves: their name, e-mail, roles, what their plan gives them
+    /// (<see cref="CurrentAccountDto"/>) and the slugs of the organizations they own or belong to (by slug), without
+    /// those that the plan of the user or of the owner closes to them.
     /// </summary>
     public async Task<UserDto> GetCurrentUserProfile(CancellationToken ct = default)
     {
         var user = await _authManager.GetRequiredCurrentUser();
+
+        var joined = await _registryContext.Organizations
+            .AsNoTracking()
+            .Where(OwnedOrJoinedBy(user.Id))
+            .OrderBy(org => org.Slug)
+            .Select(org => new
+            {
+                org.Slug,
+                org.OwnerId,
+                Membership = org.Users.Where(u => u.UserId == user.Id)
+                    .Select(u => (OrganizationPermissions?)u.Permissions)
+                    .FirstOrDefault()
+            })
+            .ToListAsync(ct);
+
+        var account = await _accounts.GetAsync(user.Id);
+        var open = new List<string>(joined.Count);
+        foreach (var org in joined)
+        {
+            if (account.IsAdmin || await _accounts.PermissionsAsync(org.OwnerId, user.Id, org.Membership) != null)
+                open.Add(org.Slug);
+        }
 
         return new UserDto
         {
             UserName = user.UserName,
             Email = user.Email,
             Roles = [.. (await _userManager.GetRolesAsync(user)).Order(StringComparer.Ordinal)],
-            Organizations = await _registryContext.Organizations
-                .AsNoTracking()
-                .Where(OwnedOrJoinedBy(user.Id))
-                .Select(org => org.Slug)
-                .OrderBy(slug => slug)
-                .ToArrayAsync(ct)
+            Organizations = [.. open],
+            Account = new CurrentAccountDto(account.HasService, account.HasTeam,
+                account.HasService && account.Plan.Branding, account.IsGuest, joined.Any(org => org.OwnerId == user.Id))
         };
     }
 

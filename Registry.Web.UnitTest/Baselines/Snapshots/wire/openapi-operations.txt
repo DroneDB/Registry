@@ -1485,6 +1485,13 @@ PUT /users/{userName}/orgs/{orgSlug}
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+PUT /users/{userName}/plan
+  body application/*+json UserPlanRequestDto; application/json UserPlanRequestDto; text/json UserPlanRequestDto
+  204
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
 GET /users/{userName}/storage
   200 application/json UserStorageInfo
   400 application/problem+json ProblemDetails
@@ -1527,13 +1534,14 @@ schema CreateImportRequestDto { sourceType:string, params:map<string>, slug:stri
 schema CreateRoleRequestDto { roleName:string }
 schema CreateUserRequest { userName:string, password:string, email:string, roles:array<string> }
 schema CronRuleDto { disableWords:array<string>, minFields:integer(int32), maxFields:integer(int32), macros:array<string>, description:string }
+schema CurrentAccountDto { service:boolean, team:boolean, branding:boolean, guest:boolean, ownsOrganizations:boolean }
 schema DatasetBusyDto { kind:string, taskId:string, progress:integer(int32) }
 schema DatasetCleanupBuildDto { removedEntries:array<string>, removedBuilds:array<string> }
 schema DatasetDto { slug:string, creationDate:string(date-time), properties:map<any>, size:integer(int64), lastModified:string(date-time), permissions:DatasetPermissionsDto, hasThumbnail:boolean, busy:DatasetBusyDto }
 schema DatasetLocationDto { slug:string, name:string, tagline:string, bbox:array<number(double)>, point:array<number(double)> }
 schema DatasetPermissionsDto { canRead:boolean, canWrite:boolean, canDelete:boolean }
 schema DeleteBatchResponse { deleted:array<string>, failed:map<string> }
-schema DeleteUserResultDto { userName:string, successor:string, organizationsTransferred:integer(int32), organizationsDeleted:integer(int32), datasetsTransferred:integer(int32), datasetsDeleted:integer(int32), batchesDeleted:integer(int32), datasetResults:array<MoveDatasetResultDto> }
+schema DeleteUserResultDto { userName:string, accountRemoved:boolean, successor:string, organizationsTransferred:integer(int32), organizationsDeleted:integer(int32), datasetsTransferred:integer(int32), datasetsDeleted:integer(int32), batchesDeleted:integer(int32), datasetResults:array<MoveDatasetResultDto> }
 schema DeletedDto { deleted:boolean }
 schema EditUserRequestDto { email:string, roles:array<string> }
 schema EmailTemplateDto { name:string, title:string, subject:string, body:string, isDefault:boolean, defaultSubject:string, defaultBody:string, placeholders:array<EmailTemplatePlaceholderDto> }
@@ -1549,14 +1557,14 @@ schema FailingToolDto { toolId:string, failed:integer(int32) }
 schema FailureGroupDto { fingerprint:string, toolId:string, errorType:string, message:string, count:integer(int32), trend:array<integer(int32)>, firstSeen:string(date-time), lastSeen:string(date-time), organizations:array<string>, organizationCount:integer(int32), sampleTaskId:string, taskIds:array<string> }
 schema FailureReportDto { range:string, total:integer(int32), groups:array<FailureGroupDto> }
 schema FaviconOptions { faviconIco:string, favicon16:string, favicon32:string, appleTouchIcon:string, manifest:string, themeColor:string }
-schema FeaturesDto { organizationMemberManagement:boolean, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
+schema FeaturesDto { organizationMemberManagement:boolean, invitations:boolean, addMemberByName:string, branding:boolean, siteDomain:string, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
 schema FileImportErrorDto { organization:string, dataset:string, filePath:string, message:string, retryCount:integer(int32) }
 schema FixInvalidSlugsResultDto { dryRun:boolean, entries:array<SlugFixEntryDto> }
 schema GlobalReportContentDto { extension:string, files:integer(int32), size:integer(int64) }
 schema GlobalReportDatasetDto { name:string, slug:string, creationDate:string(date-time), description:string, isPublic:boolean, owner:string, size:integer(int64), contents:array<GlobalReportContentDto>, error:string }
 schema GlobalReportDto { userName:string, organizations:array<GlobalReportOrganizationDto> }
 schema GlobalReportOrganizationDto { name:string, slug:string, datasets:array<GlobalReportDatasetDto> }
-schema HubOptions { appLogo:string, appLogoDark:string, appName:string, appIcon:string, showRegistrationLink:boolean, passwordResetUrl:string, disableDatasetCreation:boolean, disableStorageInfo:boolean, disableAccountManagement:boolean, singleOrganization:string, readOnlyOrgs:boolean, favicon:FaviconOptions }
+schema HubOptions { appLogo:string, appLogoDark:string, appName:string, appIcon:string, showRegistrationLink:boolean, passwordResetUrl:string, privacyUrl:string, termsUrl:string, abuseUrl:string, plansUrl:string, disableDatasetCreation:boolean, disableStorageInfo:boolean, disableAccountManagement:boolean, singleOrganization:string, readOnlyOrgs:boolean, favicon:FaviconOptions }
 schema ImportBrowseResultDto { items:array<BrowseItemDto> }
 schema ImportCreateResultDto { taskId:string, orgSlug:string, dsSlug:string, datasetUrl:string }
 schema ImportDatasetRequestDto { sourceRegistryUrl:string, username:string, password:string, sourceOrganization:string, sourceDataset:string, destinationOrganization:string, destinationDataset:string, mode:ImportMode }
@@ -1725,8 +1733,9 @@ schema UrlImportVerifyRequestDto { url:string, username:string, password:string 
 schema UrlImportVerifyResultDto { reachable:boolean, sizeBytes:integer(int64), fileName:string, blocked:boolean, sizeExceedsLimit:boolean, note:string }
 schema UserActivityDto { userId:string, userName:string, created:integer(int32) }
 schema UserDetailDto { id:string, userName:string, email:string, roles:array<string>, organizations:array<string>, storageQuota:integer(int64), storageUsed:integer(int64), organizationCount:integer(int32), datasetCount:integer(int32), createdDate:string(date-time) }
-schema UserDto { userName:string, email:string, roles:array<string>, organizations:array<string> }
+schema UserDto { userName:string, email:string, roles:array<string>, organizations:array<string>, account:CurrentAccountDto }
 schema UserOrganizationMembershipDto { slug:string, name:string, description:string, isPublic:boolean, isOwner:boolean, permissions:OrganizationPermissions, grantedAt:string(date-time), grantedBy:string }
+schema UserPlanRequestDto { plan:any, maxStorageMB:any }
 schema UserStorageInfo { total:integer(int64), used:integer(int64) }
 schema VerifyImportRequestDto { sourceType:string, params:map<string> }
 schema Visibility {  }

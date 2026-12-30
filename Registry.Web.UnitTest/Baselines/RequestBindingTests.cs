@@ -55,6 +55,9 @@ public sealed class RequestBindingTests : IDisposable
     /// <summary>The payloads the Hub sends, one per JSON-body DTO.</summary>
     private static IEnumerable<BindingCase> HubPayloads()
     {
+        // The website, when the plan of a customer changes
+        yield return new BindingCase("user-plan", typeof(UserPlanRequestDto),
+            """{"plan":{"active":true,"name":"Studio","maxEditors":1,"maxViewers":null},"maxStorageMB":1048576}""");
         // adminApi.js
         yield return new BindingCase("hub-create-user", typeof(CreateUserRequest),
             """{"userName":"alice","email":"alice@example.com","password":"Secret123!","roles":["admin"]}""");

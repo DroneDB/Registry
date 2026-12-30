@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -27,10 +28,12 @@ public sealed class UserRoles
     private readonly RoleManager<IdentityRole> _roleManager;
     private readonly UserProvisioning _provisioning;
     private readonly IAuthManager _authManager;
+    private readonly IDatasetListingInvalidator _listings;
 
     public UserRoles(ILoginManager loginManager, UserManager<User> userManager, RoleManager<IdentityRole> roleManager,
-        UserProvisioning provisioning, IAuthManager authManager)
+        UserProvisioning provisioning, IAuthManager authManager, IDatasetListingInvalidator listings)
     {
+        _listings = listings;
         _loginManager = loginManager;
         _userManager = userManager;
         _roleManager = roleManager;
@@ -237,6 +240,8 @@ public sealed class UserRoles
                 $"keep user '{user.UserName}' enabled");
             throw lastActiveAdmin();
         }
+
+        await _listings.AccessChangedAsync();
     }
 
     /// <summary>Enables a disabled user (removes the role <c>deactivated</c>); enabling an active user changes nothing.</summary>
@@ -250,6 +255,7 @@ public sealed class UserRoles
 
         CheckResult(await _userManager.RemoveFromRoleAsync(user, ApplicationDbContext.DeactivatedRoleName),
             $"enable user '{userName}'");
+        await _listings.AccessChangedAsync();
     }
 
     private async Task<User> FindUser(string userName)

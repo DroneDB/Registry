@@ -56,6 +56,18 @@ public sealed class IdentitySections : IConfigurationSectionBuilder
                     "The external authentication provider signs users in with their e-mail address too. Requires External Auth URL.",
                     identity.ExternalAuthAcceptsEmail, identityDefault.ExternalAuthAcceptsEmail),
 
+                BoolField("ExternalAuthSendsPlans", "External Auth Sends Plans",
+                    "The external authentication provider sends the plan of each account. Requires External Auth URL. When off, every account has every feature and no limit.",
+                    identity.ExternalAuthSendsPlans, identityDefault.ExternalAuthSendsPlans),
+
+                StringField("ExternalAccountUrl", "External Account URL",
+                    "Address of the account service of the website, which makes the account of an invited person.",
+                    identity.ExternalAccountUrl, identityDefault.ExternalAccountUrl),
+
+                SensitiveField("ExternalAccountSecret", "External Account Secret",
+                    "Secret shared with the account service (at least 32 characters).",
+                    identity.ExternalAccountSecret, identityDefault.ExternalAccountSecret),
+
                 StringField("AuthCookieName", "Auth Cookie Name",
                     "Name of the HTTP cookie that stores the JWT token.",
                     token.AuthCookieName, tokenDefault.AuthCookieName),

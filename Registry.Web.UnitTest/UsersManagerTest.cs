@@ -16,6 +16,7 @@ using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
@@ -97,24 +98,29 @@ public class UsersManagerTest : TestBase
 
         var tokens = TestSettings.Options<AuthTokenOptions>(_settingsOptions);
         var identity = TestSettings.Options<IdentityProviderOptions>(_settingsOptions);
-        var provisioning = new UserProvisioning(_userManagerMock.Object, _roleManagerMock.Object, _appContext,
+        var provisioning = new UserProvisioning(_userManagerMock.Object, _roleManagerMock.Object,
             _passwordPolicyValidatorMock.Object,
             new NewUserOrganization(TestSettings.Options<AccountOptions>(_settingsOptions), _organizationsManagerMock.Object),
+            TestAuth.MetadataWriter(_appContext),
             NullLogger<UserProvisioning>.Instance);
         var roles = new UserRoles(_loginManagerMock.Object, _userManagerMock.Object, _roleManagerMock.Object, provisioning,
-            _authManagerMock.Object);
+            _authManagerMock.Object, Mock.Of<IDatasetListingInvalidator>());
+        var plans = new UserPlans(_context,
+            new NewUserOrganization(TestSettings.Options<AccountOptions>(_settingsOptions), _organizationsManagerMock.Object),
+            TestAuth.MetadataWriter(_appContext), TestAuth.FullService(), identity,
+            TestSettings.Options<AccountOptions>(_settingsOptions), NullLogger<UserPlans>.Instance);
         _usersManager = new UsersManager(
             new UserSessions(_loginManagerMock.Object, _userManagerMock.Object, provisioning,
                 new JwtTokenIssuer(tokens, _userManagerMock.Object, TimeProvider.System), _authManagerMock.Object,
-                identity, NullLogger<UserSessions>.Instance),
+                plans, NullLogger<UserSessions>.Instance),
             new UserAccounts(_loginManagerMock.Object, _userManagerMock.Object, provisioning, _authManagerMock.Object,
-                _appContext, _context, NullLogger<UserAccounts>.Instance),
+                _context, TestAuth.MetadataWriter(_appContext), NullLogger<UserAccounts>.Instance),
             new UserPasswords(_loginManagerMock.Object, _userManagerMock.Object, _authManagerMock.Object,
                 _passwordPolicyValidatorMock.Object, NullLogger<UserPasswords>.Instance),
             roles,
             new UserDirectory(_userManagerMock.Object, _authManagerMock.Object, _webUtils.Quota,
                 new OrganizationMembershipService(_context, _appContext, new UpperInvariantLookupNormalizer(),
-                    NullLogger<OrganizationMembershipService>.Instance), _appContext, _context),
+                    NullLogger<OrganizationMembershipService>.Instance), _appContext, _context, TestAuth.FullService()),
             new UserDeletion(_loginManagerMock.Object, _userManagerMock.Object, roles, _organizationsManagerMock.Object,
                 _context, identity, _logger),
             new UserPreferences(_authManagerMock.Object, _appContext));

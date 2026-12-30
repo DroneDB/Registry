@@ -45,6 +45,7 @@ public static class RegistryOptions
         [typeof(IndexQueueSettings)] = Nested("IndexQueue"),
         [typeof(ReconciliationSettings)] = Nested("Reconciliation"),
         [typeof(HubOptions)] = Nested("HubOptions"),
+        [typeof(SiteOptions)] = Nested("Sites"),
         [typeof(SmtpSettings)] = Nested("Smtp"),
         [typeof(BuildNotificationOptions)] = Nested("BuildNotifications"),
         [typeof(JobsConsoleSettings)] = Nested("JobsConsole")
@@ -70,7 +71,7 @@ public static class RegistryOptions
 
         Add<AuthTokenOptions, AuthTokenOptionsValidator>(services, configuration);
         Add<IdentityProviderOptions, IdentityProviderOptionsValidator>(services, configuration);
-        Add<AccountOptions>(services, configuration);
+        Add<AccountOptions, AccountOptionsValidator>(services, configuration);
         Add<DataStoreOptions>(services, configuration);
         Add<StorageOptions, StorageOptionsValidator>(services, configuration);
         Add<CachingOptions, CachingOptionsValidator>(services, configuration);
@@ -87,6 +88,7 @@ public static class RegistryOptions
         Add<IndexQueueSettings>(services, configuration);
         Add<ReconciliationSettings>(services, configuration);
         Add<HubOptions, HubOptionsValidator>(services, configuration);
+        Add<SiteOptions, SiteOptionsValidator>(services, configuration);
         Add<SmtpSettings, SmtpSettingsValidator>(services, configuration);
         Add<BuildNotificationOptions, BuildNotificationOptionsValidator>(services, configuration);
         Add<JobsConsoleSettings, JobsConsoleSettingsValidator>(services, configuration);

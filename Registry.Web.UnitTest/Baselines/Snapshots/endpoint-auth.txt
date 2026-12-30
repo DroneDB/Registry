@@ -266,5 +266,6 @@ GET /users/{userName}/orgs -> Authorize + Authorize(Policy=Admin) [admin] @ User
 POST /users/{userName}/orgs -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.AddUserToOrganization
 DELETE /users/{userName}/orgs/{orgSlug} -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.RemoveUserFromOrganization
 PUT /users/{userName}/orgs/{orgSlug} -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.UpdateUserOrganizationPermissions
+PUT /users/{userName}/plan -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.SetUserPlan
 GET /users/{userName}/storage -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.GetUserStorageInfo
 GET /version -> none [open] @ HTTP: GET /version
