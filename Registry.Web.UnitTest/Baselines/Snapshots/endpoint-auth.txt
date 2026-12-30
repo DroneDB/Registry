@@ -8,6 +8,8 @@
 ANY /hangfire/{**path} -> Authorize(Policy=Admin) [admin] @ /hangfire/{**path}
 ANY /health -> Authorize + Policy(inline: AdminOrMonitorTokenRequirement) [admin] @ Health checks
 GET /health/live -> AllowAnonymous [anonymous] @ HTTP: GET /health/live
+POST /invitations/accept -> AllowAnonymous [anonymous] @ InvitationsController.AcceptInvitation
+POST /invitations/open -> AllowAnonymous [anonymous] @ InvitationsController.OpenInvitation
 GET /orgs -> none [open] @ OrganizationsController.GetAll
 POST /orgs -> none [open] @ OrganizationsController.Create
 GET /orgs/public -> AllowAnonymous [anonymous] @ OrganizationsController.GetAllPublic
@@ -142,6 +144,7 @@ POST /orgs/{orgSlug}/import -> none [open] @ ImportController.CreateImport
 POST /orgs/{orgSlug}/import/browse -> none [open] @ ImportController.BrowseImport
 GET /orgs/{orgSlug}/import/sources -> none [open] @ ImportController.GetImportSources
 POST /orgs/{orgSlug}/import/verify -> none [open] @ ImportController.VerifyImport
+GET /orgs/{orgSlug}/invitations -> Authorize [authenticated] @ TeamController.GetOrganizationInvitations
 GET /orgs/{orgSlug}/locations -> none [open] @ DatasetLocationsController.GetDatasetLocations
 DELETE /orgs/{orgSlug}/logo -> Authorize [authenticated] @ OrganizationLogosController.Delete
 GET /orgs/{orgSlug}/logo -> none [open] @ OrganizationLogosController.Get
@@ -236,6 +239,10 @@ GET /sys/update-info -> Authorize + Authorize(Policy=Admin) [admin] @ UpdateChec
 POST /sys/upload-probe -> Authorize [authenticated] @ UploadProbeController.Probe
 GET /sys/version -> Authorize [authenticated] @ SystemController.GetVersion
 GET /team/activity -> Authorize [authenticated] @ TeamController.GetTeamActivity
+POST /team/invitations -> Authorize [authenticated] @ TeamController.SendInvitations
+DELETE /team/invitations/{id} -> Authorize [authenticated] @ TeamController.CancelInvitation
+PUT /team/invitations/{id} -> Authorize [authenticated] @ TeamController.ChangeInvitation
+POST /team/invitations/{id}/send -> Authorize [authenticated] @ TeamController.SendInvitationAgain
 GET /team/people -> Authorize [authenticated] @ TeamController.GetTeam
 DELETE /team/people/{userName} -> Authorize [authenticated] @ TeamController.RemoveFromTeam
 DELETE /users -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.DeleteUser
@@ -247,6 +254,7 @@ POST /users/changepwd -> Authorize [authenticated] @ UsersController.ChangePassw
 GET /users/detailed -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.GetAllDetailed
 POST /users/logout -> AllowAnonymous + Authorize [anonymous] @ UsersController.Logout
 GET /users/me -> Authorize [authenticated] @ UsersController.GetCurrentUser
+GET /users/memberships -> Authorize + Authorize(Policy=Admin) [admin] @ UsersController.GetMemberships
 GET /users/meta -> Authorize [authenticated] @ UsersController.GetCurrentUserMeta
 GET /users/notifications/status -> Authorize [authenticated] @ UsersController.GetNotificationStatus
 GET /users/preferences -> Authorize [authenticated] @ UsersController.GetPreferences

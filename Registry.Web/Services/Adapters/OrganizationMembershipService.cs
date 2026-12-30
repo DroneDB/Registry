@@ -12,6 +12,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
+using Registry.Web.Models.DTO;
 using Registry.Web.Services.Teams;
 using Registry.Web.Utilities;
 
@@ -73,14 +74,8 @@ public sealed class OrganizationMembershipService
 
         await EnsureRoomAsync(organization, user, permissions, ct);
 
-        _context.OrganizationsUsers.Add(new OrganizationUser
-        {
-            OrganizationSlug = organization.Slug,
-            UserId = user.Id,
-            Permissions = permissions,
-            GrantedAt = DateTime.UtcNow,
-            GrantedBy = grantedBy.Id
-        });
+        _context.OrganizationsUsers.Add(NewRow(organization.Slug, user.Id, permissions, grantedBy.Id));
+        await RemoveInvitationsAsync(organization.Slug, user.Email, ct);
         _activity.Add(organization, grantedBy.RequiredUserName(), ActivityActions.MemberAdded, user.RequiredUserName(),
             newValue: AccountActivityLog.Level(permissions));
         await _context.SaveChangesAsync(ct);
@@ -88,6 +83,56 @@ public sealed class OrganizationMembershipService
         _logger.LogInformation(
             "User {UserName} added to organization {OrgSlug} with permission {Permission} by {GrantedBy}",
             userName, organization.Slug, permissions, grantedBy.UserName);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="userId"/> a member with <paramref name="permissions"/> at least: a member keeps a higher
+    /// level. For an accepted invitation, whose places are checked by the caller, who holds the lock of the owner; the
+    /// row is written by the caller's next save.
+    /// </summary>
+    /// <returns>The level of the member.</returns>
+    public async Task<OrganizationPermissions> JoinAsync(string orgSlug, string userId,
+        OrganizationPermissions permissions, string? grantedBy, CancellationToken ct = default)
+    {
+        var row = await CurrentMembershipAsync(orgSlug, userId, ct);
+        if (row == null)
+        {
+            _context.OrganizationsUsers.Add(NewRow(orgSlug, userId, permissions, grantedBy));
+            return permissions;
+        }
+
+        if (row.Permissions < permissions)
+        {
+            row.Permissions = permissions;
+            row.GrantedAt = DateTime.UtcNow;
+            row.GrantedBy = grantedBy;
+        }
+
+        return row.Permissions;
+    }
+
+    /// <summary>
+    /// The user names that are a member of an organization, whoever owns it and whatever the plan of the owner, and
+    /// the addresses that are invited to one.
+    /// </summary>
+    /// <param name="nowUtc">The moment an invitation must be open at.</param>
+    /// <param name="ct">Ends the reads.</param>
+    public async Task<MembershipsDto> ListMembershipsAsync(DateTime nowUtc, CancellationToken ct = default)
+    {
+        var ids = await _context.OrganizationsUsers.AsNoTracking().Select(u => u.UserId).Distinct().ToListAsync(ct);
+        var names = await _identity.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .Select(u => u.UserName!)
+            .OrderBy(name => name)
+            .ToListAsync(ct);
+        var invited = await _context.OrganizationInvitations.AsNoTracking()
+            .Where(i => i.ExpiresAtUtc > nowUtc)
+            .Select(i => i.Email)
+            .Distinct()
+            .OrderBy(email => email)
+            .ToListAsync(ct);
+
+        return new MembershipsDto(names, invited);
     }
 
     /// <summary>Changes the permissions of the member <paramref name="userName"/>; the change is a new grant
@@ -211,6 +256,28 @@ public sealed class OrganizationMembershipService
         var normalized = _normalizer.NormalizeName(userName);
         return await _identity.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalized, ct)
                ?? throw UnknownUser(userName);
+    }
+
+    private static OrganizationUser NewRow(string orgSlug, string userId, OrganizationPermissions permissions,
+        string? grantedBy) => new()
+    {
+        OrganizationSlug = orgSlug,
+        UserId = userId,
+        Permissions = permissions,
+        GrantedAt = DateTime.UtcNow,
+        GrantedBy = grantedBy
+    };
+
+    // Who is a member has nothing to accept: the invitation to the address goes with the same save
+    private async Task RemoveInvitationsAsync(string orgSlug, string? email, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(email))
+            return;
+
+        var address = InvitationRules.NormalizeEmail(email);
+        _context.OrganizationInvitations.RemoveRange(await _context.OrganizationInvitations
+            .Where(i => i.OrganizationSlug == orgSlug && i.Email == address)
+            .ToListAsync(ct));
     }
 
     // The links keep working: the copies have the same token. An organization without owner has no invitations

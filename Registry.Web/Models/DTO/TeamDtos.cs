@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Registry.Common;
 
 namespace Registry.Web.Models.DTO;
@@ -66,6 +67,10 @@ public sealed class InvitationDto
 
     /// <summary>From when it may be sent again (UTC); null: not any more.</summary>
     public required DateTime? CanSendAgainAt { get; init; }
+
+    /// <summary>The link, only in the answer that made it on a server that sends no e-mail.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcceptUrl { get; init; }
 }
 
 /// <summary>The people of an owner account: <c>GET /team/people</c>.</summary>

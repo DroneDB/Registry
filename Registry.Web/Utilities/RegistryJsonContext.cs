@@ -302,6 +302,16 @@ namespace Registry.Web.Utilities;
 [JsonSerializable(typeof(TeamDto))]
 [JsonSerializable(typeof(TeamPersonDto))]
 [JsonSerializable(typeof(Services.Teams.ActivityDetails))]
+// The invitations
+[JsonSerializable(typeof(AcceptInvitationRequestDto))]
+[JsonSerializable(typeof(AcceptInvitationResponse))]
+[JsonSerializable(typeof(InvitationLevelRequestDto))]
+[JsonSerializable(typeof(InvitationOpeningDto))]
+[JsonSerializable(typeof(InvitationResultsDto))]
+[JsonSerializable(typeof(InvitationTokenRequestDto))]
+[JsonSerializable(typeof(MembershipsDto))]
+[JsonSerializable(typeof(OrganizationInvitationsDto))]
+[JsonSerializable(typeof(SendInvitationsRequestDto))]
 // The texts of the editable e-mails (EditableEmailTemplateStore)
 [JsonSerializable(typeof(System.Collections.Generic.Dictionary<string, EmailTemplateText>))]
 public sealed partial class RegistryJsonContext : JsonSerializerContext;

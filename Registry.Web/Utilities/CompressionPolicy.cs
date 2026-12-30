@@ -7,11 +7,11 @@ namespace Registry.Web.Utilities;
 /// Which responses the dynamic compression leaves alone. A compressed response that carries a
 /// secret next to text an attacker can influence leaks the secret through its size over TLS
 /// (BREACH), so the responses that return tokens (sign-in, password change, share and push
-/// tokens, batch listings, the share links of a dataset) are sent uncompressed. They are small.
+/// tokens, batch listings, the share links of a dataset, invitations) are sent uncompressed. They are small.
 /// </summary>
 public static partial class CompressionPolicy
 {
-    [GeneratedRegex(@"^/(users/(authenticate(/refresh)?|changepwd|[^/]+/changepwd)|share/(init|info/[^/]+)|orgs/[^/]+/ds/[^/]+/(push/init|batches|links(/[^/]+)?)|sys/cleanupbatches)/?$",
+    [GeneratedRegex(@"^/(users/(authenticate(/refresh)?|changepwd|[^/]+/changepwd)|share/(init|info/[^/]+)|orgs/[^/]+/ds/[^/]+/(push/init|batches|links(/[^/]+)?)|sys/cleanupbatches|invitations/accept|team/invitations(/[^/]+/send)?)/?$",
         RegexOptions.IgnoreCase)]
     private static partial Regex SecretBearingPath();
 

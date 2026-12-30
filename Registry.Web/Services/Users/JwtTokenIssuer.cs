@@ -29,6 +29,13 @@ public sealed class JwtTokenIssuer
         _time = time;
     }
 
+    /// <summary>The answer of a sign-in of <paramref name="user"/>: their name and a new token.</summary>
+    public async Task<AuthenticateResponse> SessionAsync(User user)
+    {
+        var token = await IssueAsync(user);
+        return new AuthenticateResponse(user.RequiredUserName(), token.Token, token.ExpiresOn);
+    }
+
     /// <summary>
     /// A token for <paramref name="user"/>: their id as the name claim, whether they are an administrator, their security stamp (which a password change replaces, ending the sessions of the tokens issued before), signed with
     /// <see cref="AuthTokenOptions.Secret"/>, valid <see cref="AuthTokenOptions.TokenExpirationInDays"/> days.

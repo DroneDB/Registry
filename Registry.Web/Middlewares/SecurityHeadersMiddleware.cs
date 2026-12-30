@@ -10,13 +10,17 @@ namespace Registry.Web.Middlewares;
 /// Adds security-related HTTP headers to all responses. A page may be framed by another site only when it is a viewer
 /// page opened with <c>?embed=1</c> (<see cref="IsEmbeddablePage"/>): every other page, and the API, always answers
 /// <c>X-Frame-Options: SAMEORIGIN</c>, with or without that parameter, so a site cannot frame the sign-in, account,
-/// upload, administration or report pages of a signed-in user. The page of a share link (<c>/s/...</c>) is never
-/// framed, not even by the Registry itself, and no search engine may index it.
+/// upload, administration or report pages of a signed-in user. The pages whose address is a secret, that of a share
+/// link (<c>/s/...</c>) and that of an invitation (<c>/invite/...</c>), are never framed, not even by the Registry
+/// itself, and no search engine may index them; the invitation page also tells no other page its address.
 /// </summary>
 public sealed partial class SecurityHeadersMiddleware : IMiddleware
 {
     // The page of the Hub that opens a share link
     private static readonly PathString ShareLinkPage = new("/s");
+
+    // The page of the Hub that opens an invitation
+    private static readonly PathString InvitationPage = new("/invite");
 
     // The viewer pages of a dataset (/r/{org}/{ds}/view/{encoded path}/{viewer}) and its saved views
     // (/r/{org}/{ds}/views/{id}), in the raw form they are requested in: the encoded path of a file may hold %2F, %2B or %3D,
@@ -58,7 +62,8 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
     {
         // Decided before the response starts, from the request as it came in
         var embeddable = IsEmbeddablePage(context.Request);
-        var linkPage = context.Request.Path.StartsWithSegments(ShareLinkPage);
+        var invitationPage = context.Request.Path.StartsWithSegments(InvitationPage);
+        var linkPage = invitationPage || context.Request.Path.StartsWithSegments(ShareLinkPage);
 
         context.Response.OnStarting(() =>
         {
@@ -77,7 +82,7 @@ public sealed partial class SecurityHeadersMiddleware : IMiddleware
             else
                 headers.XFrameOptions = "SAMEORIGIN";
 
-            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            headers["Referrer-Policy"] = invitationPage ? "no-referrer" : "strict-origin-when-cross-origin";
             return Task.CompletedTask;
         });
 

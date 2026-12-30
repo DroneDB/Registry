@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -112,9 +113,32 @@ public static class RegistryAuthServiceCollectionExtensions
         services.AddScoped<TeamSeats>();
         services.AddScoped<AccountActivityLog>();
         services.AddScoped<TeamPeople>();
+        AddInvitations(services);
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();
 
         return services;
+    }
+
+    // The invitations: their management, their e-mails and their acceptance
+    private static void AddInvitations(IServiceCollection services)
+    {
+        services.AddScoped<RequiresInvitationsFilter>();
+        services.AddScoped<InvitationRights>();
+        services.AddScoped<TeamInvitations>();
+        services.AddScoped<InvitationMailer>();
+        services.AddScoped<InvitationLookup>();
+        services.AddScoped<InvitedAccounts>();
+        services.AddScoped<InvitationSignIn>();
+        services.AddScoped<InvitationChecks>();
+        services.AddScoped<InvitedUsers>();
+        services.AddScoped<InvitationMemberships>();
+        services.AddScoped<InvitationJoin>();
+        services.AddScoped<InvitationAcceptance>();
+        services.AddScoped<OwnedOpenData>();
+        // No redirect is followed: the form would take the secret and the password to another address
+        services.AddHttpClient<IAccountService, WebsiteAccountService>(
+                client => client.Timeout = WebsiteAccountService.Timeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
     }
 
     // The share links: their sessions (which the access rules ask), their management and their opening

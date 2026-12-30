@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Registry.Common;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models;
@@ -54,6 +55,21 @@ public sealed class UserMetadataWriter
             lease.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="previous"/> back after a step that wrote <paramref name="written"/> and then failed; nothing
+    /// when another writer has stored something else since.
+    /// </summary>
+    public async Task RestoreAsync(User user, Dictionary<string, object> written, Dictionary<string, object> previous)
+    {
+        using var writes = await LockAsync(user);
+        if (!user.Metadata.IsSameAs(written) || written.IsSameAs(previous))
+            return;
+
+        var stored = user.Metadata;
+        user.Metadata = previous;
+        await SaveAsync(user, stored);
     }
 
     /// <summary>

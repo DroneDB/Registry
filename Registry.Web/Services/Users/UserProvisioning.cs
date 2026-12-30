@@ -11,6 +11,7 @@ using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
+using Registry.Web.Models.DTO;
 using Registry.Web.Models.Email;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -60,6 +61,37 @@ public sealed class UserProvisioning
     public string ExternalUserPassword() => GenerateExternalUserPassword();
 
     /// <summary>
+    /// The name of the user of an accepted password sign-in: what was typed as <paramref name="typedName"/> or the name
+    /// in the answer <paramref name="res"/> of the provider.
+    /// </summary>
+    public async Task<string> PasswordSignInNameAsync(string typedName, LoginResultDto res)
+    {
+        // A match by e-mail always comes with the user name of the provider: the typed name is an address
+        if (res.MatchedByEmail)
+            return res.UserName!;
+
+        // The typed name is kept only for the user of exactly that name, letter case included. An external website can
+        // delete the characters it does not store, capitals included: the owner of its account "ike1" types "Mike1" and
+        // is accepted as ike1, and a lookup that ignores case would open the user "mike1" of somebody else
+        var typed = await _userManager.FindByNameAsync(typedName);
+        if (string.Equals(typed?.UserName, typedName, StringComparison.Ordinal))
+            return typedName;
+
+        return string.IsNullOrWhiteSpace(res.UserName) ? typedName : res.UserName;
+    }
+
+    /// <summary>
+    /// Creates <paramref name="user"/>, whom the provider accepts or is about to hold. A provider that manages
+    /// passwords here keeps <paramref name="password"/>; for another one (LDAP, a website) a random one is stored, which
+    /// authenticates nobody.
+    /// </summary>
+    public Task<User> CreateFromSignInAsync(User user, string? password, AuthProviderCapabilities capabilities,
+        bool ownOrganization) =>
+        CreateAsync(user,
+            password != null && capabilities.SupportsPasswordChange ? password : ExternalUserPassword(),
+            ownOrganization: ownOrganization);
+
+    /// <summary>
     /// Stores the metadata the login provider returned for <paramref name="user"/>, saving only when it
     /// changed. A provider may return none: <see cref="User.Metadata"/> stores null as empty. It takes the lock of the
     /// user's writes (<see cref="UserMetadataWriter.LockAsync"/>) for itself.
@@ -71,7 +103,9 @@ public sealed class UserProvisioning
     /// address in the metadata becomes the address of the user. The local provider returns the stored metadata, which
     /// says nothing about the address an administrator gave the user.
     /// </param>
-    public async Task SyncFromProviderAsync(User user, Dictionary<string, object>? metadata, bool managesProfile)
+    /// <returns>The metadata that was stored until now.</returns>
+    public async Task<Dictionary<string, object>> SyncFromProviderAsync(User user, Dictionary<string, object>? metadata,
+        bool managesProfile)
     {
         // The local provider answers with the stored metadata itself: after the user is read again under the lock it
         // must not be written back over what was saved meanwhile
@@ -88,6 +122,7 @@ public sealed class UserProvisioning
             await _metadata.SaveAsync(user, previous);
 
         await SyncRolesAsync(user);
+        return previous;
     }
 
     /// <summary>The length of the address column: a longer address must not make the sign-in fail.</summary>

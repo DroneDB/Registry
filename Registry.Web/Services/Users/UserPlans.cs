@@ -76,10 +76,7 @@ public sealed class UserPlans
     /// <exception cref="NoActivePlanException">The account may not sign in.</exception>
     public async Task EnsureMaySignInWithoutPlanAsync(User? user, Dictionary<string, object>? answer)
     {
-        var roles = UserProvisioning.MetadataRoles(answer);
-        var isAdmin = roles?.Contains(ApplicationDbContext.AdminRoleName, StringComparer.OrdinalIgnoreCase) ??
-                      user != null && (await _accounts.GetAsync(user.Id)).IsAdmin;
-        if (isAdmin)
+        if (await IsAdministratorAsync(user, answer))
             return;
 
         if (user == null || !await _accounts.IsTeamMemberAsync(_registry, user.Id))
@@ -87,6 +84,15 @@ public sealed class UserPlans
 
         _logger.LogInformation("User {UserName} signs in as a guest", user.UserName);
     }
+
+    /// <summary>
+    /// Whether the account is an administrator of the server, by the roles in the <paramref name="answer"/> of the
+    /// sign-in service, else by the stored ones.
+    /// </summary>
+    public async Task<bool> IsAdministratorAsync(User? user, Dictionary<string, object>? answer) =>
+        UserProvisioning.MetadataRoles(answer)?.Contains(ApplicationDbContext.AdminRoleName,
+            StringComparer.OrdinalIgnoreCase) ??
+        user != null && (await _accounts.GetAsync(user.Id)).IsAdmin;
 
     /// <summary>
     /// Creates the own organization of <paramref name="user"/> when the user owns none, on a server whose sign-in

@@ -86,6 +86,15 @@ public sealed class RequestBindingTests : IDisposable
         // registry.js
         yield return new BindingCase("hub-open-share-link", typeof(ShareLinkOpenDto),
             """{"token":"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z","password":"correct horse"}""");
+        // teamApi.js
+        yield return new BindingCase("hub-send-invitations", typeof(SendInvitationsRequestDto),
+            """{"emails":["kim@example.com"],"organizations":[{"slug":"acme","permissions":0}]}""");
+        yield return new BindingCase("hub-change-invitation", typeof(InvitationLevelRequestDto), """{"permissions":1}""");
+        yield return new BindingCase("hub-open-invitation", typeof(InvitationTokenRequestDto),
+            """{"token":"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"}""");
+        // useInvitationVisit.js
+        yield return new BindingCase("hub-accept-invitation", typeof(AcceptInvitationRequestDto),
+            """{"token":"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z","username":"kim","password":"Secret123!","confirmAddress":true,"confirmClose":true}""");
         // processingNodesApi.js: a token that is left out is kept, null removes it, a string replaces it
         yield return new BindingCase("hub-create-processing-node", typeof(OrganizationNodeCreateDto),
             """{"title":"Studio box","url":"https://10.0.0.7:3000","token":"secret","provider":null}""");

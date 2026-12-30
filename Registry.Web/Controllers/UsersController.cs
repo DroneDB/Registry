@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Users;
 using Registry.Web.Utilities;
@@ -33,11 +35,15 @@ public class UsersController : ControllerBaseEx
     private readonly AuthTokenOptions _tokens;
     private readonly NotificationStatus _notificationStatus;
     private readonly UserPlanUpdates _planUpdates;
+    private readonly OrganizationMembershipService _memberships;
+    private readonly TimeProvider _time;
 
     public UsersController(UsersManager usersManager, IOptions<AuthTokenOptions> tokens, NotificationStatus notificationStatus,
-        UserPlanUpdates planUpdates)
+        UserPlanUpdates planUpdates, OrganizationMembershipService memberships, TimeProvider time)
     {
         _planUpdates = planUpdates;
+        _memberships = memberships;
+        _time = time;
         _usersManager = usersManager;
         _tokens = tokens.Value;
         _notificationStatus = notificationStatus;
@@ -109,6 +115,21 @@ public class UsersController : ControllerBaseEx
 
         return res;
     }
+
+    /// <summary>
+    /// The members of organizations and the invited addresses. Requires admin privileges.
+    /// </summary>
+    /// <remarks>
+    /// The user names with a membership and the addresses with an open invitation, for the website that keeps their
+    /// accounts.
+    /// </remarks>
+    [HttpGet("memberships", Name = nameof(GetMemberships))]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<MembershipsDto>> GetMemberships(CancellationToken ct) =>
+        await _memberships.ListMembershipsAsync(_time.GetUtcNow().UtcDateTime, ct);
 
     /// <summary>
     /// Creates a new user. Requires admin privileges.

@@ -13,7 +13,7 @@ namespace Registry.Web.Services.Teams;
 
 /// <summary>
 /// The daily deletion of what the people of the accounts leave behind: the records of the log that are too old, which
-/// hold personal data and need an end. It runs where the other recurring jobs run (also on the processing nodes), so it
+/// hold personal data and need an end, and the invitations that ended a month ago. It runs where the other recurring jobs run (also on the processing nodes), so it
 /// needs only the services of every job host.
 /// </summary>
 [AutomaticRetry(Attempts = 0)]
@@ -49,5 +49,13 @@ public class TeamCleanupService
 
         console.Info("Deleted {Count} records of the account log older than {Months} months", records,
             ActivityRetentionMonths);
+
+        var ended = _time.GetUtcNow().UtcDateTime - InvitationRules.KeptAfterEnd;
+        var invitations = await _context.OrganizationInvitations
+            .Where(i => i.ExpiresAtUtc < ended)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        console.Info("Deleted {Count} invitations that ended more than {Days} days ago", invitations,
+            InvitationRules.KeptAfterEnd.Days);
     }
 }
