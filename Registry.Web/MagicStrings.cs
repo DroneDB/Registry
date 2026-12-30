@@ -92,6 +92,9 @@ public static class MagicStrings
     /// </summary>
     public const string OrganizationAssetsFolder = "org-assets";
 
+    /// <summary>The folder of the storage that holds the files of the brands, one folder for each brand.</summary>
+    public const string BrandAssetsFolder = "brand-assets";
+
     /// <summary>
     /// URL prefix at which the branding folder is served.
     /// </summary>

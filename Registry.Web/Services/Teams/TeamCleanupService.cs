@@ -7,13 +7,14 @@ using Hangfire.Server;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Registry.Web.Data;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Jobs;
 
 namespace Registry.Web.Services.Teams;
 
 /// <summary>
-/// The daily deletion of what the people of the accounts leave behind: the records of the log that are too old, which
-/// hold personal data and need an end. It runs where the other recurring jobs run (also on the processing nodes), so it
+/// The daily deletion of what the accounts leave behind: the records of the log that are too old, which hold personal
+/// data and need an end, and the given-up custom subdomains that are free again. It runs where the other recurring jobs run (also on the processing nodes), so it
 /// needs only the services of every job host.
 /// </summary>
 [AutomaticRetry(Attempts = 0)]
@@ -49,5 +50,12 @@ public class TeamCleanupService
 
         console.Info("Deleted {Count} records of the account log older than {Months} months", records,
             ActivityRetentionMonths);
+
+        var held = SubdomainRules.HeldSince(_time.GetUtcNow().UtcDateTime);
+        var names = await _context.ReleasedSubdomains
+            .Where(r => r.ReleasedAtUtc <= held)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        console.Info("Freed {Count} custom subdomains given up more than a year ago", names);
     }
 }

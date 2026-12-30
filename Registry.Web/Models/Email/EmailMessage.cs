@@ -48,13 +48,17 @@ public sealed record EmailMessage
     /// <summary>Where replies go, instead of the configured reply-to address.</summary>
     public EmailAddress? ReplyTo { get; init; }
 
+    /// <summary>The name of the sender, instead of the configured one; the sender's address does not change.</summary>
+    public string? SenderName { get; init; }
+
     /// <summary>Every recipient (to, cc, bcc). A method, so the job payload does not store it.</summary>
     public IEnumerable<EmailAddress> Recipients() => To.Concat(Cc).Concat(Bcc);
 
     /// <summary>Equal when every field is, the recipient lists compared item by item.</summary>
     public bool Equals(EmailMessage? other) =>
         other != null && _to.SequenceEqual(other._to) && _cc.SequenceEqual(other._cc) && _bcc.SequenceEqual(other._bcc) &&
-        Subject == other.Subject && TextBody == other.TextBody && HtmlBody == other.HtmlBody && ReplyTo == other.ReplyTo;
+        Subject == other.Subject && TextBody == other.TextBody && HtmlBody == other.HtmlBody && ReplyTo == other.ReplyTo &&
+        SenderName == other.SenderName;
 
     public override int GetHashCode() => System.HashCode.Combine(Subject, TextBody, HtmlBody, ReplyTo, _to.Length);
 }

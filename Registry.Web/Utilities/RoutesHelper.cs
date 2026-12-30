@@ -41,9 +41,18 @@ public static class RoutesHelper
     public const string TeamRadix = "team";
     public const string InvitationsRadix = "invitations";
 
+    /// <summary>The brand of the signed-in owner (<c>brand</c>); <c>branding</c> is the Hub's page and static folder.</summary>
+    public const string BrandRadix = "brand";
+
+    /// <summary>The files of the brands (<c>brands/{id}/{file}</c>).</summary>
+    public const string BrandsRadix = "brands";
+
     /// <summary>The first segments of the API's routes (the ones the Hub's own pages never use).</summary>
     public static readonly string[] ApiRadices =
-        [OrganizationsRadix, UsersRadix, SystemRadix, ShareRadix, StacRadix, TeamRadix, InvitationsRadix];
+    [
+        OrganizationsRadix, UsersRadix, SystemRadix, ShareRadix, StacRadix, TeamRadix, InvitationsRadix, BrandRadix,
+        BrandsRadix
+    ];
 
     /// <summary>
     /// Whether <paramref name="path"/> is in the API (its first segment is one of <see cref="ApiRadices"/>): a request

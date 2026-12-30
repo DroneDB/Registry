@@ -13,12 +13,18 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Organizations;
+
+/// <summary>What an organization is shown with.</summary>
+/// <param name="Logos">Its logo.</param>
+/// <param name="Brands">The brand of its owner.</param>
+public sealed record OrganizationLooks(OrganizationLogoLinks Logos, BrandReader Brands);
 
 /// <summary>Reading organizations (out of <c>OrganizationsManager</c>): the lists and one organization, with the owner shown by name and the caller's permissions.</summary>
 public sealed class OrganizationQueries
@@ -29,10 +35,11 @@ public sealed class OrganizationQueries
     private readonly ApplicationDbContext _appContext;
     private readonly IDdbManager _ddbManager;
     private readonly OrganizationLogoLinks _logos;
+    private readonly BrandReader _brands;
     private readonly IUserAuthSnapshotProvider _accounts;
 
     public OrganizationQueries(IAuthManager authManager, IDatasetAccessResolver access, RegistryContext context,
-        ApplicationDbContext appContext, IDdbManager ddbManager, OrganizationLogoLinks logos,
+        ApplicationDbContext appContext, IDdbManager ddbManager, OrganizationLooks looks,
         IUserAuthSnapshotProvider accounts)
     {
         _accounts = accounts;
@@ -41,7 +48,8 @@ public sealed class OrganizationQueries
         _context = context;
         _appContext = appContext;
         _ddbManager = ddbManager;
-        _logos = logos;
+        _logos = looks.Logos;
+        _brands = looks.Brands;
     }
 
     /// <summary>What the datasets of an organization say about it: how many there are and when the newest write to an index happened (null when no index could be read).</summary>
@@ -145,7 +153,7 @@ public sealed class OrganizationQueries
             return dto;
         }).ToList();
 
-        await ResolveOwnerNamesAsync(organizations);
+        await ResolveOwnersAsync(organizations);
 
         return organizations;
     }
@@ -181,7 +189,7 @@ public sealed class OrganizationQueries
         foreach (var org in organizations)
             org.LogoUrl = _logos.UrlOf(org.Slug!);
 
-        await ResolveOwnerNamesAsync(organizations);
+        await ResolveOwnersAsync(organizations);
 
         return organizations;
     }
@@ -213,7 +221,7 @@ public sealed class OrganizationQueries
     {
         var dto = org.ToDto(_logos.UrlOf(org.Slug));
         SetActivity(dto, EmptyActivity);
-        await ResolveOwnerNamesAsync([dto]);
+        await ResolveOwnersAsync([dto]);
         return dto;
     }
 
@@ -277,10 +285,10 @@ public sealed class OrganizationQueries
     }
 
     /// <summary>
-    /// Replaces the owner user id of each organization with the user name (null when the user no longer
-    /// exists): the single place the organization answers (list, get, create) map the owner.
+    /// Gives each organization the brand of its owner and replaces the owner user id with the user name (null when the
+    /// user no longer exists): the single place the organization answers (list, get, create) map the owner.
     /// </summary>
-    private async Task ResolveOwnerNamesAsync(IReadOnlyCollection<OrganizationDto> organizations)
+    private async Task ResolveOwnersAsync(IReadOnlyCollection<OrganizationDto> organizations)
     {
         var ownerIds = organizations.Select(o => o.Owner)
                                    .OfType<string>()
@@ -288,11 +296,15 @@ public sealed class OrganizationQueries
                                    .ToArray();
 
         var usersMapper = await ResolveUserNamesAsync(ownerIds);
+        var brands = await _brands.IdsOfAsync(ownerIds);
 
         foreach (var org in organizations)
         {
             if (org.Owner is { } owner)
+            {
+                org.BrandId = brands.TryGetValue(owner, out var brand) ? brand : null;
                 org.Owner = usersMapper.SafeGetValue(owner);
+            }
         }
     }
 

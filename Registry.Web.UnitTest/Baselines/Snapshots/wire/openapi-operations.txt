@@ -1,3 +1,47 @@
+GET /brand
+  200 application/json OwnerBrandDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+PUT /brand
+  body application/*+json BrandRequestDto; application/json BrandRequestDto; text/json BrandRequestDto
+  200 application/json OwnerBrandDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+DELETE /brand/subdomain
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+PUT /brand/subdomain
+  body application/*+json SubdomainRequestDto; application/json SubdomainRequestDto; text/json SubdomainRequestDto
+  200 application/json OwnerBrandDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+DELETE /brand/{kind}
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+PUT /brand/{kind}
+  body multipart/form-data object
+  200 application/json BrandFileDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  413 application/problem+json ProblemDetails
+GET /brands/{brandId}/{kind}
+  200
+  304
+  404 application/problem+json ProblemDetails
 GET /orgs
   200 application/json array<OrganizationDto>
   400 application/problem+json ProblemDetails
@@ -1294,6 +1338,18 @@ POST /sys/rescan-videos
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+GET /sys/sites
+  200 application/json array<SiteDto>
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+PUT /sys/sites/{id}
+  body application/*+json SiteStateRequestDto; application/json SiteStateRequestDto; text/json SiteStateRequestDto
+  204
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
 GET /sys/tasks
   200 application/json AdminTaskListDto
   400 application/problem+json ProblemDetails
@@ -1530,6 +1586,10 @@ schema AuthenticateResponse { username:string, token:string, expires:string(date
 schema BatchDto { token:string, userName:string, start:string(date-time), end:string(date-time), status:BatchStatus, entries:array<BatchEntryDto> }
 schema BatchEntryDto { path:string, hash:string, type:EntryType, size:integer(int64), addedOn:string(date-time) }
 schema BatchStatus {  }
+schema BrandDto { id:string(uuid), name:string, logoUrl:string, logoDarkUrl:string, iconUrl:string, accentColor:string, poweredBy:boolean, address:string }
+schema BrandFileDto { url:string }
+schema BrandPlanDto { branding:boolean, subdomain:boolean, trial:boolean, poweredBy:boolean }
+schema BrandRequestDto { name:string, accentColor:string, version:integer(int32) }
 schema BrowseImportRequestDto { sourceType:string, params:map<string>, browseType:string }
 schema BrowseItemDto { slug:string, name:string }
 schema BuildPendingStatusDto { lastRun:string(date-time), totalDatasets:integer(int32), datasetsChecked:integer(int32), datasetsSkipped:integer(int32), pendingBuildsFound:integer(int32), jobsEnqueued:integer(int32), errors:integer(int32), durationMs:integer(int64), cacheHitRate:number(double), isEnabled:boolean, nextScheduledRun:string(date-time) }
@@ -1578,7 +1638,7 @@ schema FailingToolDto { toolId:string, failed:integer(int32) }
 schema FailureGroupDto { fingerprint:string, toolId:string, errorType:string, message:string, count:integer(int32), trend:array<integer(int32)>, firstSeen:string(date-time), lastSeen:string(date-time), organizations:array<string>, organizationCount:integer(int32), sampleTaskId:string, taskIds:array<string> }
 schema FailureReportDto { range:string, total:integer(int32), groups:array<FailureGroupDto> }
 schema FaviconOptions { faviconIco:string, favicon16:string, favicon32:string, appleTouchIcon:string, manifest:string, themeColor:string }
-schema FeaturesDto { organizationMemberManagement:boolean, invitations:boolean, addMemberByName:string, branding:boolean, siteDomain:string, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
+schema FeaturesDto { organizationMemberManagement:boolean, invitations:boolean, addMemberByName:string, branding:boolean, siteDomain:string, site:BrandDto, mainAddress:string, userManagement:boolean, emailSignIn:boolean, storageLimiter:boolean, maxConcurrentDownloadsPerUser:integer(int32), disableAnonymousBulkDownloads:boolean, emailEnabled:boolean, passwordPolicy:PasswordPolicyDto, inputRules:InputRulesDto, systemRoles:array<string>, datasetThumbnailCandidates:array<string>, maxExportSizeBytes:integer(int64), rasterExportWindow:boolean, maxWcsCoverageSizePixels:integer(int32), bulkDownloadAsyncThresholdBytes:integer(int64), taskTools:array<TaskToolInfoDto>, taskStates:array<TaskStateInfoDto>, entryTypes:array<EntryTypeDto>, archiveExtensions:array<string>, hubOptions:HubOptions, hubVersion:string, registryVersion:string, ddbVersion:string, updateCheckEnabled:boolean, instanceHash:string, userNodesEnabled:boolean }
 schema FileImportErrorDto { organization:string, dataset:string, filePath:string, message:string, retryCount:integer(int32) }
 schema FixInvalidSlugsResultDto { dryRun:boolean, entries:array<SlugFixEntryDto> }
 schema GlobalReportContentDto { extension:string, files:integer(int32), size:integer(int64) }
@@ -1666,7 +1726,7 @@ schema OgcApiTileSetsDto { tilesets:array<OgcApiTileSetDto> }
 schema OgcConformanceDto { conformsTo:array<string> }
 schema OkDto { ok:boolean }
 schema OrganizationActivityDto { orgSlug:string, created:integer(int32) }
-schema OrganizationDto { slug:string, name:string, description:string, creationDate:string(date-time), owner:string, isPublic:boolean, logoUrl:string, datasetCount:integer(int32), lastModified:string(date-time), permissions:OrganizationPermissionsDto }
+schema OrganizationDto { slug:string, name:string, description:string, creationDate:string(date-time), owner:string, isPublic:boolean, logoUrl:string, brandId:string(uuid), datasetCount:integer(int32), lastModified:string(date-time), permissions:OrganizationPermissionsDto }
 schema OrganizationLogoDto { logoUrl:string }
 schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, isEditor:boolean, grantedAt:string(date-time), grantedBy:string }
 schema OrganizationNodeCreateDto { nodeId:string, title:string, url:string, token:string, provider:string }
@@ -1677,6 +1737,8 @@ schema OrganizationPermissions {  }
 schema OrganizationPermissionsDto { canRead:boolean, canWrite:boolean, canDelete:boolean, canAdmin:boolean, canManageMembers:boolean, isMember:boolean }
 schema OrganizationRefDto { slug:string, name:string }
 schema OrganizationReportSettingsDto { templates:array<ReportTemplateDto>, schema:ReportSchemaDto, organizationLogoUrl:string, version:integer(int32) }
+schema OwnerBrandDto { name:string, accentColor:string, version:integer(int32), logoUrl:string, logoDarkUrl:string, iconUrl:string, logoMailUrl:string, plan:BrandPlanDto, subdomain:OwnerSubdomainDto, baseDomain:string }
+schema OwnerSubdomainDto { name:string, address:string, state:string }
 schema PasswordPolicyDto { minLength:integer(int32), requireDigit:boolean, requireUppercase:boolean, requireLowercase:boolean, requireNonAlphanumeric:boolean }
 schema PendingBuildInfoDto { path:string, hash:string, missingDependencies:array<string>, lastAttempt:string(date-time), awaitingFiles:boolean, artifacts:array<ArtifactLinkDto> }
 schema PersonOrganizationDto { slug:string, name:string, permissions:OrganizationPermissions }
@@ -1719,6 +1781,8 @@ schema ShareLinkDto { id:string(uuid), token:string, name:string, hasPassword:bo
 schema ShareLinkOpenDto { token:string, password:string }
 schema ShareLinkOpenResultDto { state:string, orgSlug:string, dsSlug:string }
 schema ShareLinkUpdateDto { name:string, expiresAt:string, password:string, removePassword:boolean, hideDownloads:boolean, version:integer(int32) }
+schema SiteDto { id:string(uuid), name:string, address:string, customer:string, brandName:string, state:string, changedAt:string(date-time) }
+schema SiteStateRequestDto { stopped:boolean }
 schema SlugFixEntryDto { kind:string, organizationSlug:string, oldSlug:string, newSlug:string, status:string, reason:string }
 schema StacCatalogDto { type:string, stac_version:string, id:string, description:string, links:array<StacLinkDto>, conformsTo:array<string> }
 schema StacCollectionsDto { collections:array<any>, links:array<StacLinkDto>, numberMatched:integer(int32), numberReturned:integer(int32) }
@@ -1728,6 +1792,7 @@ schema StacSearchRequestDto { bbox:array<number(double)>, intersects:any, dateti
 schema StampDto { checksum:string, entries:array<map<string>>, meta:array<string>, datasetId:string }
 schema StockpileBatchDetectionRequestDto { path:string, sensitivity:number(float), minAreaM2:number(double), maxResults:integer(int32) }
 schema StockpileDetectionRequestDto { path:string, lat:number(double), lon:number(double), radius:number(double), sensitivity:number(float) }
+schema SubdomainRequestDto { name:string }
 schema SubmitTaskRequestDto { toolId:string, version:string, path:string, params:any, force:boolean }
 schema SubmitTaskResponseDto { taskId:string, toolId:string, version:string, deduplicated:boolean, statusUrl:string, resultUrl:string, estimatedOutputBytes:integer(int64) }
 schema SystemJobDto { jobId:string, state:string, type:string, name:string, parameter:string, recurringJobId:string, queue:string, stateAt:string(date-time), durationSeconds:number(double), error:string, actions:array<string> }

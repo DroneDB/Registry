@@ -45,8 +45,9 @@ public static class EmailServiceCollectionExtensions
         services.AddSingleton<IEditableEmailTemplate>(TaskNotificationEmailTemplate.Instance);
         services.AddSingleton<EditableEmailTemplateStore>();
         services.AddSingleton<EditableEmailTemplates>();
-        services.AddSingleton<IBuildNotificationComposer, BuildNotificationComposer>();
-        services.AddSingleton<ITaskNotificationComposer, TaskNotificationComposer>();
+        // Scoped: the brand of an e-mail is read from the databases
+        services.AddScoped<IBuildNotificationComposer, BuildNotificationComposer>();
+        services.AddScoped<ITaskNotificationComposer, TaskNotificationComposer>();
 
         // Scoped: it enqueues through the scoped IBackgroundJobsProcessor
         services.AddScoped<IEmailService, EmailService>();

@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Registry.Web.Attributes;
-using Registry.Web.Exceptions;
 using Registry.Web.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Organizations;
@@ -68,17 +67,10 @@ public class OrganizationLogosController : ControllerBaseEx
         [FromQuery] string? v = null, CancellationToken ct = default) =>
         Serve(await _logos.OpenForDatasetAsync(orgSlug, dsSlug, ct), v);
 
-    private PhysicalFileResult Serve(OrganizationLogoFile logo, string? v)
-    {
-        // The image with the type its content has (never one the client or a name says), as an inline image that
-        // sandboxes whatever a browser would still run from it. Not for shared caches: the logo of a private
-        // organization is not for every reader. A URL with the current version names these bytes for good; any other
-        // may show another image tomorrow and is asked about each time
-        Response.Headers.ContentSecurityPolicy = UserContentPolicy.Sandbox;
-        Response.Headers.XContentTypeOptions = "nosniff";
-        Response.Headers.CacheControl = HashedContentCachePolicy.CacheControlFor(logo.Version, v);
-        return ValidatedPhysicalFile(logo.Path, logo.MediaType, EntityTags.OfFile(logo.Info));
-    }
+    // Not for shared caches: the logo of a private organization is not for every reader. A URL with the current version
+    // names these bytes for good; any other may show another image tomorrow and is asked about each time
+    private PhysicalFileResult Serve(OrganizationLogoFile logo, string? v) =>
+        SandboxedImage(logo.Path, logo.MediaType, logo.Info, HashedContentCachePolicy.CacheControlFor(logo.Version, v));
 
     /// <summary>Sets the logo of the organization, replacing the one it has.</summary>
     /// <remarks>
@@ -106,16 +98,7 @@ public class OrganizationLogosController : ControllerBaseEx
     public async Task<ActionResult<OrganizationLogoDto>> Put([FromRoute, Required] string orgSlug, IFormFile? file,
         CancellationToken ct)
     {
-        if (file == null)
-            throw new BadRequestException("The logo is the multipart field 'file'");
-
-        // A file over the limit is a payload too large, whatever the framing around it came to
-        if (file.Length > OrganizationLogos.MaxBytes)
-            throw new PayloadTooLargeException($"The logo can be at most {OrganizationLogos.MaxBytes / 1024} KB");
-
-        var content = new byte[file.Length];
-        await using (var stream = file.OpenReadStream())
-            await stream.ReadExactlyAsync(content, ct);
+        var content = await ReadImageAsync(file, OrganizationLogos.MaxBytes, "logo", ct);
 
         return new OrganizationLogoDto { LogoUrl = await _logos.SetAsync(orgSlug, content, ct) };
     }

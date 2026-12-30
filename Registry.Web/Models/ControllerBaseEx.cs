@@ -1,8 +1,11 @@
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Net.Http.Headers;
+using Registry.Web.Exceptions;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Models;
@@ -16,6 +19,39 @@ namespace Registry.Web.Models;
 /// </summary>
 public class ControllerBaseEx : ControllerBase
 {
+    /// <summary>
+    /// The bytes of an uploaded image (the multipart field <c>file</c>) of at most <paramref name="maxBytes"/>, such as
+    /// a logo; <paramref name="what"/> names it in the refusals.
+    /// </summary>
+    [NonAction]
+    public static async Task<byte[]> ReadImageAsync(IFormFile? file, int maxBytes, string what, CancellationToken ct)
+    {
+        if (file == null)
+            throw new BadRequestException($"The {what} is the multipart field 'file'");
+
+        // A file over the limit is a payload too large, whatever the framing around it came to
+        if (file.Length > maxBytes)
+            throw new PayloadTooLargeException($"The {what} can be at most {maxBytes / 1024} KB");
+
+        var content = new byte[file.Length];
+        await using var stream = file.OpenReadStream();
+        await stream.ReadExactlyAsync(content, ct);
+        return content;
+    }
+
+    /// <summary>
+    /// An image somebody uploaded: with the type its content has (never one the client or a name says), as an inline
+    /// image that sandboxes whatever a browser would still run from it.
+    /// </summary>
+    [NonAction]
+    public PhysicalFileResult SandboxedImage(string path, string mediaType, FileInfo info, string cacheControl)
+    {
+        Response.Headers.ContentSecurityPolicy = UserContentPolicy.Sandbox;
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.CacheControl = cacheControl;
+        return ValidatedPhysicalFile(path, mediaType, EntityTags.OfFile(info));
+    }
+
     /// <summary>
     /// A file on disk with its validators: <c>Last-Modified</c> from the file, <c>ETag</c> when the caller knows
     /// one, and range processing, so the framework answers <c>If-None-Match</c> (304), <c>If-Modified-Since</c>,

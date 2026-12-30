@@ -204,6 +204,56 @@ namespace Registry.Web.Data.Mysql.Migrations
                     b.ToTable("BuildNotifications");
                 });
 
+            modelBuilder.Entity("Registry.Web.Data.Models.CustomerBrand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("AccentColor")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("varchar(7)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<bool>("Stopped")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Subdomain")
+                        .HasMaxLength(63)
+                        .HasColumnType("varchar(63)")
+                        .UseCollation("utf8mb4_bin");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId")
+                        .IsUnique();
+
+                    b.HasIndex("Subdomain")
+                        .IsUnique();
+
+                    b.ToTable("CustomerBrands", (string)null);
+                });
+
             modelBuilder.Entity("Registry.Web.Data.Models.Dataset", b =>
                 {
                     b.Property<int>("Id")
@@ -782,6 +832,26 @@ namespace Registry.Web.Data.Mysql.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("OrganizationsUsers");
+                });
+
+            modelBuilder.Entity("Registry.Web.Data.Models.ReleasedSubdomain", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(63)
+                        .HasColumnType("varchar(63)")
+                        .UseCollation("utf8mb4_bin");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<DateTime>("ReleasedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Name");
+
+                    b.ToTable("ReleasedSubdomains", (string)null);
                 });
 
             modelBuilder.Entity("Registry.Web.Data.Models.UploadReceiptRecord", b =>

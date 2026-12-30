@@ -32,7 +32,7 @@ public static class TestOrganizations
         var assets = new OrganizationAssetStore(Mock.Of<IFileSystem>(),
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()), NullLogger<OrganizationAssetStore>.Instance);
         var queries = new OrganizationQueries(authManager, access, context, appContext, ddbManager ?? Mock.Of<IDdbManager>(),
-            new OrganizationLogoLinks(assets), snapshots);
+            new OrganizationLooks(new OrganizationLogoLinks(assets), TestBrands.None(context)), snapshots);
         return new OrganizationsManager(
             queries,
             new OrganizationCommands(authManager, access, context, datasets, datasetsManager, queries, assets),

@@ -7,12 +7,16 @@ using Registry.Ports.DroneDB;
 using Registry.Web.Data.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Services.Adapters;
 
-/// <summary>Default <see cref="IUrlBuilder"/>: the external URL override, else the current request's host.</summary>
+/// <summary>
+/// Default <see cref="IUrlBuilder"/>: the site the request came to, else the external URL override, else the current
+/// request's host.
+/// </summary>
 public class UrlBuilder : IUrlBuilder
 {
     private readonly HttpHostOptions _http;
@@ -70,9 +74,11 @@ public class UrlBuilder : IUrlBuilder
         bool isHttps;
         string host;
 
-        if (!string.IsNullOrWhiteSpace(_http.ExternalUrlOverride))
+        // On a site, its own address; only a host that SiteMiddleware knows is one, so no forged host gets here
+        var publicUrl = RequestSite.Of(_accessor.HttpContext)?.Origin ?? _http.ExternalUrlOverride;
+        if (!string.IsNullOrWhiteSpace(publicUrl))
         {
-            var uri = new Uri(_http.ExternalUrlOverride);
+            var uri = new Uri(publicUrl);
 
             isHttps = uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
             host = uri.Host;

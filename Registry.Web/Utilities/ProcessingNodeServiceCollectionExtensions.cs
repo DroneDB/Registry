@@ -6,6 +6,7 @@ using Registry.Web.Hosting;
 using Registry.Web.Identity;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Builds;
 using Registry.Web.Services.Initialization;
 using Registry.Web.Services.Jobs;
@@ -121,6 +122,14 @@ public static class ProcessingNodeServiceCollectionExtensions
 
         // E-mail: a request queues it, the host that runs the job sends it
         services.AddEmail(configuration);
+
+        // The brands of the owners, which the e-mails of a job host wear too. The accounts are read from the identity
+        // database: the web host replaces this with its cached reader
+        services.AddScoped<IUserAuthSnapshotProvider, IdentityUserAuthSnapshots>();
+        services.AddSingleton<SiteAddresses>();
+        services.AddSingleton<BrandAssetStore>();
+        services.AddScoped<BrandReader>();
+        services.AddScoped<IBrandEmails, BrandReader>();
 
         // The build notification e-mails: reported where a build ends, sent by whichever host runs the digest
         services.AddBuildNotifications();

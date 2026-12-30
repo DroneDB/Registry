@@ -1,0 +1,12 @@
+@using Registry.Web.Services.Hub
+@inherits EmailBody<SubdomainSetEmailModel>
+
+<p style="margin:0 0 16px;">A customer took the custom subdomain <strong>@Model.Host</strong>.</p>
+<p style="margin:0 0 16px;">
+    Customer: <strong>@Model.Customer</strong><br>
+    Brand: <strong>@Model.BrandName</strong>
+</p>
+@if (HubLinks.Under(Branding.BaseUrl, SubdomainSetEmailModel.SitesPath) is { } link)
+{
+    <p style="margin:0;"><EmailLink Href="@link" Branding="@Branding">The sites</EmailLink></p>
+}

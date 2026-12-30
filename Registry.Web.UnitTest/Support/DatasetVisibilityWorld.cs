@@ -156,7 +156,8 @@ public sealed class DatasetVisibilityWorld : IDisposable
         summaries.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<Guid>())).Returns(new DatasetSummary(0, null, null));
         return new DatasetQueries(Access(auth), auth, Context,
             new DatasetListState(summaries.Object, TestDatasets.Activity(Context)),
-            DdbManager.Object, Mock.Of<IUrlBuilder>(), Microsoft.Extensions.Options.Options.Create(new ThumbnailOptions()));
+            DdbManager.Object, new RootEntrySources(Mock.Of<IUrlBuilder>(), TestBrands.None(Context)),
+            Microsoft.Extensions.Options.Options.Create(new ThumbnailOptions()));
     }
 
     /// <summary>The STAC catalog for <paramref name="caller"/>; the listings it caches are kept per caller.</summary>

@@ -64,7 +64,7 @@ public static class RecurringJobIds
         new(RollbackAbandonedShareBatches, "Abandoned share uploads",
             "Rolls back the share uploads that were left unfinished"),
         new(CleanupTeamRecords, "Old account log",
-            $"Removes the records of the account log older than {Teams.TeamCleanupService.ActivityRetentionMonths} months",
+            $"Removes the records of the account log older than {Teams.TeamCleanupService.ActivityRetentionMonths} months and frees old custom subdomains",
             Cleanup: true)
     ];
 

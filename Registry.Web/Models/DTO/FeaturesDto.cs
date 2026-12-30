@@ -27,6 +27,12 @@ public class FeaturesDto
     /// <summary>The domain whose subdomains are the sites of the owners; null when there are no sites.</summary>
     public string? SiteDomain { get; set; }
 
+    /// <summary>On the site of a customer, its brand; elsewhere null.</summary>
+    public BrandDto? Site { get; set; }
+
+    /// <summary>On the site of a customer, the origin of the main address; elsewhere null.</summary>
+    public string? MainAddress { get; set; }
+
     /// <summary>
     /// Whether local user management is enabled (false when external auth is configured).
     /// </summary>

@@ -83,6 +83,9 @@ public class OrganizationDto
     /// </summary>
     public string? LogoUrl { get; set; }
 
+    /// <summary>The id of the brand of the owner, when others see it; null otherwise. Its logo is <c>/brands/{id}/logo</c>.</summary>
+    public Guid? BrandId { get; set; }
+
     /// <summary>
     /// How many datasets the organization has. Null for callers that are not its owner, an administrator or a
     /// member (and in the public list).

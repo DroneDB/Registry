@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using NUnit.Framework;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.Email;
@@ -14,6 +15,7 @@ using Registry.Web.Services.Email;
 using Registry.Web.Services.Email.Templates;
 using Registry.Web.Test.Support;
 using Registry.Web.Test.UpdateCheck;
+using Registry.Web.Services.Ports;
 using Shouldly;
 
 namespace Registry.Web.Test.Email;
@@ -297,7 +299,7 @@ public class BuildNotificationEmailTests
         using var storage = new TempStorage();
         var store = new EditableEmailTemplateStore(storage.Storage, UpdateCheckTestKit.Disk, NullLogger<EditableEmailTemplateStore>.Instance);
         var templates = new EditableEmailTemplates([BuildNotificationEmailTemplate.Instance], store, NullLogger<EditableEmailTemplates>.Instance);
-        var composer = new BuildNotificationComposer(Composer(), templates);
+        var composer = new BuildNotificationComposer(Composer(), templates, Mock.Of<IBrandEmails>());
 
         (await composer.ComposeAsync(Jane, Model())).Subject.ShouldBe("My Hub: 1 build failed, 1 completed");
 

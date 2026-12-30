@@ -193,6 +193,55 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
                     b.ToTable("BuildNotifications");
                 });
 
+            modelBuilder.Entity("Registry.Web.Data.Models.CustomerBrand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AccentColor")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Stopped")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Subdomain")
+                        .HasMaxLength(63)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId")
+                        .IsUnique();
+
+                    b.HasIndex("Subdomain")
+                        .IsUnique();
+
+                    b.ToTable("CustomerBrands", (string)null);
+                });
+
             modelBuilder.Entity("Registry.Web.Data.Models.Dataset", b =>
                 {
                     b.Property<int>("Id")
@@ -764,6 +813,25 @@ namespace Registry.Web.Data.SqliteMigrations.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("OrganizationsUsers");
+                });
+
+            modelBuilder.Entity("Registry.Web.Data.Models.ReleasedSubdomain", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(63)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ReleasedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Name");
+
+                    b.ToTable("ReleasedSubdomains", (string)null);
                 });
 
             modelBuilder.Entity("Registry.Web.Data.Models.UploadReceiptRecord", b =>

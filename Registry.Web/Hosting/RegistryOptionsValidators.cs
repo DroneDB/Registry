@@ -243,12 +243,23 @@ internal sealed class HubOptionsValidator : IValidateOptions<HubOptions>
     }
 }
 
-/// <summary>The sites: the base domain is a domain name alone, and no reserved name is blank.</summary>
+/// <summary>
+/// The sites: the base domain is a domain name alone, it comes with the main address (where a site that may not be shown
+/// redirects, and what e-mails link to), and no reserved name is blank.
+/// </summary>
 internal sealed class SiteOptionsValidator : IValidateOptions<SiteOptions>
 {
+    private readonly IOptions<HttpHostOptions> _http;
+
+    public SiteOptionsValidator(IOptions<HttpHostOptions> http) => _http = http;
+
     private static string Key(string name) => $"{OptionsFailures.Key("Sites")}:{name}";
 
     public ValidateOptionsResult Validate(string? name, SiteOptions options) => new OptionsFailures()
+        .Check(!options.Enabled || string.IsNullOrWhiteSpace(options.BaseDomain) ||
+               OptionsFailures.IsWebAddress(_http.Value.ExternalUrlOverride),
+            $"{Key(nameof(SiteOptions.BaseDomain))} requires {OptionsFailures.Key(nameof(HttpHostOptions.ExternalUrlOverride))} " +
+            "(an absolute http or https URL: the main address)")
         .Check(string.IsNullOrWhiteSpace(options.BaseDomain) ||
                Uri.CheckHostName(options.BaseDomain) == UriHostNameType.Dns && options.BaseDomain.Contains('.'),
             $"{Key(nameof(SiteOptions.BaseDomain))} is not valid (must be a domain name, such as example.com, without " +

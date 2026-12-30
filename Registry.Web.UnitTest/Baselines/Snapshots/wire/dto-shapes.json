@@ -1351,6 +1351,62 @@
       "addedOn": "0001-01-01T00:00:00Z"
     }
   },
+  "Registry.Web.Models.DTO.BrandDto": {
+    "full": {
+      "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+      "name": "Name-text",
+      "logoUrl": "LogoUrl-text",
+      "logoDarkUrl": "LogoDarkUrl-text",
+      "iconUrl": "IconUrl-text",
+      "accentColor": "AccentColor-text",
+      "poweredBy": true,
+      "address": "Address-text"
+    },
+    "sparse": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": null,
+      "logoUrl": null,
+      "logoDarkUrl": null,
+      "iconUrl": null,
+      "accentColor": null,
+      "poweredBy": false,
+      "address": null
+    }
+  },
+  "Registry.Web.Models.DTO.BrandFileDto": {
+    "full": {
+      "url": "Url-text"
+    },
+    "sparse": {
+      "url": null
+    }
+  },
+  "Registry.Web.Models.DTO.BrandPlanDto": {
+    "full": {
+      "branding": true,
+      "subdomain": true,
+      "trial": true,
+      "poweredBy": true
+    },
+    "sparse": {
+      "branding": false,
+      "subdomain": false,
+      "trial": false,
+      "poweredBy": false
+    }
+  },
+  "Registry.Web.Models.DTO.BrandRequestDto": {
+    "full": {
+      "name": "Name-text",
+      "accentColor": "AccentColor-text",
+      "version": 42
+    },
+    "sparse": {
+      "name": null,
+      "accentColor": null,
+      "version": 0
+    }
+  },
   "Registry.Web.Models.DTO.BrowseImportRequestDto": {
     "full": {
       "sourceType": "SourceType-text",
@@ -2415,6 +2471,17 @@
       "addMemberByName": "AddMemberByName-text",
       "branding": true,
       "siteDomain": "SiteDomain-text",
+      "site": {
+        "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+        "name": "Name-text",
+        "logoUrl": "LogoUrl-text",
+        "logoDarkUrl": "LogoDarkUrl-text",
+        "iconUrl": "IconUrl-text",
+        "accentColor": "AccentColor-text",
+        "poweredBy": true,
+        "address": "Address-text"
+      },
+      "mainAddress": "MainAddress-text",
       "userManagement": true,
       "emailSignIn": true,
       "storageLimiter": true,
@@ -2581,6 +2648,8 @@
       "addMemberByName": null,
       "branding": false,
       "siteDomain": null,
+      "site": null,
+      "mainAddress": null,
       "userManagement": false,
       "emailSignIn": false,
       "storageLimiter": false,
@@ -4784,6 +4853,7 @@
       "owner": "Owner-text",
       "isPublic": true,
       "logoUrl": "LogoUrl-text",
+      "brandId": "0a223495-84a0-4c15-b425-c7ef88110e75",
       "datasetCount": 42,
       "lastModified": "2026-10-21T07:31:17Z",
       "permissions": {
@@ -4803,6 +4873,7 @@
       "owner": null,
       "isPublic": false,
       "logoUrl": null,
+      "brandId": null,
       "datasetCount": null,
       "lastModified": null,
       "permissions": null
@@ -5018,6 +5089,53 @@
       "description": null,
       "owner": null,
       "isPublic": false
+    }
+  },
+  "Registry.Web.Models.DTO.OwnerBrandDto": {
+    "full": {
+      "name": "Name-text",
+      "accentColor": "AccentColor-text",
+      "version": 42,
+      "logoUrl": "LogoUrl-text",
+      "logoDarkUrl": "LogoDarkUrl-text",
+      "iconUrl": "IconUrl-text",
+      "logoMailUrl": "LogoMailUrl-text",
+      "plan": {
+        "branding": true,
+        "subdomain": true,
+        "trial": true,
+        "poweredBy": true
+      },
+      "subdomain": {
+        "name": "Name-text",
+        "address": "Address-text",
+        "state": "State-text"
+      },
+      "baseDomain": "BaseDomain-text"
+    },
+    "sparse": {
+      "name": null,
+      "accentColor": null,
+      "version": 0,
+      "logoUrl": null,
+      "logoDarkUrl": null,
+      "iconUrl": null,
+      "logoMailUrl": null,
+      "plan": null,
+      "subdomain": null,
+      "baseDomain": null
+    }
+  },
+  "Registry.Web.Models.DTO.OwnerSubdomainDto": {
+    "full": {
+      "name": "Name-text",
+      "address": "Address-text",
+      "state": "State-text"
+    },
+    "sparse": {
+      "name": null,
+      "address": null,
+      "state": null
     }
   },
   "Registry.Web.Models.DTO.PasswordPolicyDto": {
@@ -5927,6 +6045,34 @@
       "expiresAt": null
     }
   },
+  "Registry.Web.Models.DTO.SiteDto": {
+    "full": {
+      "id": "0a223495-84a0-4c15-b425-c7ef88110e75",
+      "name": "Name-text",
+      "address": "Address-text",
+      "customer": "Customer-text",
+      "brandName": "BrandName-text",
+      "state": "State-text",
+      "changedAt": "2026-10-21T07:31:17.123Z"
+    },
+    "sparse": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": null,
+      "address": null,
+      "customer": null,
+      "brandName": null,
+      "state": null,
+      "changedAt": "0001-01-01T00:00:00Z"
+    }
+  },
+  "Registry.Web.Models.DTO.SiteStateRequestDto": {
+    "full": {
+      "stopped": true
+    },
+    "sparse": {
+      "stopped": false
+    }
+  },
   "Registry.Web.Models.DTO.SlugFixEntryDto": {
     "full": {
       "kind": "Kind-text",
@@ -6127,6 +6273,14 @@
       "lon": null,
       "radius": null,
       "sensitivity": null
+    }
+  },
+  "Registry.Web.Models.DTO.SubdomainRequestDto": {
+    "full": {
+      "name": "Name-text"
+    },
+    "sparse": {
+      "name": null
     }
   },
   "Registry.Web.Models.DTO.SubmitTaskRequestDto": {

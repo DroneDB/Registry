@@ -114,6 +114,17 @@ public class ProcessingNodeDiCompletenessTests
         scope.ServiceProvider.GetService<Registry.Web.Services.Datasets.DatasetCreation>().ShouldNotBeNull();
     }
 
+    // The node sends the build and task e-mails, which wear the brand of the customer they are about
+    [Test]
+    public void ProcessingNode_ComposesTheNotificationEmails()
+    {
+        using var provider = BuildNodeProvider(role: InstanceType.ProcessingNode);
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IBuildNotificationComposer>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<ITaskNotificationComposer>().ShouldNotBeNull();
+    }
+
     // FR-XC-26, D-039: the tools that add files read the storage quota of the owner of the organization on the worker, so
     // the node registers the one IStorageQuota (it needs no current user)
     [Test]

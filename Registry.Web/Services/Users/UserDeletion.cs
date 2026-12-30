@@ -11,10 +11,16 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.HeavyTasks.NodeOdx;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Users;
+
+/// <summary>What a user owns that goes with them when they are deleted.</summary>
+/// <param name="Organizations">Their organizations, with the datasets.</param>
+/// <param name="Brand">Their brand, with its files and subdomain.</param>
+public sealed record UserBelongings(IOrganizationsManager Organizations, BrandRemoval Brand);
 
 /// <summary>The deletion of a user, with their data deleted or transferred to a successor; a user of an external provider is deactivated instead, unless the request asks to remove the account of a sign-in service.</summary>
 public sealed class UserDeletion
@@ -26,16 +32,18 @@ public sealed class UserDeletion
     private readonly RegistryContext _registryContext;
     private readonly IdentityProviderOptions _identity;
     private readonly ILogger<UserDeletion> _logger;
+    private readonly BrandRemoval _brands;
 
-    public UserDeletion(ILoginManager loginManager, UserManager<User> userManager, UserRoles roles, IOrganizationsManager organizationsManager, RegistryContext registryContext, IOptions<IdentityProviderOptions> identity, ILogger<UserDeletion> logger)
+    public UserDeletion(ILoginManager loginManager, UserManager<User> userManager, UserRoles roles, UserBelongings belongings, RegistryContext registryContext, IOptions<IdentityProviderOptions> identity, ILogger<UserDeletion> logger)
     {
         _loginManager = loginManager;
         _userManager = userManager;
         _roles = roles;
-        _organizationsManager = organizationsManager;
+        _organizationsManager = belongings.Organizations;
         _registryContext = registryContext;
         _identity = identity.Value;
         _logger = logger;
+        _brands = belongings.Brand;
     }
 
     /// <summary>Shorthand accessor for the active provider's capability descriptor.</summary>
@@ -200,6 +208,9 @@ public sealed class UserDeletion
         // 3b. The personal tokens the user stored for the shared processing nodes go with the user: they are theirs alone
         var tokens = await UserNodeCredentialStore.DeleteAllOfAsync(_registryContext, user.Id);
         _logger.LogInformation("Removed {Count} processing node tokens for user {UserName}", tokens, userName);
+
+        // 3c. The brand is the account's: it goes with its files, and the custom subdomain is given up
+        await _brands.RemoveAsync(user.Id);
 
         // 4. Delete the user from Identity
         var identityResult = await _userManager.DeleteAsync(user);

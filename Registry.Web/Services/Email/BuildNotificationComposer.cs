@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Registry.Web.Models.Email;
 using Registry.Web.Services.BuildNotifications;
@@ -12,15 +13,17 @@ public sealed class BuildNotificationComposer : IBuildNotificationComposer
 {
     private readonly IEmailComposer _composer;
     private readonly EditableEmailTemplates _templates;
+    private readonly IBrandEmails _brands;
 
-    public BuildNotificationComposer(IEmailComposer composer, EditableEmailTemplates templates)
+    public BuildNotificationComposer(IEmailComposer composer, EditableEmailTemplates templates, IBrandEmails brands)
     {
         _composer = composer ?? throw new ArgumentNullException(nameof(composer));
         _templates = templates ?? throw new ArgumentNullException(nameof(templates));
+        _brands = brands ?? throw new ArgumentNullException(nameof(brands));
     }
 
     /// <inheritdoc />
-    public Task<EmailMessage> ComposeAsync(EmailAddress recipient, BuildNotificationModel model)
+    public async Task<EmailMessage> ComposeAsync(EmailAddress recipient, BuildNotificationModel model)
     {
         ArgumentNullException.ThrowIfNull(recipient);
         ArgumentNullException.ThrowIfNull(model);
@@ -28,6 +31,8 @@ public sealed class BuildNotificationComposer : IBuildNotificationComposer
         var template = BuildNotificationEmailTemplate.Instance;
         var text = _templates.Current(template).Parsed;
 
-        return _composer.ComposeAsync(template, new BuildNotificationEmailModel(model, text), [recipient]);
+        var branding = await _brands.OfOrganizationsAsync([.. model.Ordered.Select(b => b.OrgSlug)]);
+
+        return await _composer.ComposeAsync(template, new BuildNotificationEmailModel(model, text), [recipient], branding);
     }
 }

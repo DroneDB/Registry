@@ -9,6 +9,7 @@ using Registry.Web.Identity;
 using Registry.Web.Middlewares;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Adapters;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Configuration;
 using Registry.Web.Services.Datasets;
 using Registry.Web.Services.Features;
@@ -63,8 +64,19 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<UserPasswords>();
         services.AddScoped<UserRoles>();
         services.AddScoped<UserDirectory>();
+        services.AddScoped<UserBelongings>();
         services.AddScoped<UserDeletion>();
+        // The brand of the signed-in owner, the sites and their resolution from the host of a request
+        services.AddScoped<OwnerBrands>();
+        services.AddScoped<OwnerSubdomains>();
+        services.AddScoped<SubdomainNames>();
+        services.AddScoped<SubdomainNotice>();
+        services.AddScoped<SiteAdministration>();
+        services.AddScoped<BrandRemoval>();
+        services.AddSingleton<SiteDirectory>();
+        services.AddTransient<SiteMiddleware>();
         services.AddScoped<IOrganizationsManager, OrganizationsManager>();
+        services.AddScoped<OrganizationLooks>();
         services.AddScoped<OrganizationQueries>();
         services.AddScoped<OrganizationCommands>();
         services.AddScoped<OrganizationMerger>();
@@ -76,6 +88,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<OrganizationLogos>();
         services.AddScoped<ReportSettingsManager>();
         services.AddScoped<IDatasetsManager, DatasetsManager>();
+        services.AddScoped<RootEntrySources>();
         services.AddScoped<DatasetQueries>();
         services.AddScoped<DatasetListState>();
         services.AddScoped<DatasetLocationQueries>();

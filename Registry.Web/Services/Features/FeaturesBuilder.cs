@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Registry.Ports;
@@ -10,6 +11,7 @@ using Registry.Ports.Archives;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.HeavyTasks;
 using Registry.Web.Services.HeavyTasks.Ports;
 using Registry.Web.Services.HeavyTasks.Tools;
@@ -87,18 +89,34 @@ public sealed class AccountFeatures : IFeatureSection
     }
 }
 
-/// <summary>Brands and sites.</summary>
+/// <summary>
+/// Brands and sites. On the site of a customer the Hub options carry the customer's brand, so it shows before sign-in;
+/// this section runs after <see cref="HubFeatures"/>, whose options it replaces there.
+/// </summary>
 public sealed class SiteFeatures : IFeatureSection
 {
-    private readonly SiteOptions _sites;
+    private readonly SiteAddresses _addresses;
+    private readonly BrandReader _brands;
+    private readonly IHttpContextAccessor _http;
 
-    public SiteFeatures(IOptions<SiteOptions> sites) => _sites = sites.Value;
-
-    public Task FillAsync(FeaturesDto features)
+    public SiteFeatures(SiteAddresses addresses, BrandReader brands, IHttpContextAccessor http)
     {
-        features.Branding = _sites.Enabled;
-        features.SiteDomain = _sites.Enabled && !string.IsNullOrWhiteSpace(_sites.BaseDomain) ? _sites.BaseDomain : null;
-        return Task.CompletedTask;
+        _addresses = addresses;
+        _brands = brands;
+        _http = http;
+    }
+
+    public async Task FillAsync(FeaturesDto features)
+    {
+        features.Branding = _addresses.BrandsEnabled;
+        features.SiteDomain = _addresses.BaseDomain;
+
+        if (RequestSite.Of(_http.HttpContext) is not { } site || await _brands.OfAsync(site.OwnerId) is not { } brand)
+            return;
+
+        features.Site = brand;
+        features.MainAddress = site.MainOrigin;
+        features.HubOptions = features.HubOptions?.ForBrand(brand);
     }
 }
 
