@@ -11,7 +11,7 @@ using Shouldly;
 
 namespace Registry.Web.Test;
 
-/// <summary>The token in the address of the page of a share link is not written to the log.</summary>
+/// <summary>The token in the address of the page of a share link or of an invitation is not written to the log.</summary>
 [TestFixture]
 public class ShareLinkTokenRedactionTests
 {
@@ -28,6 +28,8 @@ public class ShareLinkTokenRedactionTests
     [TestCase("http://hub.example/S/" + Token + "?select=a", "http://hub.example/S/***?select=a")]
     [TestCase("/orgs/s/ds/survey/list", "/orgs/s/ds/survey/list")]
     [TestCase("/r/acme/survey/view/s/photo.jpg", "/r/acme/survey/view/s/photo.jpg")]
+    [TestCase("/invite/" + Token, "/invite/***")]
+    [TestCase("https://hub.example/Invite/" + Token, "https://hub.example/Invite/***")]
     public void EveryPathProperty_LosesTheToken(string path, string expected)
     {
         var records = new Records();

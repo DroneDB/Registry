@@ -67,6 +67,12 @@ public sealed class BrandHttpTests : IDisposable
             ["AppSettings:ExternalAuthUrl"] = "https://login.example/auth",
             ["AppSettings:ExternalAuthSendsPlans"] = "true",
             ["AppSettings:ExternalUrlOverride"] = Main,
+            // Invitations too, with which the log of an account is read
+            ["AppSettings:ExternalAuthAcceptsEmail"] = "true",
+            ["AppSettings:ExternalAccountUrl"] = "https://login.example/account",
+            ["AppSettings:ExternalAccountSecret"] = new string('s', 40),
+            ["AppSettings:EnableOrganizationMemberManagement"] = "true",
+            ["AppSettings:EnableInvitations"] = "true",
             ["AppSettings:Sites:Enabled"] = "true",
             ["AppSettings:Sites:BaseDomain"] = BaseDomain,
             ["AppSettings:Sites:ReservedNames:0"] = "bigcorp"

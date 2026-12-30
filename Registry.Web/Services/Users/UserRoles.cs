@@ -244,6 +244,15 @@ public sealed class UserRoles
         await _listings.AccessChangedAsync();
     }
 
+    /// <summary>
+    /// Gives back the role <c>deactivated</c> to a user who was enabled by a step of something that then failed.
+    /// </summary>
+    public async Task DeactivateAgainAsync(User user)
+    {
+        using var adminState = await AdminState.AcquireAsync([AdminStateKey]);
+        await Deactivate(user, () => new ForbiddenException(LastActiveAdminMessage));
+    }
+
     /// <summary>Enables a disabled user (removes the role <c>deactivated</c>); enabling an active user changes nothing.</summary>
     /// <exception cref="NotFoundException">The user does not exist.</exception>
     public async Task EnableUser(string userName)

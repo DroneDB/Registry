@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+using Registry.Common;
 using Registry.Web.Data.Models;
 using Registry.Web.Models.DTO;
 
@@ -16,11 +20,50 @@ public static class InvitationRules
     /// <summary>How many times one invitation is sent again.</summary>
     public const int MaxResends = 5;
 
+    /// <summary>The most invitation e-mails of one account in <see cref="EmailWindow"/>: our sender must not be a way to spam.</summary>
+    public const int MaxEmailsPerWindow = 100;
+
+    /// <summary>The time <see cref="MaxEmailsPerWindow"/> counts in.</summary>
+    public static readonly TimeSpan EmailWindow = TimeSpan.FromHours(24);
+
+    /// <summary>How long an invitation that ended stays listed before it is deleted.</summary>
+    public static readonly TimeSpan KeptAfterEnd = TimeSpan.FromDays(30);
+
+    // 190 bits from the cryptographic generator; letters and digits, so it needs no escaping in an address
+    private const int TokenLength = 32;
+
     /// <summary>The state of an invitation that can be accepted.</summary>
     public const string Open = "open";
 
     /// <summary>The state of an invitation whose time is over.</summary>
     public const string Ended = "ended";
+
+    /// <summary>A new token for a link. It is not stored: <see cref="TokenHash"/> is.</summary>
+    public static string NewToken() => CommonUtils.RandomString(TokenLength);
+
+    /// <summary>
+    /// What the database keeps of a token. The token is random and long, so a plain SHA-256 is enough, and the row is
+    /// found by it: how long the search takes tells nothing about a token.
+    /// </summary>
+    public static string TokenHash(string token) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+    /// <summary>Who a person joins, by the names of the organizations of one link.</summary>
+    public static string CustomerName(IReadOnlyList<string> organizations) => organizations.Count switch
+    {
+        1 => organizations[0],
+        2 => $"{organizations[0]} and {organizations[1]}",
+        _ => $"{organizations[0]} and {organizations.Count - 1} other organizations"
+    };
+
+    /// <summary>What a level lets the invited person do, in the words the Hub uses.</summary>
+    public static string LevelWords(OrganizationPermissions permissions) => permissions switch
+    {
+        OrganizationPermissions.ReadOnly => "View and download",
+        OrganizationPermissions.ReadWrite => "View, upload and edit",
+        OrganizationPermissions.ReadWriteDelete => "View, edit and delete files",
+        _ => "Manage datasets and people"
+    };
 
     /// <summary>The form an address is stored and compared in.</summary>
     public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
@@ -46,7 +89,9 @@ public static class InvitationRules
     /// <param name="invitation">The invitation.</param>
     /// <param name="organizationName">Name of its organization.</param>
     /// <param name="nowUtc">The moment its state is told for.</param>
-    public static InvitationDto ToDto(OrganizationInvitation invitation, string organizationName, DateTime nowUtc) =>
+    /// <param name="acceptUrl">Its link, for the answer that made it on a server that sends no e-mail.</param>
+    public static InvitationDto ToDto(OrganizationInvitation invitation, string organizationName, DateTime nowUtc,
+        string? acceptUrl = null) =>
         new()
         {
             Id = invitation.Id,
@@ -59,7 +104,8 @@ public static class InvitationRules
             ExpiresAt = Utc(invitation.ExpiresAtUtc),
             State = IsOpen(invitation, nowUtc) ? Open : Ended,
             SendCount = invitation.SendCount,
-            CanSendAgainAt = CanSendAgainAt(invitation)
+            CanSendAgainAt = CanSendAgainAt(invitation),
+            AcceptUrl = acceptUrl
         };
 
     // The database keeps no kind; the API says that its times are UTC

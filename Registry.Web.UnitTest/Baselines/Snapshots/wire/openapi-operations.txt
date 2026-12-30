@@ -42,6 +42,23 @@ GET /brands/{brandId}/{kind}
   200
   304
   404 application/problem+json ProblemDetails
+POST /invitations/accept
+  body application/*+json AcceptInvitationRequestDto; application/json AcceptInvitationRequestDto; text/json AcceptInvitationRequestDto
+  200 application/json AcceptInvitationResponse
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  410 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
+  503 application/problem+json ProblemDetails
+POST /invitations/open
+  body application/*+json InvitationTokenRequestDto; application/json InvitationTokenRequestDto; text/json InvitationTokenRequestDto
+  200 application/json InvitationOpeningDto
+  400 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  410 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
 GET /orgs
   200 application/json array<OrganizationDto>
   400 application/problem+json ProblemDetails
@@ -885,6 +902,12 @@ POST /orgs/{orgSlug}/import/verify
   200 application/json ImportVerifyResultDto
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+GET /orgs/{orgSlug}/invitations
+  200 application/json OrganizationInvitationsDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
 GET /orgs/{orgSlug}/locations
   200 application/json array<DatasetLocationDto>
   400 application/problem+json ProblemDetails
@@ -1386,6 +1409,34 @@ GET /team/activity
   400 application/problem+json ProblemDetails
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
+POST /team/invitations
+  body application/*+json SendInvitationsRequestDto; application/json SendInvitationsRequestDto; text/json SendInvitationsRequestDto
+  200 application/json InvitationResultsDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
+DELETE /team/invitations/{id}
+  204
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+PUT /team/invitations/{id}
+  body application/*+json InvitationLevelRequestDto; application/json InvitationLevelRequestDto; text/json InvitationLevelRequestDto
+  200 application/json InvitationDto
+  400 application/problem+json ProblemDetails
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+POST /team/invitations/{id}/send
+  200 application/json InvitationDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
+  404 application/problem+json ProblemDetails
+  409 application/problem+json ProblemDetails
+  429 application/problem+json ProblemDetails
 GET /team/people
   200 application/json TeamDto
   401 application/problem+json ProblemDetails
@@ -1438,6 +1489,10 @@ POST /users/logout
 GET /users/me
   200 application/json UserDto
   401 application/problem+json ProblemDetails
+GET /users/memberships
+  200 application/json MembershipsDto
+  401 application/problem+json ProblemDetails
+  403 application/problem+json ProblemDetails
 GET /users/meta
   200 application/json map<any>
   400 application/problem+json ProblemDetails
@@ -1574,6 +1629,8 @@ GET /users/{userName}/storage
   401 application/problem+json ProblemDetails
   403 application/problem+json ProblemDetails
 
+schema AcceptInvitationRequestDto { token:string, newPassword:string, username:string, password:string, confirmAddress:boolean, confirmClose:boolean }
+schema AcceptInvitationResponse { username:string, token:string, expires:string(date-time), organizations:array<string> }
 schema ActivityDto { id:integer(int64), at:string(date-time), actor:string, action:string, target:string, organization:string, oldValue:string, newValue:string }
 schema AddOrganizationMemberDto { userName:string, permissions:OrganizationPermissions }
 schema AddUserToOrganizationDto { orgSlug:string, permissions:OrganizationPermissions }
@@ -1660,7 +1717,14 @@ schema ImportableOrganizationDto { orgSlug:string, orgName:string, nodes:array<I
 schema ImportedItemDto { organization:string, dataset:string, size:integer(int64), fileCount:integer(int32), skippedFileCount:integer(int32), importedAt:string(date-time) }
 schema InputRuleDto { pattern:string, minLength:integer(int32), maxLength:integer(int32), description:string, message:string }
 schema InputRulesDto { slug:InputRuleDto, name:InputRuleDto, email:InputRuleDto, entryName:EntryNameRuleDto, nameClash:NameClashRuleDto, cron:CronRuleDto, latinName:LatinNameRuleDto, displayName:InputRuleDto, descriptionText:InputRuleDto }
-schema InvitationDto { id:string(uuid), email:string, organization:OrganizationRefDto, permissions:OrganizationPermissions, invitedBy:string, createdAt:string(date-time), sentAt:string(date-time), expiresAt:string(date-time), state:string, sendCount:integer(int32), canSendAgainAt:string(date-time) }
+schema InvitationDto { id:string(uuid), email:string, organization:OrganizationRefDto, permissions:OrganizationPermissions, invitedBy:string, createdAt:string(date-time), sentAt:string(date-time), expiresAt:string(date-time), state:string, sendCount:integer(int32), canSendAgainAt:string(date-time), acceptUrl:string }
+schema InvitationLevelRequestDto { permissions:OrganizationPermissions }
+schema InvitationOpeningDto { email:string, customer:string, invitedBy:string, organizations:array<InvitedOrganizationDto>, brand:any, signIn:string }
+schema InvitationResultDto { email:string, organization:string, result:string, sent:boolean, acceptUrl:string }
+schema InvitationResultsDto { results:array<InvitationResultDto> }
+schema InvitationTargetDto { slug:string, permissions:OrganizationPermissions }
+schema InvitationTokenRequestDto { token:string }
+schema InvitedOrganizationDto { name:string, permissions:OrganizationPermissions }
 schema JobAcceptedDto { jobId:string }
 schema JobActionRequestDto { action:string, ids:array<string> }
 schema JobActionResultDto { id:string, result:string, reason:string }
@@ -1698,6 +1762,7 @@ schema JobsSnapshotDto { computedAt:string(date-time), intervalSeconds:integer(i
 schema LatinNameRuleDto { pattern:string, normalization:string, description:string, message:string, messageWithoutSlug:string }
 schema MaskBordersCheckResponseDto { exists:boolean, outputPath:string }
 schema MaskBordersRequestDto { path:string, near:integer(int32), white:boolean, overwrite:boolean }
+schema MembershipsDto { users:array<string>, invited:array<string> }
 schema MergeMultispectralRequestDto { paths:array<string>, previewBands:string, thumbSize:integer(int32), outputPath:string, overwrite:boolean }
 schema MergeOrganizationDto { sourceOrgSlug:string, destinationOrgSlug:string, conflictResolution:ConflictResolutionStrategy, deleteSourceOrganization:boolean }
 schema MergeOrganizationResultDto { sourceOrgSlug:string, destinationOrgSlug:string, datasetResults:array<MoveDatasetResultDto>, sourceOrganizationDeleted:boolean, datasetsMovedCount:integer(int32), datasetsFailedCount:integer(int32) }
@@ -1727,6 +1792,7 @@ schema OgcConformanceDto { conformsTo:array<string> }
 schema OkDto { ok:boolean }
 schema OrganizationActivityDto { orgSlug:string, created:integer(int32) }
 schema OrganizationDto { slug:string, name:string, description:string, creationDate:string(date-time), owner:string, isPublic:boolean, logoUrl:string, brandId:string(uuid), datasetCount:integer(int32), lastModified:string(date-time), permissions:OrganizationPermissionsDto }
+schema OrganizationInvitationsDto { limits:SeatLimitsDto, invitations:array<InvitationDto> }
 schema OrganizationLogoDto { logoUrl:string }
 schema OrganizationMemberDto { userName:string, email:string, permissions:OrganizationPermissions, isEditor:boolean, grantedAt:string(date-time), grantedBy:string }
 schema OrganizationNodeCreateDto { nodeId:string, title:string, url:string, token:string, provider:string }
@@ -1775,6 +1841,7 @@ schema RescanRequestDto { organizationSlug:string, datasetSlug:string, types:arr
 schema RescanVideosRequestDto { organizationSlug:string, datasetSlug:string }
 schema RunningJobDto { jobId:string, kind:string, name:string, toolId:string, orgSlug:string, dsSlug:string, target:string, userId:string, queue:string, serverId:string, startedAt:string(date-time), progressPercent:integer(int32), phaseMessage:string, waitingForNode:boolean, recurringJobId:string, longRunning:boolean }
 schema SeatLimitsDto { maxEditors:integer(int32), maxViewers:integer(int32), editors:integer(int32), viewers:integer(int32) }
+schema SendInvitationsRequestDto { emails:array<string>, organizations:array<InvitationTargetDto> }
 schema ShareInitResultDto { token:string }
 schema ShareLinkCreateDto { name:string, password:string, expiresAt:string, hideDownloads:boolean }
 schema ShareLinkDto { id:string(uuid), token:string, name:string, hasPassword:boolean, hideDownloads:boolean, expiresAt:string(date-time), state:string, createdAt:string(date-time), createdBy:string, version:integer(int32) }

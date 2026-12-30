@@ -33,12 +33,8 @@ public sealed class EmailComposer : IEmailComposer
     }
 
     /// <inheritdoc />
-    public Task<EmailMessage> ComposeAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model,
-        IReadOnlyList<EmailAddress> recipients) => ComposeAsync(emailTemplate, model, recipients, null);
-
-    /// <inheritdoc />
     public async Task<EmailMessage> ComposeAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model,
-        IReadOnlyList<EmailAddress> recipients, EmailBranding? branding)
+        IReadOnlyList<EmailAddress> recipients, EmailBranding? branding = null)
     {
         ArgumentNullException.ThrowIfNull(emailTemplate);
         ArgumentNullException.ThrowIfNull(recipients);

@@ -61,7 +61,7 @@ public sealed class UserSessions : IUserSessions
         if (!res.Success)
             return null;
 
-        return await SignInAsync(await PasswordSignInNameAsync(userName, res), res, password);
+        return await SignInAsync(await _provisioning.PasswordSignInNameAsync(userName, res), res, password);
     }
 
     public async Task<AuthenticateResponse?> Authenticate(string token)
@@ -74,23 +74,6 @@ public sealed class UserSessions : IUserSessions
             return null;
 
         return await SignInAsync(res.UserName, res);
-    }
-
-    /// <summary>The name of the user of an accepted password sign-in.</summary>
-    private async Task<string> PasswordSignInNameAsync(string typedName, LoginResultDto res)
-    {
-        // A match by e-mail always comes with the user name of the provider: the typed name is an address
-        if (res.MatchedByEmail)
-            return res.UserName!;
-
-        // The typed name is kept only for the user of exactly that name, letter case included. An external website can
-        // delete the characters it does not store, capitals included: the owner of its account "ike1" types "Mike1" and
-        // is accepted as ike1, and a lookup that ignores case would open the user "mike1" of somebody else
-        var typed = await _userManager.FindByNameAsync(typedName);
-        if (string.Equals(typed?.UserName, typedName, StringComparison.Ordinal))
-            return typedName;
-
-        return string.IsNullOrWhiteSpace(res.UserName) ? typedName : res.UserName;
     }
 
     /// <summary>
@@ -109,16 +92,8 @@ public sealed class UserSessions : IUserSessions
             await _plans.EnsureMaySignInWithoutPlanAsync(user, res.Metadata);
 
         // Create user if not exists because login manager has greenlit us.
-        // For external providers (LDAP, Remote) store a random internal password that is never
-        // used for authentication - the provider handles all credential verification.
-        if (user == null)
-        {
-            var localPassword = password != null && Caps.SupportsPasswordChange
-                ? password
-                : _provisioning.ExternalUserPassword();
-            user = await _provisioning.CreateAsync(new User { UserName = userName }, localPassword,
-                ownOrganization: plan.State != PlanState.None);
-        }
+        user ??= await _provisioning.CreateFromSignInAsync(new User { UserName = userName }, password, Caps,
+            ownOrganization: plan.State != PlanState.None);
 
         // Deny access to deactivated accounts. External providers (LDAP/Remote) authorize the bind
         // even after a user is deactivated locally, so this guard - placed before SyncRoles, which
@@ -136,7 +111,7 @@ public sealed class UserSessions : IUserSessions
             await _plans.EnsureOwnOrganizationAsync(user);
 
         // Authentication successful so generate jwt token
-        return await IssueSessionAsync(user);
+        return await _tokens.SessionAsync(user);
     }
 
     public async Task<AuthenticateResponse> Refresh()
@@ -146,12 +121,6 @@ public sealed class UserSessions : IUserSessions
         if (user == null || !await _authManager.CanRefreshToken(user))
             throw new UnauthorizedException("User cannot refresh token");
 
-        return await IssueSessionAsync(user);
-    }
-
-    private async Task<AuthenticateResponse> IssueSessionAsync(User user)
-    {
-        var tokenDescriptor = await _tokens.IssueAsync(user);
-        return new AuthenticateResponse(user.RequiredUserName(), tokenDescriptor.Token, tokenDescriptor.ExpiresOn);
+        return await _tokens.SessionAsync(user);
     }
 }

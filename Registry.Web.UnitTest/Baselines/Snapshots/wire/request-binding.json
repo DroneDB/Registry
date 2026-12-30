@@ -223,6 +223,51 @@
       "password": "correct horse"
     }
   },
+  "hub-send-invitations": {
+    "type": "SendInvitationsRequestDto",
+    "input": "{\"emails\":[\"kim@example.com\"],\"organizations\":[{\"slug\":\"acme\",\"permissions\":0}]}",
+    "outcome": "bound",
+    "model": {
+      "emails": [
+        "kim@example.com"
+      ],
+      "organizations": [
+        {
+          "slug": "acme",
+          "permissions": 0
+        }
+      ]
+    }
+  },
+  "hub-change-invitation": {
+    "type": "InvitationLevelRequestDto",
+    "input": "{\"permissions\":1}",
+    "outcome": "bound",
+    "model": {
+      "permissions": 1
+    }
+  },
+  "hub-open-invitation": {
+    "type": "InvitationTokenRequestDto",
+    "input": "{\"token\":\"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z\"}",
+    "outcome": "bound",
+    "model": {
+      "token": "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+    }
+  },
+  "hub-accept-invitation": {
+    "type": "AcceptInvitationRequestDto",
+    "input": "{\"token\":\"Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z\",\"username\":\"kim\",\"password\":\"Secret123!\",\"confirmAddress\":true,\"confirmClose\":true}",
+    "outcome": "bound",
+    "model": {
+      "newPassword": null,
+      "username": "kim",
+      "password": "Secret123!",
+      "confirmAddress": true,
+      "confirmClose": true,
+      "token": "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+    }
+  },
   "hub-create-processing-node": {
     "type": "OrganizationNodeCreateDto",
     "input": "{\"title\":\"Studio box\",\"url\":\"https://10.0.0.7:3000\",\"token\":\"secret\",\"provider\":null}",

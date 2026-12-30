@@ -9,12 +9,13 @@ namespace Registry.Web.Services.Ports;
 public interface IEmailComposer
 {
     /// <summary>The message of <paramref name="emailTemplate"/> for <paramref name="model"/>, to <paramref name="recipients"/>.</summary>
-    Task<EmailMessage> ComposeAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model, IReadOnlyList<EmailAddress> recipients);
-
-    /// <summary>
-    /// The message with the brand <paramref name="branding"/> (name, sender name, logo, accent colour and links), or
-    /// with the installation's when it is null (<see cref="IBrandEmails"/> says which one a message wears).
-    /// </summary>
+    /// <param name="emailTemplate">The kind of e-mail.</param>
+    /// <param name="model">The values it shows.</param>
+    /// <param name="recipients">Who gets it.</param>
+    /// <param name="branding">
+    /// The brand of a customer: name, sender name, logo, accent colour and links; null for that of the instance
+    /// (<see cref="IBrandEmails"/> says which one a message wears).
+    /// </param>
     Task<EmailMessage> ComposeAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model,
-        IReadOnlyList<EmailAddress> recipients, EmailBranding? branding);
+        IReadOnlyList<EmailAddress> recipients, EmailBranding? branding = null);
 }

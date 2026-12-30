@@ -347,8 +347,14 @@ public sealed class TeamHttpTests : IDisposable
     }
 
     [Test]
-    public async Task RecordsOlderThanTwoYears_AreDeletedByTheDailyJob()
+    public async Task TheDailyJob_DeletesRecordsOlderThanTwoYears_AndInvitationsLongEnded()
     {
+        await OwnerAsync("old-owner", 5, 5, "old-org");
+        await InviteAsync("old-org", "recent@example.com", Viewer, ended: true);
+        await InviteAsync("old-org", "forgotten@example.com", Viewer, ended: true);
+        await WithRegistry(c => c.OrganizationInvitations.Where(i => i.Email == "forgotten@example.com")
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.ExpiresAtUtc, DateTime.UtcNow.AddDays(-31))));
+
         var now = DateTime.UtcNow;
         await WithRegistry(context =>
         {
@@ -366,6 +372,8 @@ public sealed class TeamHttpTests : IDisposable
 
         (await WithRegistry(c => c.AccountActivities.Where(a => a.OwnerId == "job-owner").Select(a => a.Target)
             .ToArrayAsync())).ShouldBe(["kept"]);
+        (await WithRegistry(c => c.OrganizationInvitations.Where(i => i.OrganizationSlug == "old-org")
+            .Select(i => i.Email).ToArrayAsync())).ShouldBe(["recent@example.com"]);
     }
 
     // The queries of the registry database, the only one that holds organizations and people
