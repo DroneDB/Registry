@@ -29,6 +29,9 @@ public static class ArtifactRoles
     public const string GsplatSpz = "gsplat.spz";
     public const string GsplatBounds = "gsplat.bounds";
 
+    /// <summary>The flight track of a video with a position (GeoJSON): the map draws it; never a render source.</summary>
+    public const string VideoTrack = "video.track";
+
     /// <summary>
     /// The <c>.spz</c> a splat is exported to for other tools (<c>DDBExportSplatSpz</c>): made on demand, listed
     /// only while the file exists, never a render source.

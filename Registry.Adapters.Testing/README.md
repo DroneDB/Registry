@@ -303,3 +303,9 @@ when a file is missing or when an unlisted file is added, so the fixtures change
   in `symbols` and `cancellable`; the schemas `preview-raster-crs`, `suggest-raster-crs` and `set-raster-crs` and their
   fixtures (two each) are new; `Contract/README.md` has the 2.20.1 and 2.21.0 entries (the coordinate system of
   rasters). No other fixture or vector changed.
+* 2026-12-30: DroneDB `a85b0b888290dad1a9c45754ef88a441dfea8240` (the v2.22.0 release, libddb 2.22.0, ABI 2.22, the
+  pinned build): `capabilities` has `abi.minor` 22 with the same `symbols`; `entry-types` gives `Video` and `GeoVideo`
+  `thumbnail: "file"` and the sidecar `srt`, and makes `GeoVideo` buildable with the role `video.track`; `info-geovideo`,
+  `video-track` and `video-track.schema.json` are new (the fake serves neither); `entry.schema.json` has the video
+  properties, `gdal-util-probe.schema.json` the video probe; `Contract/README.md` has the 2.22.0 entry. No other fixture
+  or vector changed.

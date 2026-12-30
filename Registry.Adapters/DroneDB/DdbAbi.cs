@@ -24,7 +24,7 @@ public static class DdbAbi
     public const int Major = 2;
 
     /// <summary>
-    /// <c>DDB_ABI_MINOR</c> Registry needs at least: 21 (DroneDB 2.21.0). ABI 2.4 brought the output options of align,
+    /// <c>DDB_ABI_MINOR</c> Registry needs at least: 22 (DroneDB 2.22.0). ABI 2.4 brought the output options of align,
     /// merge multispectral and mask borders (<c>DDBAlignRasterEx</c>, <c>DDBMergeMultispectralEx</c>,
     /// <c>DDBMaskBordersEx</c>), the raster value exports with a <c>DDBRasterOptions</c> (with the unit of the rescale,
     /// <c>rescaleUnit</c>), the build key (<c>key</c>, <c>buildKey</c>, <c>buildKeyChanged</c>, the key argument of
@@ -49,11 +49,12 @@ public static class DdbAbi
     /// metadata (<c>POST /sys/check-image-metadata</c>) looks for: with an older libddb it would report no problem;
     /// ABI 2.20 adds no export; ABI 2.21 adds <c>DDBPreviewRasterCrs</c>, <c>DDBSuggestRasterCrs</c> and
     /// <c>DDBSetRasterCrs</c>, the three exports of the coordinate system of a GeoTIFF (what a file would have, what it may
-    /// have, and the change of the file), all cancellable.
-    /// Every export <see cref="NativeDdb"/> declares is in ABI 2.21; an older libddb is refused, so no code path depends
+    /// have, and the change of the file), all cancellable; ABI 2.22 adds no export, but reads the flight data of videos: an
+    /// older libddb gives a video no position, no flight track and no thumbnail.
+    /// Every export <see cref="NativeDdb"/> declares is in ABI 2.22; an older libddb is refused, so no code path depends
     /// on the ABI minor.
     /// </summary>
-    public const int Minor = 21;
+    public const int Minor = 22;
 
     private const string Library = "ddb";
 

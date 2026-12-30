@@ -6,12 +6,12 @@ namespace Registry.Adapters.Test.DroneDB;
 
 /// <summary>
 /// The ABI rule of the startup handshake. DroneDB has one version and the ABI follows it, so
-/// Registry runs on libddb 2.x from 2.21 (ABI major 2, minor at least 21: every export it calls since 2.4, the
+/// Registry runs on libddb 2.x from 2.22 (ABI major 2, minor at least 22: every export it calls since 2.4, the
 /// DDBConfigure setting artefactCacheMb of 2.6, DDBRescanEx2 of 2.9, DDBFindCoverage of 2.10,
 /// DDBBuildRasterStatistics of 2.11, DDBGetRasterValueInfoEx2 of 2.12, DDBCleanupCache of 2.13, DDBClipPointCloud
-/// of 2.17, the warning codes of damaged and unreadable image metadata of 2.19, and the three exports of the coordinate
-/// system of a raster of 2.21) and refuses a 1.x, 2.0 or any 2.x
-/// before 2.21 (2.4 to 2.20 included)
+/// of 2.17, the warning codes of damaged and unreadable image metadata of 2.19, the three exports of the coordinate
+/// system of a raster of 2.21, and the flight data of videos of 2.22) and refuses a 1.x, 2.0 or any 2.x
+/// before 2.22 (2.4 to 2.21 included)
 /// with a message that says which library it needs.
 /// </summary>
 [TestFixture]
@@ -19,11 +19,11 @@ public class DdbAbiTests
 {
     private static uint Abi(int major, int minor) => (uint)((major << 16) | minor);
 
-    [TestCase(2, 21)]
     [TestCase(2, 22)]
-    public void RequireAbi_AcceptsLibddb2x_From221(int major, int minor)
+    [TestCase(2, 23)]
+    public void RequireAbi_AcceptsLibddb2x_From222(int major, int minor)
     {
-        DdbAbi.RequireAbi("2.21.0", Abi(major, minor)).ShouldBe((major, minor));
+        DdbAbi.RequireAbi("2.22.0", Abi(major, minor)).ShouldBe((major, minor));
     }
 
     [TestCase("2.0.1", 0)]
@@ -47,12 +47,13 @@ public class DdbAbiTests
     [TestCase("2.18.1", 18)]
     [TestCase("2.19.0", 19)]
     [TestCase("2.20.1", 20)]
+    [TestCase("2.21.0", 21)]
     public void RequireAbi_RejectsAnOlderMinor_NamingTheMinorItNeeds(string version, int minor)
     {
         var ex = Should.Throw<DdbAbiMismatchException>(() => DdbAbi.RequireAbi(version, Abi(2, minor)));
 
         ex.Message.ShouldContain($"libddb {version} has ABI 2.{minor}");
-        ex.Message.ShouldContain("(ABI 2.x with x >= 21)");
+        ex.Message.ShouldContain("(ABI 2.x with x >= 22)");
     }
 
     [TestCase(1, 0)]
@@ -73,8 +74,8 @@ public class DdbAbiTests
     public void Decode_SplitsMajorAndMinor()
     {
         DdbAbi.Decode(Abi(2, 0)).ShouldBe((2, 0));
-        DdbAbi.Decode(Abi(2, 21)).ShouldBe((2, 21));
+        DdbAbi.Decode(Abi(2, 22)).ShouldBe((2, 22));
         DdbAbi.Major.ShouldBe(2);
-        DdbAbi.Minor.ShouldBe(21);
+        DdbAbi.Minor.ShouldBe(22);
     }
 }

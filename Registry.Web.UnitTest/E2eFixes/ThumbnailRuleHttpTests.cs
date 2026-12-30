@@ -78,9 +78,15 @@ public sealed class ThumbnailRuleHttpTests : IDisposable
         _factory.DdbWrapper.Setup(d => d.GenerateThumbnail(It.IsAny<string>(), It.IsAny<int>())).Returns(ThumbnailBytes);
     }
 
-    private void SetupEntry(string path, EntryType type) =>
+    private void SetupEntry(string path, EntryType type, bool? hasCover = null) =>
         _factory.DdbWrapper.Setup(d => d.GetEntry(_datasetFolder, path))
-            .Returns(new Entry { Path = path, Hash = Hash, Type = type, Size = 3 });
+            .Returns(new Entry
+            {
+                Path = path, Hash = Hash, Type = type, Size = 3,
+                Properties = hasCover == null
+                    ? null
+                    : new() { ["hasCover"] = System.Text.Json.JsonSerializer.SerializeToElement(hasCover.Value) }
+            });
 
     private async Task<HttpResponseMessage> GetThumbnailAsync(string path)
     {
@@ -93,11 +99,16 @@ public sealed class ThumbnailRuleHttpTests : IDisposable
     [TestCase("model/x.glb", EntryType.Model)]
     [TestCase("model/x.mtl", EntryType.Generic)]
     [TestCase("notes.md", EntryType.Markdown)]
-    [TestCase("clip.mp4", EntryType.Video)]
     [TestCase("roads.geojson", EntryType.Vector)]
-    public async Task EntryOfATypeWithoutAThumbnail_Is404_WithoutNativeWorkOrErrorLog(string path, EntryType type)
+    // A video has a thumbnail by its type, and then only with a cover picture (hasCover)
+    [TestCase("clip.mp4", EntryType.Video)]
+    [TestCase("clip.mp4", EntryType.Video, false)]
+    [TestCase("flight.mp4", EntryType.Geovideo)]
+    [TestCase("flight.mp4", EntryType.Geovideo, false)]
+    public async Task EntryWithoutAThumbnail_Is404_WithoutNativeWorkOrErrorLog(string path, EntryType type,
+        bool? hasCover = null)
     {
-        SetupEntry(path, type);
+        SetupEntry(path, type, hasCover);
 
         using var response = await GetThumbnailAsync(path);
 
@@ -112,9 +123,11 @@ public sealed class ThumbnailRuleHttpTests : IDisposable
     [TestCase("photo.jpg", EntryType.Image)]
     [TestCase("photo.jpg", EntryType.Panorama)]
     [TestCase("photo.jpg", EntryType.GeoPanorama)]
-    public async Task EntryOfATypeWithAThumbnailFile_IsRendered(string path, EntryType type)
+    [TestCase("photo.jpg", EntryType.Video, true)]
+    [TestCase("photo.jpg", EntryType.Geovideo, true)]
+    public async Task EntryOfATypeWithAThumbnailFile_IsRendered(string path, EntryType type, bool? hasCover = null)
     {
-        SetupEntry(path, type);
+        SetupEntry(path, type, hasCover);
 
         using var response = await GetThumbnailAsync(path);
 

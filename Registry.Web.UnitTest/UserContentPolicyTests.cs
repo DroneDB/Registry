@@ -105,6 +105,7 @@ public class UserContentPolicyTests
     [TestCase("3dtiles/tileset.json", "application/json")]
     [TestCase("vec/local.json", "application/json")]
     [TestCase("ept/ept.json", "application/json")]
+    [TestCase("video/track.geojson", "application/geo+json")]
     public void BuildFile_OfEveryArtifactLibddbDeclares_ResolvesToItsDeclaredType(string path, string declared)
     {
         var served = UserContentPolicy.ForBuildFile(path, declared);
@@ -117,7 +118,8 @@ public class UserContentPolicyTests
     [TestCase("vec/source.gpkg", "application/geopackage+sqlite3")]
     [TestCase("bm3d/model.bm3d", "application/vnd.dronedb.bm3d")]
     [TestCase("vec/drawing.dxf", "image/vnd.dxf")]
-    public void BuildFile_OfCopcGpkgBm3dOrDxf_HasTheTypeOfItsExtension_WithoutADeclaredType(string path, string mediaType)
+    [TestCase("video/track.geojson", "application/geo+json")]
+    public void BuildFile_OfCopcGpkgBm3dDxfOrGeoJson_HasTheTypeOfItsExtension_WithoutADeclaredType(string path, string mediaType)
     {
         var served = UserContentPolicy.ForBuildFile(path);
 
@@ -206,6 +208,7 @@ public class UserContentPolicyTests
     [TestCase("song.mp3", "audio/mpeg")]
     [TestCase("report.pdf", "application/pdf")]
     [TestCase("notes.txt", "text/plain")]
+    [TestCase("roads.geojson", "application/json")]
     public void Entry_OfATypeTheHubShowsInPlace_KeepsItsTypeAndStaysInline(string path, string mediaType)
     {
         var served = UserContentPolicy.ForEntry(path);

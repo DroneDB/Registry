@@ -434,17 +434,23 @@
         "id": 9,
         "name": "Video",
         "buildable": false,
-        "thumbnail": "none",
-        "sidecarExtensions": [],
+        "thumbnail": "file",
+        "sidecarExtensions": [
+          "srt"
+        ],
         "roles": []
       },
       {
         "id": 10,
         "name": "GeoVideo",
-        "buildable": false,
-        "thumbnail": "none",
-        "sidecarExtensions": [],
-        "roles": []
+        "buildable": true,
+        "thumbnail": "file",
+        "sidecarExtensions": [
+          "srt"
+        ],
+        "roles": [
+          "video.track"
+        ]
       },
       {
         "id": 11,

@@ -60,8 +60,11 @@
                    request merge commit for a PR run), e.g. ddb_2.0.0~git1813815_amd64.deb next to
                    ddb-2.0.0-Windows.zip. Remove the property with the move to the release.
 
-        Pinned now (2026-12-21): the DroneDB v2.21.0 release (ABI 2.21; the handshake requires ABI 2.21: DdbAbi.Minor 21,
-        for DDBPreviewRasterCrs, DDBSuggestRasterCrs and DDBSetRasterCrs, which the set-raster-crs tool and the raster-crs
+        Pinned now (2026-12-30): the DroneDB v2.22.0 release (ABI 2.22, no export added; the handshake requires ABI 2.22:
+        DdbAbi.Minor 22, since an older libddb reads no flight data). 2.22.0 reads the flight data of drone videos in
+        gdal-util (protocol 1.10): a video with positions is a GeoVideo, its build writes the flight track (role
+        video.track), and a video has a thumbnail when it carries a cover picture (hasCover). 2.21 brought
+        DDBPreviewRasterCrs, DDBSuggestRasterCrs and DDBSetRasterCrs, which the set-raster-crs tool and the raster-crs
         endpoints call). 2.21.0 sets the coordinate system of a GeoTIFF without changing its pixels (gdal-util protocol
         1.8), tells where rasters fall under a coordinate system and suggests one, and refuses the COG build of a raster
         with a local coordinate system or none with a message that says to set it (ddb-tilers 0.18.0). 2.20.1 gives a CAD
@@ -153,9 +156,9 @@
     -->
     <PropertyGroup>
         <DdbSource>release</DdbSource>
-        <DdbVersion>2.21.0</DdbVersion>
-        <DdbDebSha256>7440c77623edce639a914b3c10555196ad0f6df49c22e5b4f2461ef2600abd01</DdbDebSha256>
-        <DdbWindowsZipSha256>1b127fe1d961c5db2162d593802f064512727f140dda18fc010e24e8196ec841</DdbWindowsZipSha256>
+        <DdbVersion>2.22.0</DdbVersion>
+        <DdbDebSha256>8becccad3c1ad4d64666d418df164f9fc5fa54c0deb71da304d22f33b7801d8f</DdbDebSha256>
+        <DdbWindowsZipSha256>ec74ba068d4e1e0d511be9e11b9892ced8ec826276402b9f65e39ad961198db3</DdbWindowsZipSha256>
     </PropertyGroup>
 
 </Project>
