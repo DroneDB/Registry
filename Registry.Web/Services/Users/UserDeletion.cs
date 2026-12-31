@@ -16,7 +16,7 @@ using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Users;
 
-/// <summary>The deletion of a user, with their data deleted or transferred to a successor; a user of an external provider is deactivated instead.</summary>
+/// <summary>The deletion of a user, with their data deleted or transferred to a successor; a user of an external provider is deactivated instead, unless the request asks to remove the account of a sign-in service.</summary>
 public sealed class UserDeletion
 {
     private readonly ILoginManager _loginManager;
@@ -44,7 +44,8 @@ public sealed class UserDeletion
     public async Task<DeleteUserResultDto> DeleteUser(
         string userName,
         string? successor = null,
-        ConflictResolutionStrategy conflictResolution = ConflictResolutionStrategy.Rename)
+        ConflictResolutionStrategy conflictResolution = ConflictResolutionStrategy.Rename,
+        bool removeAccount = false)
     {
         if (string.IsNullOrWhiteSpace(userName))
             throw new BadRequestException("userName should not be empty");
@@ -56,6 +57,10 @@ public sealed class UserDeletion
         if (userName == _identity.DefaultAdmin!.UserName)
             throw new ForbiddenException("Cannot delete the default admin");
 
+        // A directory would bring the user back at the next sign-in, and a deleted account could not be restored
+        if (removeAccount && _identity.LdapEnabled)
+            throw new BadRequestException("The account of a directory user cannot be removed: it can only be deactivated");
+
         var user = await _userManager.FindByNameAsync(userName);
 
         if (user == null)
@@ -66,8 +71,9 @@ public sealed class UserDeletion
         using var deletion = await _roles.BeginDeletion(user);
 
         // For external providers, physically deleting a user is futile (the user would be re-created
-        // on the next login if still valid in the directory). Deactivate instead.
-        if (!Caps.SupportsLocalUserManagement)
+        // on the next login if still valid in the directory). Deactivate instead, unless the caller says that the
+        // account of the sign-in service goes too.
+        if (!Caps.SupportsLocalUserManagement && !(removeAccount && _identity.ExternalAuthEnabled))
         {
             // Deactivation only flags the account: no data transfer or resource cleanup is performed.
             // Fail fast if a successor was requested so the caller is not misled into believing a
@@ -101,6 +107,7 @@ public sealed class UserDeletion
         var result = new DeleteUserResultDto
         {
             UserName = userName,
+            AccountRemoved = true,
             Successor = successor,
             DatasetResults = []
         };
@@ -188,15 +195,7 @@ public sealed class UserDeletion
         }
 
         // 3. Remove user from all organizations (membership)
-        var memberships = await _registryContext.OrganizationsUsers
-            .Where(ou => ou.UserId == user.Id)
-            .ToListAsync();
-
-        _registryContext.OrganizationsUsers.RemoveRange(memberships);
-        await _registryContext.SaveChangesAsync();
-
-        _logger.LogInformation("Removed {Count} organization memberships for user {UserName}",
-            memberships.Count, userName);
+        await _organizationsManager.RemoveFromAllAsync(user);
 
         // 3b. The personal tokens the user stored for the shared processing nodes go with the user: they are theirs alone
         var tokens = await UserNodeCredentialStore.DeleteAllOfAsync(_registryContext, user.Id);

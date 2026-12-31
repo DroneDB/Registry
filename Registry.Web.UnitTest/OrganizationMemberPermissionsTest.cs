@@ -4,6 +4,7 @@ using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Registry.Ports;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Adapters;
 using Registry.Common;
 using Registry.Web.Data;
@@ -403,8 +404,7 @@ public class OrganizationMemberPermissionsTest : TestBase
 
     private OrganizationsManager CreateManager()
     {
-        return TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_utilsMock.Object, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _utilsMock.Object, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(_context, _appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        return TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_utilsMock.Object, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _utilsMock.Object, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(_context, _appContext));
     }
 
     // Who may manage the members is the row organization.manageMembers, which the access rules answer (their cases are

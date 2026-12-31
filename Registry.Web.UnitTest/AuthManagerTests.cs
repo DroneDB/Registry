@@ -179,8 +179,7 @@ public class AuthManagerTests : TestBase
             _loggerMock.Object,
             _cacheManagerMock.Object,
             // Rules only: no snapshot reuse between checks (see AuthSnapshotTests for the cache)
-            new UserAuthSnapshotProvider(_userManagerMock.Object,
-                new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero)),
+            TestAuth.Snapshots(_userManagerMock.Object),
             _linksMock.Object
         );
     }

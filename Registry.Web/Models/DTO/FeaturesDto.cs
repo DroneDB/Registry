@@ -12,6 +12,21 @@ public class FeaturesDto
     /// </summary>
     public bool OrganizationMemberManagement { get; set; }
 
+    /// <summary>Whether people can be invited by e-mail (<c>AppSettings:EnableInvitations</c>).</summary>
+    public bool Invitations { get; set; }
+
+    /// <summary>
+    /// Who adds a member by user name: <c>managers</c> (whoever manages the members of the organization) or
+    /// <c>administrators</c> (of the server only).
+    /// </summary>
+    public string? AddMemberByName { get; set; }
+
+    /// <summary>Whether owners can set a brand (<c>AppSettings:Sites:Enabled</c>).</summary>
+    public bool Branding { get; set; }
+
+    /// <summary>The domain whose subdomains are the sites of the owners; null when there are no sites.</summary>
+    public string? SiteDomain { get; set; }
+
     /// <summary>
     /// Whether local user management is enabled (false when external auth is configured).
     /// </summary>

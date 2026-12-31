@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Users;
 using Registry.Web.Utilities;
@@ -32,9 +34,16 @@ public class UsersController : ControllerBaseEx
     private readonly UsersManager _usersManager;
     private readonly AuthTokenOptions _tokens;
     private readonly NotificationStatus _notificationStatus;
+    private readonly UserPlanUpdates _planUpdates;
+    private readonly OrganizationMembershipService _memberships;
+    private readonly TimeProvider _time;
 
-    public UsersController(UsersManager usersManager, IOptions<AuthTokenOptions> tokens, NotificationStatus notificationStatus)
+    public UsersController(UsersManager usersManager, IOptions<AuthTokenOptions> tokens, NotificationStatus notificationStatus,
+        UserPlanUpdates planUpdates, OrganizationMembershipService memberships, TimeProvider time)
     {
+        _planUpdates = planUpdates;
+        _memberships = memberships;
+        _time = time;
         _usersManager = usersManager;
         _tokens = tokens.Value;
         _notificationStatus = notificationStatus;
@@ -106,6 +115,21 @@ public class UsersController : ControllerBaseEx
 
         return res;
     }
+
+    /// <summary>
+    /// The members of organizations and the invited addresses. Requires admin privileges.
+    /// </summary>
+    /// <remarks>
+    /// The user names with a membership and the addresses with an open invitation, for the website that keeps their
+    /// accounts.
+    /// </remarks>
+    [HttpGet("memberships", Name = nameof(GetMemberships))]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<MembershipsDto>> GetMemberships(CancellationToken ct) =>
+        await _memberships.ListMembershipsAsync(_time.GetUtcNow().UtcDateTime, ct);
 
     /// <summary>
     /// Creates a new user. Requires admin privileges.
@@ -227,7 +251,8 @@ public class UsersController : ControllerBaseEx
         if (model == null)
             throw new BadRequestException("No user data provided");
 
-        var result = await _usersManager.DeleteUser(model.UserName, model.Successor, model.ConflictResolution);
+        var result = await _usersManager.DeleteUser(model.UserName, model.Successor, model.ConflictResolution,
+            model.RemoveAccount);
 
         return result;
     }
@@ -304,8 +329,8 @@ public class UsersController : ControllerBaseEx
         await _notificationStatus.GetAsync(ct);
 
     /// <summary>
-    /// Gets the current user. The answer has their name, e-mail, roles and the slugs of the organizations they own or
-    /// belong to.
+    /// Gets the current user. The answer has their name, e-mail, roles, what their plan gives them (<c>account</c>) and
+    /// the slugs of the organizations they own or belong to that are open to them.
     /// </summary>
     /// <returns>The current user.</returns>
     [HttpGet("me", Name = nameof(GetCurrentUser))]
@@ -396,6 +421,30 @@ public class UsersController : ControllerBaseEx
         await _usersManager.SetUserMeta(userName, meta);
 
         return Ok();
+    }
+
+    /// <summary>
+    /// Stores the plan of a user, as the sign-in service sends it, with the storage quota when it is given. Requires
+    /// admin privileges. 404 on a server that takes no plans (<c>ExternalAuthSendsPlans</c>).
+    /// </summary>
+    /// <param name="userName">The username of the user.</param>
+    /// <param name="request">The plan and the storage quota, named as in the answer of the sign-in service.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>No content on success.</returns>
+    [HttpPut("{userName}/plan", Name = nameof(SetUserPlan))]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetUserPlan(
+        [FromRoute, Required] string userName,
+        [FromBody, Required] UserPlanRequestDto request, CancellationToken ct)
+    {
+        await _planUpdates.SetAsync(userName, request.Plan, request.MaxStorageMb, ct);
+
+        return NoContent();
     }
 
     #region Organizations

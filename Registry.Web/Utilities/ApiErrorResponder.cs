@@ -29,6 +29,9 @@ public sealed class ApiErrorResponder
     /// <summary>Extension member: true when the same request can never succeed.</summary>
     public const string NoRetryMember = "noRetry";
 
+    /// <summary>Extension member of a refusal a client tells apart (<see cref="CodedRefusalException"/>).</summary>
+    public const string CodeMember = "code";
+
     /// <summary>Extension member of a name clash (<see cref="NameClashException"/>): the dataset path of the existing entry.</summary>
     public const string ConflictPathMember = "conflictPath";
 
@@ -87,17 +90,10 @@ public sealed class ApiErrorResponder
                 : Create(httpContext, descriptor.StatusCode, descriptor.Message, descriptor.NoRetry);
         if (problem != null && exception is SessionEndedException)
             MarkSessionEnded(problem);
-        if (problem != null && exception is NameClashException clash)
-            problem.Extensions[ConflictPathMember] = clash.ConflictPath;
-        if (problem != null && exception is DatasetBusyException busy)
+        if (problem != null && exception is RegistryException { ProblemMembers: { } members })
         {
-            problem.Extensions[DatasetBusyMember] = busy.Kind;
-            problem.Extensions[TaskIdMember] = busy.TaskId;
-        }
-        if (problem != null && exception is ExportTooLargeException tooLarge)
-        {
-            problem.Extensions[EstimatedExportBytesMember] = tooLarge.EstimatedBytes;
-            problem.Extensions[ExportLimitBytesMember] = tooLarge.LimitBytes;
+            foreach (var (name, value) in members)
+                problem.Extensions[name] = value;
         }
 
         return (descriptor, problem);

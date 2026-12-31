@@ -14,6 +14,7 @@ using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities.Auth;
@@ -331,9 +332,7 @@ public class PermissionMatrixTest : TestBase
     }
 
     // Rules only: no snapshot reuse between checks
-    private UserAuthSnapshotProvider Snapshots() =>
-        new(_userManagerMock.Object,
-            new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero));
+    private UserAuthSnapshotProvider Snapshots() => TestAuth.Snapshots(_userManagerMock.Object);
 
     private OrganizationAccessControl CreateOrgAccessControl()
     {
@@ -1066,8 +1065,7 @@ public class PermissionMatrixTest : TestBase
         _authManagerMock.Setup(x => x.RequestAccess(It.IsAny<Organization>(), It.IsAny<PermissionAction>()))
             .ReturnsAsync(true);
 
-        return TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_utilsMock.Object, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _utilsMock.Object, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(_context, _appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        return TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_utilsMock.Object, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _utilsMock.Object, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(_context, _appContext));
     }
 
     private void SetupManagerAsUser(User user)

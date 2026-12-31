@@ -10,6 +10,13 @@
     "roles": [],
     "organizations": [
       "golden-org"
-    ]
+    ],
+    "account": {
+      "service": true,
+      "team": true,
+      "branding": true,
+      "guest": false,
+      "ownsOrganizations": true
+    }
   }
 }

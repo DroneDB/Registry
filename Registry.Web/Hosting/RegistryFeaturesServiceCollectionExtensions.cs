@@ -52,6 +52,9 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<UsersManager>();
         services.AddScoped<JwtTokenIssuer>();
         services.AddScoped<NewUserOrganization>();
+        services.AddScoped<UserMetadataWriter>();
+        services.AddScoped<UserPlans>();
+        services.AddScoped<UserPlanUpdates>();
         services.AddScoped<UserProvisioning>();
         services.AddScoped<IUserSessions, UserSessions>();
         services.AddScoped<UserAccounts>();
@@ -89,6 +92,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<ShareBatchStore>();
         services.AddScoped<ShareBatchRollback>();
         services.AddScoped<ShareDatasetCreation>();
+        services.AddScoped<ShareOwnOrganization>();
         services.AddScoped<ShareTargets>();
         services.AddScoped<ShareBatches>();
         services.AddScoped<ShareUploads>();
@@ -198,6 +202,7 @@ public static class RegistryFeaturesServiceCollectionExtensions
         services.AddScoped<IFeatureSection, ArchiveFeatures>();
         services.AddScoped<IFeatureSection, UpdateCheckFeatures>();
         services.AddScoped<IFeatureSection, UserNodeFeatures>();
+        services.AddScoped<IFeatureSection, SiteFeatures>();
         return services;
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Registry.Common;
 using Registry.Web.Data.Models;
@@ -51,6 +52,12 @@ public interface IAuthManager
     /// </summary>
     public Task<bool> IsCurrentUserDeactivated();
 
+    /// <summary>
+    /// Whether the current user is signed in without a plan (<see cref="UserAuthSnapshot.IsGuest"/>, so never an
+    /// administrator). False for an anonymous caller.
+    /// </summary>
+    public Task<bool> IsCurrentUserGuest();
+
     /// <summary>Whether <paramref name="user"/> may list organizations (false when null).</summary>
     public Task<bool> CanListOrganizations(User? user);
     public Task<bool> CanRefreshToken(User? user);
@@ -79,15 +86,21 @@ public interface IAuthManager
     public Task<bool> CanListDataset(Dataset dataset, string? userId);
 
     /// <summary>
+    /// <see cref="IUserAuthSnapshotProvider.ReadNowAsync"/>: what decides the access of these users is read from the
+    /// store now, for an answer about to be kept.
+    /// </summary>
+    public Task ReadAccountsNowAsync(IReadOnlyCollection<string> userIds);
+
+    /// <summary>
     /// Whether anyone, signed in or not, may read <paramref name="dataset"/> (the rule of an anonymous caller: it is
-    /// public or unlisted and its owner is active), whoever the current user is: a response about it may then be
+    /// public or unlisted and its owner has service), whoever the current user is: a response about it may then be
     /// stored by a shared cache.
     /// </summary>
     public Task<bool> IsReadableAnonymously(Dataset dataset);
 
     /// <summary>
-    /// Whether the owner <paramref name="ownerId"/> of a resource exists and is not deactivated: the rule that lets
-    /// those who are not members read and list a Public organization (false for null).
+    /// Whether the owner <paramref name="ownerId"/> of a resource has service (it exists, is not deactivated and is not
+    /// without a plan): the rule that lets those who are not members read and list a Public organization (false for null).
     /// </summary>
     public Task<bool> IsOwnerActive(string? ownerId);
 }

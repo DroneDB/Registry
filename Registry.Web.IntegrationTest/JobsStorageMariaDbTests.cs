@@ -103,6 +103,6 @@ public class JobsStorageMariaDbTests : HangfireMySqlTestBase
         answer.StateCounts.Select(c => (c.State, c.Count)).ShouldBe([("Enqueued", 1L)]);
         (answer.Retention.HangfireDays, answer.Retention.TaskDays)
             .ShouldBe(((int)storage.JobExpirationTimeout.TotalDays, 30));
-        answer.Cleanups.Count.ShouldBe(5);
+        answer.Cleanups.Count.ShouldBe(6);
     }
 }

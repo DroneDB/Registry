@@ -25,6 +25,12 @@ public class DeleteUserDto
     /// Only used when Successor is specified.
     /// </summary>
     public ConflictResolutionStrategy ConflictResolution { get; set; } = ConflictResolutionStrategy.Rename;
+
+    /// <summary>
+    /// With an external sign-in service: delete the user and their data (or transfer it), as with local users, in place
+    /// of deactivating the user.
+    /// </summary>
+    public bool RemoveAccount { get; set; }
 }
 
 /// <summary>
@@ -36,6 +42,9 @@ public class DeleteUserResultDto
     /// The username of the deleted user.
     /// </summary>
     public string? UserName { get; set; }
+
+    /// <summary>True when the user was deleted, false when the user was only deactivated.</summary>
+    public bool AccountRemoved { get; set; }
 
     /// <summary>
     /// The username of the successor (if any).

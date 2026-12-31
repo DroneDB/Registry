@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.Email;
+using Registry.Web.Services.Email;
 
 namespace Registry.Web.Hosting;
 
@@ -32,6 +33,10 @@ internal sealed class OptionsFailures
     public static string Key(string name) => RegistryOptions.SectionName + ":" + name;
 
     public static bool AtLeastOneMinute(TimeSpan? value) => value is not { TotalMinutes: < 1 };
+
+    public static bool IsWebAddress(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) &&
+        (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps);
 }
 
 internal sealed class AuthTokenOptionsValidator : IValidateOptions<AuthTokenOptions>
@@ -68,6 +73,58 @@ internal sealed class IdentityProviderOptionsValidator : IValidateOptions<Identi
             .Check(!options.LdapEnabled || (!string.IsNullOrWhiteSpace(ldap!.SearchFilter) &&
                                             ldap.SearchFilter.Contains("{0}", StringComparison.Ordinal)),
                 $"{ldapKey}:SearchFilter must contain the '{{0}}' placeholder for the username")
+            .Check(!options.ExternalAuthSendsPlans || options.ExternalAuthEnabled,
+                $"{OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthSendsPlans))} requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthUrl))}")
+            .Check(string.IsNullOrWhiteSpace(options.ExternalAccountUrl) ||
+                   OptionsFailures.IsWebAddress(options.ExternalAccountUrl),
+                $"{OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAccountUrl))} is not valid (must be an absolute http or https URL)")
+            .Check(string.IsNullOrEmpty(options.ExternalAccountSecret) ||
+                   options.ExternalAccountSecret.Length >= IdentityProviderOptions.MinAccountSecretLength,
+                $"{OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAccountSecret))} is too short (at least {IdentityProviderOptions.MinAccountSecretLength} characters)")
+            .Result();
+    }
+}
+
+/// <summary>
+/// Invitations: they add members, with an external sign-in service they need its account service, and their e-mails need
+/// the public address for the link.
+/// </summary>
+internal sealed class AccountOptionsValidator : IValidateOptions<AccountOptions>
+{
+    private readonly IOptions<IdentityProviderOptions> _identity;
+    private readonly IOptions<SmtpSettings> _smtp;
+    private readonly IOptions<HttpHostOptions> _http;
+
+    public AccountOptionsValidator(IOptions<IdentityProviderOptions> identity, IOptions<SmtpSettings> smtp,
+        IOptions<HttpHostOptions> http)
+    {
+        _identity = identity;
+        _smtp = smtp;
+        _http = http;
+    }
+
+    public ValidateOptionsResult Validate(string? name, AccountOptions options)
+    {
+        if (!options.EnableInvitations)
+            return ValidateOptionsResult.Success;
+
+        var identity = _identity.Value;
+        var key = OptionsFailures.Key(nameof(AccountOptions.EnableInvitations));
+        var external = identity.ExternalAuthEnabled;
+
+        return new OptionsFailures()
+            .Check(options.EnableOrganizationMemberManagement,
+                $"{key} requires {OptionsFailures.Key(nameof(AccountOptions.EnableOrganizationMemberManagement))}")
+            .Check(!external || !string.IsNullOrWhiteSpace(identity.ExternalAccountUrl),
+                $"{key} with an external sign-in service requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAccountUrl))}")
+            .Check(!external || !string.IsNullOrWhiteSpace(identity.ExternalAccountSecret),
+                $"{key} with an external sign-in service requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAccountSecret))}")
+            .Check(!external || identity.ExternalAuthAcceptsEmail,
+                $"{key} with an external sign-in service requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthAcceptsEmail))}")
+            // Without it no invitation could be sent: the Host header of a request can be forged, so it makes no link
+            .Check(!_smtp.Value.Enabled || EmailLinks.WebUrl(_http.Value.ExternalUrlOverride) != null,
+                $"{key} with e-mail ({OptionsFailures.Key("Smtp")}:{nameof(SmtpSettings.Enabled)}) requires {OptionsFailures.Key(nameof(HttpHostOptions.ExternalUrlOverride))}, " +
+                "the public http or https address that the links in the e-mails start with")
             .Result();
     }
 }
@@ -181,14 +238,39 @@ internal sealed class UpdateCheckOptionsValidator : IValidateOptions<UpdateCheck
         .Result();
 }
 
-/// <summary>The Hub options: the password reset link is a web address, as the login page opens it.</summary>
+/// <summary>The Hub options: the links the Hub opens are web addresses.</summary>
 internal sealed class HubOptionsValidator : IValidateOptions<HubOptions>
 {
-    public ValidateOptionsResult Validate(string? name, HubOptions options) => new OptionsFailures()
-        .Check(options.PasswordResetUrl is null ||
-               (Uri.TryCreate(options.PasswordResetUrl, UriKind.Absolute, out var url) &&
-                (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps)),
-            $"{OptionsFailures.Key("HubOptions")}:{nameof(HubOptions.PasswordResetUrl)} is not valid (must be an absolute http or https URL)")
+    public ValidateOptionsResult Validate(string? name, HubOptions options)
+    {
+        var failures = new OptionsFailures();
+        foreach (var (key, value) in new[]
+                 {
+                     (nameof(HubOptions.PasswordResetUrl), options.PasswordResetUrl),
+                     (nameof(HubOptions.PrivacyUrl), options.PrivacyUrl),
+                     (nameof(HubOptions.TermsUrl), options.TermsUrl),
+                     (nameof(HubOptions.AbuseUrl), options.AbuseUrl),
+                     (nameof(HubOptions.PlansUrl), options.PlansUrl)
+                 })
+            failures.Check(value is null || OptionsFailures.IsWebAddress(value),
+                $"{OptionsFailures.Key("HubOptions")}:{key} is not valid (must be an absolute http or https URL)");
+
+        return failures.Result();
+    }
+}
+
+/// <summary>The sites: the base domain is a domain name alone, and no reserved name is blank.</summary>
+internal sealed class SiteOptionsValidator : IValidateOptions<SiteOptions>
+{
+    private static string Key(string name) => $"{OptionsFailures.Key("Sites")}:{name}";
+
+    public ValidateOptionsResult Validate(string? name, SiteOptions options) => new OptionsFailures()
+        .Check(string.IsNullOrWhiteSpace(options.BaseDomain) ||
+               Uri.CheckHostName(options.BaseDomain) == UriHostNameType.Dns && options.BaseDomain.Contains('.'),
+            $"{Key(nameof(SiteOptions.BaseDomain))} is not valid (must be a domain name, such as example.com, without " +
+            "scheme, port or path)")
+        .Check(options.ReservedNames?.All(entry => !string.IsNullOrWhiteSpace(entry)) != false,
+            $"{Key(nameof(SiteOptions.ReservedNames))} has a blank entry")
         .Result();
 }
 

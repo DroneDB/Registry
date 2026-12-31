@@ -119,6 +119,11 @@ public class DatasetSlugRepairTest : TestBase
         context.OrganizationsUsers.Select(u => new { u.OrganizationSlug, u.UserId, u.Permissions }).ToArray()
             .ShouldBe([new { OrganizationSlug = "thomas-knig-aerial-data", UserId = "member", Permissions = OrganizationPermissions.ReadOnly }]);
 
+        // Its invitations and its part of the account log are still its own
+        context.OrganizationInvitations.Select(i => i.OrganizationSlug).ToArray()
+            .ShouldBe(["thomas-knig-aerial-data"]);
+        context.AccountActivities.Select(a => a.OrganizationSlug).ToArray().ShouldBe(["thomas-knig-aerial-data"]);
+
         var job = context.JobIndices.Single(j => j.JobId == "done-job");
         (job.OrgSlug, job.DsSlug).ShouldBe(("thomas-knig-aerial-data", "jane-eric"));
 
@@ -517,6 +522,16 @@ public class DatasetSlugRepairTest : TestBase
         });
         context.OrganizationProcessingNodes.AddRange(Node("o_badorgnodeaaaaaa", BadOrg, "Studio box"),
             Node("o_badorgnodebbbbbb", BadOrg, "Cloud"), Node("o_goodorgnodecccccc", GoodOrg, "Studio box"));
+        context.OrganizationInvitations.Add(new OrganizationInvitation
+        {
+            Id = Guid.NewGuid(), OrganizationSlug = BadOrg, Email = "new@example.com", TokenHash = "hash",
+            InvitedBy = "owner", CreatedAtUtc = DateTime.UtcNow, ExpiresAtUtc = DateTime.UtcNow.AddDays(7)
+        });
+        context.AccountActivities.Add(new AccountActivity
+        {
+            OwnerId = "owner", OrganizationSlug = BadOrg, AtUtc = DateTime.UtcNow, ActorName = "owner",
+            Action = "member.added", Target = "member"
+        });
         context.SaveChanges();
 
         var dsFolder = Path.Combine(_datasetsPath, BadOrg, _badOrgDsRef.ToString());

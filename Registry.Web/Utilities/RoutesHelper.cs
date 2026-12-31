@@ -38,10 +38,12 @@ public static class RoutesHelper
     public const string PushRadix = "push";
     public const string MetaRadix = "meta";
     public const string StacRadix = "stac";
+    public const string TeamRadix = "team";
+    public const string InvitationsRadix = "invitations";
 
     /// <summary>The first segments of the API's routes (the ones the Hub's own pages never use).</summary>
     public static readonly string[] ApiRadices =
-        [OrganizationsRadix, UsersRadix, SystemRadix, ShareRadix, StacRadix];
+        [OrganizationsRadix, UsersRadix, SystemRadix, ShareRadix, StacRadix, TeamRadix, InvitationsRadix];
 
     /// <summary>
     /// Whether <paramref name="path"/> is in the API (its first segment is one of <see cref="ApiRadices"/>): a request

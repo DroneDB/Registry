@@ -228,7 +228,7 @@ public sealed class JobsConsoleHttpTests : IDisposable
     public async Task TheRecurringJobsTheServersAndTheStorage_AreListed()
     {
         var recurring = (await OkAsync("/sys/jobs/recurring")).AsArray();
-        recurring.Count.ShouldBe(12);
+        recurring.Count.ShouldBe(13);
         recurring.ShouldAllBe(job => job!["status"]!.GetValue<string>() == "enabled");
 
         var servers = await OkAsync("/sys/jobs/servers");
@@ -244,6 +244,6 @@ public sealed class JobsConsoleHttpTests : IDisposable
         storage["stateCounts"]!.AsArray().Select(c => c!["state"]!.GetValue<string>()).ShouldContain("Failed");
         storage["retention"]!["hangfireDays"].ShouldBeNull();
         storage["retention"]!["taskDays"]!.GetValue<int>().ShouldBe(60);
-        storage["cleanups"]!.AsArray().Count.ShouldBe(5);
+        storage["cleanups"]!.AsArray().Count.ShouldBe(6);
     }
 }

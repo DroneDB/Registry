@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Registry.Ports;
 using Registry.Web.Data;
 using Registry.Web.Data.Models;
+using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
@@ -24,7 +25,11 @@ namespace Registry.Web.Services.Stac;
 /// </summary>
 public sealed class StacCatalog
 {
-    private static readonly RecordCacheOptions ListingCache = RecordCacheOptions.For(TimeSpan.FromMinutes(5));
+    // A listing is made from the plans and the members as stored (ListedDatasetsAsync), and kept only as long as the
+    // access information of a user may be old: a change made on another host, whose invalidation does not reach this
+    // one when the hosts share no cache, is seen within that time
+    private static readonly RecordCacheOptions ListingCache =
+        RecordCacheOptions.For(UserAuthSnapshotCache.DefaultExpiration);
 
     private readonly RegistryContext _context;
     private readonly IAuthManager _authManager;
@@ -56,10 +61,13 @@ public sealed class StacCatalog
         DatasetsWhereAsync(_authManager.CanListDataset, ct);
 
     /// <summary>
-    /// <see cref="ListedDatasetsAsync(CancellationToken)"/> for the user <paramref name="userId"/> (null: anonymous).
+    /// <see cref="ListedDatasetsAsync(CancellationToken)"/> for the user <paramref name="userId"/> (null: anonymous),
+    /// for a listing that is kept (<see cref="ListingAsync"/>): the accounts that decide it are read from the store.
     /// </summary>
     public Task<List<Dataset>> ListedDatasetsAsync(string? userId, CancellationToken ct = default) =>
-        DatasetsWhereAsync(ds => _authManager.CanListDataset(ds, userId), ct);
+        DatasetsWhereAsync(ds => _authManager.CanListDataset(ds, userId), ct,
+            datasets => _authManager.ReadAccountsNowAsync(datasets.Select(ds => ds.Organization.OwnerId).Append(userId)
+                .OfType<string>().Distinct().ToList()));
 
     /// <summary>
     /// The datasets the current caller can read, in the order of
@@ -69,13 +77,17 @@ public sealed class StacCatalog
     public Task<List<Dataset>> ReadableDatasetsAsync(CancellationToken ct = default) =>
         DatasetsWhereAsync(ds => _authManager.RequestAccess(ds, PermissionMatrix.DatasetRead), ct);
 
-    private async Task<List<Dataset>> DatasetsWhereAsync(Func<Dataset, Task<bool>> shown, CancellationToken ct)
+    private async Task<List<Dataset>> DatasetsWhereAsync(Func<Dataset, Task<bool>> shown, CancellationToken ct,
+        Func<IReadOnlyList<Dataset>, Task>? prepare = null)
     {
         var datasets = await _context.Datasets
             .AsNoTrackingWithIdentityResolution()
             .Include(ds => ds.Organization).ThenInclude(org => org.Users)
             .OrderBy(ds => ds.Id)
             .ToListAsync(ct);
+
+        if (prepare != null)
+            await prepare(datasets);
 
         var result = new List<Dataset>(datasets.Count);
         foreach (var ds in datasets)

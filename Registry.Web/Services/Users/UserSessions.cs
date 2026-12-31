@@ -3,18 +3,17 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models;
-using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Users;
 
-/// <summary>Sign-in: the credentials or the external token are checked by the login provider, the user is provisioned on a first login, a deactivated user is refused, a JWT is issued.</summary>
+/// <summary>Sign-in: the credentials or the external token are checked by the login provider, an account without a plan and without a team is refused, the user is provisioned on a first login, a deactivated user is refused, a JWT is issued.</summary>
 public interface IUserSessions
 {
     /// <summary>
@@ -38,17 +37,17 @@ public sealed class UserSessions : IUserSessions
     private readonly UserProvisioning _provisioning;
     private readonly JwtTokenIssuer _tokens;
     private readonly IAuthManager _authManager;
-    private readonly IdentityProviderOptions _identity;
     private readonly ILogger<UserSessions> _logger;
+    private readonly UserPlans _plans;
 
-    public UserSessions(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, JwtTokenIssuer tokens, IAuthManager authManager, IOptions<IdentityProviderOptions> identity, ILogger<UserSessions> logger)
+    public UserSessions(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, JwtTokenIssuer tokens, IAuthManager authManager, UserPlans plans, ILogger<UserSessions> logger)
     {
+        _plans = plans;
         _loginManager = loginManager;
         _userManager = userManager;
         _provisioning = provisioning;
         _tokens = tokens;
         _authManager = authManager;
-        _identity = identity.Value;
         _logger = logger;
     }
 
@@ -62,15 +61,12 @@ public sealed class UserSessions : IUserSessions
         if (!res.Success)
             return null;
 
-        return await SignInAsync(await PasswordSignInNameAsync(userName, res), res, password);
+        return await SignInAsync(await _provisioning.PasswordSignInNameAsync(userName, res), res, password);
     }
 
     public async Task<AuthenticateResponse?> Authenticate(string token)
     {
-        // Internal auth does not support token auth
-        if (_identity.ExternalAuthUrl == null)
-            return null;
-
+        // The local accounts and a directory refuse every token themselves
         var res = await _loginManager.CheckAccess(token);
 
         // A provider that accepts the token but names no user cannot sign anyone in
@@ -80,41 +76,24 @@ public sealed class UserSessions : IUserSessions
         return await SignInAsync(res.UserName, res);
     }
 
-    /// <summary>The name of the user of an accepted password sign-in.</summary>
-    private async Task<string> PasswordSignInNameAsync(string typedName, LoginResultDto res)
-    {
-        // A match by e-mail always comes with the user name of the provider: the typed name is an address
-        if (res.MatchedByEmail)
-            return res.UserName!;
-
-        // The typed name is kept only for the user of exactly that name, letter case included. An external website can
-        // delete the characters it does not store, capitals included: the owner of its account "ike1" types "Mike1" and
-        // is accepted as ike1, and a lookup that ignores case would open the user "mike1" of somebody else
-        var typed = await _userManager.FindByNameAsync(typedName);
-        if (string.Equals(typed?.UserName, typedName, StringComparison.Ordinal))
-            return typedName;
-
-        return string.IsNullOrWhiteSpace(res.UserName) ? typedName : res.UserName;
-    }
-
     /// <summary>
-    /// The session of the user <paramref name="userName"/> the provider has accepted: the user is created on a first
-    /// login, refused when deactivated, and takes the profile the provider sends.
+    /// The session of the user <paramref name="userName"/> the provider has accepted: refused when the answer says that
+    /// the account has no plan and it is in no team, created on a first login, refused when deactivated, and then it
+    /// takes the profile the provider sends.
     /// </summary>
     /// <param name="password">The password of a password sign-in; null for a token.</param>
     private async Task<AuthenticateResponse?> SignInAsync(string userName, LoginResultDto res, string? password = null)
     {
-        // Create user if not exists because login manager has greenlit us.
-        // For external providers (LDAP, Remote) store a random internal password that is never
-        // used for authentication - the provider handles all credential verification.
         var user = await _userManager.FindByNameAsync(userName);
-        if (user == null)
-        {
-            var localPassword = password != null && Caps.SupportsPasswordChange
-                ? password
-                : _provisioning.ExternalUserPassword();
-            user = await _provisioning.CreateAsync(new User { UserName = userName }, localPassword);
-        }
+
+        // The answer of the provider decides before a user is created or changed
+        var plan = _plans.Received(userName, res.Metadata);
+        if (plan.State == PlanState.None)
+            await _plans.EnsureMaySignInWithoutPlanAsync(user, res.Metadata);
+
+        // Create user if not exists because login manager has greenlit us.
+        user ??= await _provisioning.CreateFromSignInAsync(new User { UserName = userName }, password, Caps,
+            ownOrganization: plan.State != PlanState.None);
 
         // Deny access to deactivated accounts. External providers (LDAP/Remote) authorize the bind
         // even after a user is deactivated locally, so this guard - placed before SyncRoles, which
@@ -125,10 +104,14 @@ public sealed class UserSessions : IUserSessions
             return null;
         }
 
-        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally);
+        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally, res.AskedAt);
+
+        // A user who has a plan has an own organization. The stored plan can be newer than the one of the answer
+        if (AccountPlan.Stored(user.Metadata).State == PlanState.Active)
+            await _plans.EnsureOwnOrganizationAsync(user);
 
         // Authentication successful so generate jwt token
-        return await IssueSessionAsync(user);
+        return await _tokens.SessionAsync(user);
     }
 
     public async Task<AuthenticateResponse> Refresh()
@@ -138,12 +121,6 @@ public sealed class UserSessions : IUserSessions
         if (user == null || !await _authManager.CanRefreshToken(user))
             throw new UnauthorizedException("User cannot refresh token");
 
-        return await IssueSessionAsync(user);
-    }
-
-    private async Task<AuthenticateResponse> IssueSessionAsync(User user)
-    {
-        var tokenDescriptor = await _tokens.IssueAsync(user);
-        return new AuthenticateResponse(user.RequiredUserName(), tokenDescriptor.Token, tokenDescriptor.ExpiresOn);
+        return await _tokens.SessionAsync(user);
     }
 }

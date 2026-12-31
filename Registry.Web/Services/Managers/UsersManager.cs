@@ -111,8 +111,9 @@ public class UsersManager
     /// <param name="userName">The username of the user to delete.</param>
     /// <param name="successor">The username of the successor to transfer data to. If null, all data is deleted.</param>
     /// <param name="conflictResolution">How to handle conflicts when transferring datasets.</param>
+    /// <param name="removeAccount">With an external sign-in service, delete the user in place of deactivating them.</param>
     /// <returns>Result of the deletion operation.</returns>
     public Task<DeleteUserResultDto> DeleteUser(string userName, string? successor = null,
-        ConflictResolutionStrategy conflictResolution = ConflictResolutionStrategy.Rename) =>
-        _deletion.DeleteUser(userName, successor, conflictResolution);
+        ConflictResolutionStrategy conflictResolution = ConflictResolutionStrategy.Rename, bool removeAccount = false) =>
+        _deletion.DeleteUser(userName, successor, conflictResolution, removeAccount);
 }

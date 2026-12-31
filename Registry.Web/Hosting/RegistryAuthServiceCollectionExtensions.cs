@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -18,6 +19,7 @@ using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.ShareLinks;
+using Registry.Web.Services.Teams;
 using Registry.Web.Utilities;
 using Registry.Web.Utilities.Auth;
 using Serilog.Core;
@@ -108,9 +110,35 @@ public static class RegistryAuthServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Scoped<Services.Builds.IBuildRequester, Services.Builds.CurrentUserBuildRequester>());
         services.AddScoped<IDatasetAccessResolver, DatasetAccessResolver>();
         services.AddScoped<OrganizationMembershipService>();
+        services.AddScoped<TeamSeats>();
+        services.AddScoped<AccountActivityLog>();
+        services.AddScoped<TeamPeople>();
+        AddInvitations(services);
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();
 
         return services;
+    }
+
+    // The invitations: their management, their e-mails and their acceptance
+    private static void AddInvitations(IServiceCollection services)
+    {
+        services.AddScoped<RequiresInvitationsFilter>();
+        services.AddScoped<InvitationRights>();
+        services.AddScoped<TeamInvitations>();
+        services.AddScoped<InvitationMailer>();
+        services.AddScoped<InvitationLookup>();
+        services.AddScoped<InvitedAccounts>();
+        services.AddScoped<InvitationSignIn>();
+        services.AddScoped<InvitationChecks>();
+        services.AddScoped<InvitedUsers>();
+        services.AddScoped<InvitationMemberships>();
+        services.AddScoped<InvitationJoin>();
+        services.AddScoped<InvitationAcceptance>();
+        services.AddScoped<OwnedOpenData>();
+        // No redirect is followed: the form would take the secret and the password to another address
+        services.AddHttpClient<IAccountService, WebsiteAccountService>(
+                client => client.Timeout = WebsiteAccountService.Timeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
     }
 
     // The share links: their sessions (which the access rules ask), their management and their opening

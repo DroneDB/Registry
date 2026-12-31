@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Linq;
 using System.Security.Claims;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -132,6 +133,12 @@ public class AuthManager : IAuthManager
         return await _access.Resource.IsUserDeactivated(userId);
     }
 
+    public async Task<bool> IsCurrentUserGuest()
+    {
+        var userId = await _currentUserIdLazy.Value;
+        return userId != null && (await _snapshots.GetAsync(userId)).IsGuest;
+    }
+
     public Task<bool> IsOwnerActive(string? ownerId) => _access.Organization.IsOwnerActive(ownerId);
 
     public async Task<bool> CanListOrganizations(User? user)
@@ -143,7 +150,8 @@ public class AuthManager : IAuthManager
     public async Task<bool> CanRefreshToken(User? user)
     {
         // Read the identity store, not the snapshot: a refresh extends the token's life
-        return user != null && !await _usersManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName);
+        return user != null && !await _usersManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName) &&
+               await _access.Resource.MayStaySignedIn(user.Id);
     }
 
     private async Task<bool> RequestAccessById<T>(T obj, AccessType access, string? userId) where T : IRequestAccess
@@ -201,6 +209,8 @@ public class AuthManager : IAuthManager
 
     public Task<bool> CanListDataset(Dataset dataset, string? userId) =>
         _access.Dataset.CanListDataset(dataset, userId);
+
+    public Task ReadAccountsNowAsync(IReadOnlyCollection<string> userIds) => _snapshots.ReadNowAsync(userIds);
 
     public Task<bool> IsReadableAnonymously(Dataset dataset) =>
         _access.Dataset.CanAccessDataset(dataset, Capability.Read, userId: null);

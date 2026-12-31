@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Exceptions;
@@ -15,6 +16,11 @@ public sealed class DatasetBusyException : ConflictException
         TaskId = taskId;
         // The same request is refused again until the task ends: the client waits for the task, not for a retry
         NoRetry = true;
+        ProblemMembers = new Dictionary<string, object?>
+        {
+            [ApiErrorResponder.DatasetBusyMember] = kind,
+            [ApiErrorResponder.TaskIdMember] = taskId
+        };
     }
 
     /// <summary>What the task does to the dataset: <c>importing</c> or <c>rescanning</c>.</summary>

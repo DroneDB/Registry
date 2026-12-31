@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Objects;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -27,10 +28,15 @@ public sealed class UserRoles
     private readonly RoleManager<IdentityRole> _roleManager;
     private readonly UserProvisioning _provisioning;
     private readonly IAuthManager _authManager;
+    private readonly IDatasetListingInvalidator _listings;
+    private readonly UserMetadataWriter _metadata;
 
     public UserRoles(ILoginManager loginManager, UserManager<User> userManager, RoleManager<IdentityRole> roleManager,
-        UserProvisioning provisioning, IAuthManager authManager)
+        UserProvisioning provisioning, IAuthManager authManager, IDatasetListingInvalidator listings,
+        UserMetadataWriter metadata)
     {
+        _metadata = metadata;
+        _listings = listings;
         _loginManager = loginManager;
         _userManager = userManager;
         _roleManager = roleManager;
@@ -162,6 +168,10 @@ public sealed class UserRoles
 
         var wanted = Assignable(roles);
 
+        // Identity writes the whole row of the user with each change of a role: without the lock, a plan or a quota
+        // stored since the user was read would be lost
+        using var writes = await _metadata.LockAsync(user);
+
         var current = (await _userManager.GetRolesAsync(user)).Where(r => !SystemRoles.IsDeactivated(r)).ToList();
         var removed = current.Where(r => !wanted.Contains(r, StringComparer.OrdinalIgnoreCase)).ToArray();
         var added = wanted.Where(r => !current.Contains(r, StringComparer.OrdinalIgnoreCase)).ToArray();
@@ -217,6 +227,9 @@ public sealed class UserRoles
     // Adds the role 'deactivated' (nothing when the user has it), with the lock of the administrators held
     private async Task Deactivate(User user, Func<Exception> lastActiveAdmin)
     {
+        // As for each change of a role: Identity writes the whole row of the user
+        using var writes = await _metadata.LockAsync(user);
+
         if (await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName))
             return;
 
@@ -237,6 +250,17 @@ public sealed class UserRoles
                 $"keep user '{user.UserName}' enabled");
             throw lastActiveAdmin();
         }
+
+        await _listings.AccessChangedAsync();
+    }
+
+    /// <summary>
+    /// Gives back the role <c>deactivated</c> to a user who was enabled by a step of something that then failed.
+    /// </summary>
+    public async Task DeactivateAgainAsync(User user)
+    {
+        using var adminState = await AdminState.AcquireAsync([AdminStateKey]);
+        await Deactivate(user, () => new ForbiddenException(LastActiveAdminMessage));
     }
 
     /// <summary>Enables a disabled user (removes the role <c>deactivated</c>); enabling an active user changes nothing.</summary>
@@ -245,11 +269,15 @@ public sealed class UserRoles
     {
         var user = await FindUser(userName);
 
+        // As for each change of a role: Identity writes the whole row of the user
+        using var writes = await _metadata.LockAsync(user);
+
         if (!await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName))
             return;
 
         CheckResult(await _userManager.RemoveFromRoleAsync(user, ApplicationDbContext.DeactivatedRoleName),
             $"enable user '{userName}'");
+        await _listings.AccessChangedAsync();
     }
 
     private async Task<User> FindUser(string userName)

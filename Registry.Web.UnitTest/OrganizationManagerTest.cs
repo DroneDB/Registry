@@ -9,6 +9,7 @@ using Registry.Web.Data;
 using Registry.Web.Identity.Models;
 using Registry.Web.Models.DTO;
 using Registry.Web.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -66,8 +67,7 @@ public class OrganizationManagerTest : TestBase
         // Initialize utils and manager
         _webUtils = TestPorts.All(_context, TestSettings.Options<AccountOptions>(_settingsOptions), TestSettings.Options<HttpHostOptions>(_settingsOptions), _httpContextAccessorMock.Object, TestCaches.Summaries(_ddbManagerMock.Object));
 
-        _organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_webUtils.Datasets, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _webUtils.Datasets, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(_context, _appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance), _ddbManagerMock.Object);
+        _organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(_webUtils.Datasets, _authManagerMock.Object, Mock.Of<IDdbManager>(), TestPaths.Policy), _context, _webUtils.Datasets, _datasetManagerMock.Object, _appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(_context, _appContext), _ddbManagerMock.Object);
     }
 
     [TearDown]

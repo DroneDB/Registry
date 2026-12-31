@@ -29,10 +29,13 @@ public sealed class OrganizationQueries
     private readonly ApplicationDbContext _appContext;
     private readonly IDdbManager _ddbManager;
     private readonly OrganizationLogoLinks _logos;
+    private readonly IUserAuthSnapshotProvider _accounts;
 
     public OrganizationQueries(IAuthManager authManager, IDatasetAccessResolver access, RegistryContext context,
-        ApplicationDbContext appContext, IDdbManager ddbManager, OrganizationLogoLinks logos)
+        ApplicationDbContext appContext, IDdbManager ddbManager, OrganizationLogoLinks logos,
+        IUserAuthSnapshotProvider accounts)
     {
+        _accounts = accounts;
         _authManager = authManager;
         _access = access;
         _context = context;
@@ -49,9 +52,11 @@ public sealed class OrganizationQueries
     /// the user's own list, the organizations it owns or belongs to (the Public ones of others are readable, but not
     /// its own: on a server with many of them they would bury the user's); otherwise every organization it can read,
     /// the Public ones too (all of them, for an administrator). A Public organization is listed to those who are not
-    /// its members while its owner is active, the rule that lets them read it. The dataset count and the last
+    /// its members while its owner has service, the rule that lets them read it. The dataset count and the last
     /// modified date are shown for the organizations the user owns, administers or belongs to; they are null for the
-    /// others (the datasets of an organization are not public knowledge).
+    /// others (the datasets of an organization are not public knowledge). An organization in which the plan lets
+    /// neither the ownership nor the membership of the user count (<see cref="AccountRules.PermissionsAsync"/>) is not
+    /// the user's: it is listed only when it is a Public one the user can read.
     /// </summary>
     public async Task<IEnumerable<OrganizationDto>> List(bool ownedOnly = false, CancellationToken ct = default)
     {
@@ -86,7 +91,6 @@ public sealed class OrganizationQueries
                 org.Name,
                 org.IsPublic,
                 Owner = org.OwnerId,
-                IsOwnerOrAdmin = isAdmin || org.OwnerId == currentUser.Id,
                 MemberPermission = org.Users.Where(u => u.UserId == currentUser.Id)
                     .Select(u => (OrganizationPermissions?)u.Permissions)
                     .FirstOrDefault()
@@ -94,13 +98,21 @@ public sealed class OrganizationQueries
 
         var rawOrganizations = await organizationsQuery.ToListAsync(ct);
 
-        // Listed only because it is Public: the user neither owns, administers nor belongs to it
+        // What the user is in each of them: null where they are a stranger
+        var standings = new Dictionary<string, OrganizationPermissions?>(StringComparer.Ordinal);
+        foreach (var org in rawOrganizations)
+            standings[org.Slug] = isAdmin
+                ? OrganizationPermissions.Admin
+                : await _accounts.PermissionsAsync(org.Owner, currentUser.Id, org.MemberPermission);
+
+        // A stranger sees only the Public organizations, never in the list of their own
+        rawOrganizations.RemoveAll(org => standings[org.Slug] == null && (ownedOnly || !org.IsPublic));
         await RemoveUnreadablePublicAsync(rawOrganizations,
-            org => org.IsPublic && !org.IsOwnerOrAdmin && org.MemberPermission == null, org => org.Owner);
+            org => standings[org.Slug] == null, org => org.Owner);
 
         // Only for the organizations the user owns, administers or belongs to
         var memberSlugs = rawOrganizations
-            .Where(org => org.IsOwnerOrAdmin || org.MemberPermission != null)
+            .Where(org => standings[org.Slug] != null)
             .Select(org => org.Slug)
             .ToHashSet(StringComparer.Ordinal);
         var activity = await LoadActivityAsync(
@@ -109,9 +121,7 @@ public sealed class OrganizationQueries
 
         var organizations = rawOrganizations.Select(org =>
         {
-            var effectivePermission = org.IsOwnerOrAdmin
-                ? OrganizationPermissions.Admin
-                : org.MemberPermission;
+            var effectivePermission = standings[org.Slug];
 
             var dto = new OrganizationDto
             {
@@ -142,7 +152,7 @@ public sealed class OrganizationQueries
 
     /// <summary>
     /// The public organizations (open to anonymous callers), by name, without their dataset count and last modified
-    /// date: those anyone reads, the Public organizations whose owner is active.
+    /// date: those anyone reads, the Public organizations whose owner has service.
     /// </summary>
     public async Task<IEnumerable<OrganizationDto>> ListPublic(CancellationToken ct = default)
     {
@@ -179,7 +189,7 @@ public sealed class OrganizationQueries
     /// <summary>
     /// Removes from <paramref name="organizations"/> those listed only because they are Public
     /// (<paramref name="listedOnlyAsPublic"/>) that the caller cannot read: the rule of the access check, a Public
-    /// organization is read by those who are not its members while its owner is active. One look-up per owner, from the
+    /// organization is read by those who are not its members while its owner has service. One look-up per owner, from the
     /// cached authorization snapshots. The default <c>public</c> organization has no owner: like any organization the
     /// caller cannot read, it is not listed to those who are not its members (a server administrator reads it).
     /// </summary>
@@ -187,11 +197,11 @@ public sealed class OrganizationQueries
         Func<T, string?> ownerOf)
     {
         var listedAsPublic = organizations.Where(listedOnlyAsPublic).ToList();
-        var activeOwners = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var servedOwners = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var owner in listedAsPublic.Select(ownerOf).OfType<string>().Distinct(StringComparer.Ordinal))
-            activeOwners[owner] = await _authManager.IsOwnerActive(owner);
+            servedOwners[owner] = await _authManager.IsOwnerActive(owner);
         foreach (var org in listedAsPublic)
-            if (ownerOf(org) is not { } owner || !activeOwners[owner])
+            if (ownerOf(org) is not { } owner || !servedOwners[owner])
                 organizations.Remove(org);
     }
 
@@ -347,13 +357,9 @@ public sealed class OrganizationQueries
         var currentUser = await _authManager.GetCurrentUser();
         if (currentUser != null)
         {
-            OrganizationPermissions? effectivePermission = null;
+            OrganizationPermissions? effectivePermission;
 
             if (await _authManager.IsUserAdmin())
-            {
-                effectivePermission = OrganizationPermissions.Admin;
-            }
-            else if (org.OwnerId == currentUser.Id)
             {
                 effectivePermission = OrganizationPermissions.Admin;
             }
@@ -364,7 +370,8 @@ public sealed class OrganizationQueries
                     await _context.Entry(org).Collection(o => o.Users).LoadAsync(ct);
 
                 var orgUser = org.Users?.FirstOrDefault(u => u.UserId == currentUser.Id);
-                effectivePermission = orgUser?.Permissions;
+                effectivePermission =
+                    await _accounts.PermissionsAsync(org.OwnerId, currentUser.Id, orgUser?.Permissions);
             }
 
             if (effectivePermission != null)

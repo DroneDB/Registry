@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Registry.Web.Data.Models;
+using Registry.Web.Services.Caching;
 using Registry.Web.Services.Ports;
 
 namespace Registry.Web.Services.Adapters;
@@ -16,12 +17,16 @@ namespace Registry.Web.Services.Adapters;
 /// organization row a <c>SaveChanges</c> modifies or deletes, and of every organization whose members
 /// it adds, changes or removes: one hook for every EF write, so no
 /// caller has to remember to invalidate. The lookups are dropped before the save and again after
-/// it, so a lookup that loads the old row while the save commits cannot keep it.
+/// it, so a lookup that loads the old row while the save commits cannot keep it. A save that changes the members or
+/// the owner of an organization changes who is listed what, so it also renews the dataset listings after it.
 /// </summary>
-public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups) : SaveChangesInterceptor
+public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups, CacheGenerations generations)
+    : SaveChangesInterceptor
 {
-    // Organization slugs touched by the save in progress, per context (the interceptor is shared)
-    private readonly ConditionalWeakTable<DbContext, HashSet<string>> _saving = new();
+    // What the save in progress touches, per context (the interceptor is shared)
+    private readonly ConditionalWeakTable<DbContext, Touched> _saving = new();
+
+    private sealed record Touched(HashSet<string> Organizations, bool Access);
 
     private const string All = "*";
 
@@ -40,15 +45,17 @@ public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups) : Save
 
     public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        AfterSave(eventData.Context);
+        if (AfterSave(eventData.Context))
+            RenewListingsAsync().GetAwaiter().GetResult();
         return result;
     }
 
-    public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
+    public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
         CancellationToken cancellationToken = default)
     {
-        AfterSave(eventData.Context);
-        return ValueTask.FromResult(result);
+        if (AfterSave(eventData.Context))
+            await RenewListingsAsync();
+        return result;
     }
 
     public override void SaveChangesFailed(DbContextErrorEventData eventData) => AfterSave(eventData.Context);
@@ -60,11 +67,14 @@ public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups) : Save
         return Task.CompletedTask;
     }
 
+    private Task RenewListingsAsync() => generations.RenewAsync(CacheCategories.StacGeneration);
+
     private void BeforeSave(DbContext? context)
     {
         if (context == null) return;
 
         var organizations = new HashSet<string>();
+        var access = false;
         foreach (var entry in context.ChangeTracker.Entries())
         {
             // Cached lookups carry the organization's members: a new member counts too
@@ -72,6 +82,7 @@ public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups) : Save
                 entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             {
                 organizations.Add(member.OrganizationSlug ?? member.Organization?.Slug ?? All);
+                access = true;
                 continue;
             }
 
@@ -83,6 +94,8 @@ public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups) : Save
                 case Organization org:
                     organizations.Add(OriginalSlug(entry) ?? org.Slug);
                     organizations.Add(org.Slug);
+                    access |= entry.State == EntityState.Modified &&
+                              entry.Property(nameof(Organization.OwnerId)).IsModified;
                     break;
                 case Dataset { Organization: not null } ds:
                     organizations.Add(ds.Organization.Slug);
@@ -96,14 +109,16 @@ public sealed class DatasetChangeInterceptor(IDatasetLookupCache lookups) : Save
 
         if (organizations.Count == 0) return;
         Invalidate(organizations);
-        _saving.AddOrUpdate(context, organizations);
+        _saving.AddOrUpdate(context, new Touched(organizations, access));
     }
 
-    private void AfterSave(DbContext? context)
+    // Whether the save changed who is listed what
+    private bool AfterSave(DbContext? context)
     {
-        if (context == null || !_saving.TryGetValue(context, out var organizations)) return;
+        if (context == null || !_saving.TryGetValue(context, out var touched)) return false;
         _saving.Remove(context);
-        Invalidate(organizations);
+        Invalidate(touched.Organizations);
+        return touched.Access;
     }
 
     private void Invalidate(HashSet<string> organizations)

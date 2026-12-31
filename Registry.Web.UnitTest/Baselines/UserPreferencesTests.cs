@@ -1055,14 +1055,15 @@ public sealed class UserPreferencesTests
             return user!;
         });
 
-        var provisioning = new UserProvisioning(manager, NewRoleManager(context), context,
+        var provisioning = new UserProvisioning(manager, NewRoleManager(context),
             new Mock<IPasswordPolicyValidator>().Object,
             new NewUserOrganization(TestSettings.Options<AccountOptions>(TestSettings.Mutable()),
-                new Mock<IOrganizationsManager>().Object), NullLogger<UserProvisioning>.Instance);
+                new Mock<IOrganizationsManager>().Object), TestAuth.MetadataWriter(context),
+            NullLogger<UserProvisioning>.Instance);
         var login = new Mock<ILoginManager>();
         login.Setup(l => l.Capabilities).Returns(AuthProviderCapabilities.Local);
-        var accounts = new UserAccounts(login.Object, manager, provisioning, auth.Object, context, null!,
-            NullLogger<UserAccounts>.Instance);
+        var accounts = new UserAccounts(login.Object, manager, provisioning, auth.Object, null!,
+            TestAuth.MetadataWriter(context), NullLogger<UserAccounts>.Instance);
 
         return new Request(new UserPreferences(auth.Object, context), manager, provisioning, accounts);
     }

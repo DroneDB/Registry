@@ -144,8 +144,7 @@ sealed class ShareManagerTest : TestBase
         var objectManager = objectServices.Manager;
 
         var datasetManager = DatasetsManagerFor(context, webUtils);
-        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(context, appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(context, appContext));
 
         var shareManager = TestShares.Manager(objectManager,
             datasetManager, organizationsManager, webUtils.Datasets, webUtils.Quota, _authManagerMock.Object,
@@ -244,8 +243,7 @@ sealed class ShareManagerTest : TestBase
         var objectManager = objectServices.Manager;
 
         var datasetManager = DatasetsManagerFor(context, webUtils);
-        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(context, appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(context, appContext));
 
         var shareManager = TestShares.Manager(objectManager,
             datasetManager, organizationsManager, webUtils.Datasets, webUtils.Quota, _authManagerMock.Object,
@@ -341,8 +339,7 @@ sealed class ShareManagerTest : TestBase
         var objectManager = objectServices.Manager;
 
         var datasetManager = DatasetsManagerFor(context, webUtils);
-        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(context, appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(context, appContext));
 
         var shareManager = TestShares.Manager(objectManager,
             datasetManager, organizationsManager, webUtils.Datasets, webUtils.Quota, _authManagerMock.Object,
@@ -473,8 +470,7 @@ sealed class ShareManagerTest : TestBase
         var objectManager = objectServices.Manager;
 
         var datasetManager = DatasetsManagerFor(context, webUtils);
-        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(context, appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(context, appContext));
 
         var shareManager = TestShares.Manager(objectManager,
             datasetManager, organizationsManager, webUtils.Datasets, webUtils.Quota, _authManagerMock.Object,
@@ -615,8 +611,7 @@ sealed class ShareManagerTest : TestBase
         var objectManager = objectServices.Manager;
 
         var datasetManager = DatasetsManagerFor(context, webUtils);
-        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(context, appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(context, appContext));
 
         var shareManager = TestShares.Manager(objectManager,
             datasetManager, organizationsManager, webUtils.Datasets, webUtils.Quota, _authManagerMock.Object,
@@ -740,8 +735,7 @@ sealed class ShareManagerTest : TestBase
         var objectManager = objectServices.Manager;
 
         var datasetManager = DatasetsManagerFor(context, webUtils);
-        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), new OrganizationMembershipService(context, appContext, new UpperInvariantLookupNormalizer(),
-                NullLogger<OrganizationMembershipService>.Instance));
+        var organizationsManager = TestOrganizations.Create(_authManagerMock.Object, new DatasetAccessResolver(webUtils.Datasets, _authManagerMock.Object, _ddbFactoryMock.Object, TestPaths.Policy), context, webUtils.Datasets, datasetManager, appContext, TestSettings.Options<AccountOptions>(_settingsOptions), TestOrganizations.Memberships(context, appContext));
 
         var shareManager = TestShares.Manager(objectManager,
             datasetManager, organizationsManager, webUtils.Datasets, webUtils.Quota, _authManagerMock.Object,

@@ -67,6 +67,8 @@ public sealed class AccountFeatures : IFeatureSection
     public Task FillAsync(FeaturesDto features)
     {
         features.OrganizationMemberManagement = _accounts.EnableOrganizationMemberManagement;
+        features.Invitations = _accounts.EnableInvitations;
+        features.AddMemberByName = _accounts.OnlyAdministratorsAddByName(_identity) ? "administrators" : "managers";
         // The active provider's capability: LDAP, Remote and any external provider report false
         features.UserManagement = _loginManager.Capabilities.SupportsLocalUserManagement;
         features.StorageLimiter = _accounts.EnableStorageLimiter;
@@ -81,6 +83,21 @@ public sealed class AccountFeatures : IFeatureSection
                 RequireNonAlphanumeric = policy.RequireNonAlphanumeric
             }
             : null;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Brands and sites.</summary>
+public sealed class SiteFeatures : IFeatureSection
+{
+    private readonly SiteOptions _sites;
+
+    public SiteFeatures(IOptions<SiteOptions> sites) => _sites = sites.Value;
+
+    public Task FillAsync(FeaturesDto features)
+    {
+        features.Branding = _sites.Enabled;
+        features.SiteDomain = _sites.Enabled && !string.IsNullOrWhiteSpace(_sites.BaseDomain) ? _sites.BaseDomain : null;
         return Task.CompletedTask;
     }
 }

@@ -100,7 +100,7 @@ public class IdentityUserDatasetAccessTests : IDisposable
 
     private Task<bool> CanRead(string userId, string dsSlug, bool withIdentity = true) =>
         new IdentityUserDatasetAccess(_registry.NewContext(), Mock.Of<IDdbManager>(), _cache.Object,
-                NullLogger<IdentityUserDatasetAccess>.Instance, withIdentity ? Identity() : null)
+                NullLogger<IdentityUserDatasetAccess>.Instance, TestAuth.Identity(), withIdentity ? Identity() : null)
             .CanReadAsync(userId, Org, dsSlug, CancellationToken.None);
 
     [TestCase("member", Private, true, TestName = "A member reads a private dataset")]
@@ -131,7 +131,7 @@ public class IdentityUserDatasetAccessTests : IDisposable
     // worker, D-031): the organization rules of the API, without a request
     private Task<bool> CanWriteOrganization(string userId, string orgSlug = Org, bool withIdentity = true) =>
         new IdentityUserDatasetAccess(_registry.NewContext(), Mock.Of<IDdbManager>(), _cache.Object,
-                NullLogger<IdentityUserDatasetAccess>.Instance, withIdentity ? Identity() : null)
+                NullLogger<IdentityUserDatasetAccess>.Instance, TestAuth.Identity(), withIdentity ? Identity() : null)
             .CanAccessOrganizationAsync(userId, orgSlug, AccessType.Write, CancellationToken.None);
 
     [TestCase("writer", true, TestName = "A member with write permission writes to the organization")]

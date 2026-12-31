@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -97,7 +98,7 @@ public class AuthSnapshotTests
             });
 
         return TestAuth.Manager(_users.Object, http.Object, Mock.Of<IDdbManager>(), new Mock<RegistryContext>().Object,
-            Mock.Of<ILogger<AuthManager>>(), _cache.Object, new UserAuthSnapshotProvider(_users.Object, _snapshots));
+            Mock.Of<ILogger<AuthManager>>(), _cache.Object, TestAuth.Snapshots(_users.Object, _snapshots));
     }
 
     private async Task<int> QueriesOf(Func<Task> request)
@@ -116,7 +117,7 @@ public class AuthSnapshotTests
             (await Request(_member).RequestAccess(_privateDataset, AccessType.Read)).ShouldBeTrue());
 
         TestContext.Out.WriteLine($"member/private/Read: first request {first}, second request {second} identity queries");
-        first.ShouldBe(3, "one user lookup and two role checks fill the snapshot");
+        first.ShouldBe(6, "one user lookup and two role checks fill a snapshot: the member's and the owner's");
         second.ShouldBe(0);
         (await Request(_member).RequestAccess(_privateDataset, AccessType.Write)).ShouldBeFalse();
     }
@@ -167,7 +168,7 @@ public class AuthSnapshotTests
             await request.IsOwnerOrAdmin(_privateDataset);
         });
 
-        queries.ShouldBe(3);
+        queries.ShouldBe(6, "the member and the owner");
     }
 
     [Test]
@@ -207,7 +208,7 @@ public class AuthSnapshotTests
 
         var second = await QueriesOf(() => Request(_member).RequestAccess(_privateDataset, AccessType.Read));
 
-        second.ShouldBe(3);
+        second.ShouldBe(6);
     }
 
     [Test]
@@ -370,7 +371,7 @@ public class AuthSnapshotTests
         var manager = new RegistryUserManager(store.Object, Microsoft.Extensions.Options.Options.Create(new IdentityOptions()),
             new PasswordHasher<User>(), [], [], new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(),
             null!, NullLogger<UserManager<User>>.Instance, _snapshots);
-        var provider = new UserAuthSnapshotProvider(manager, _snapshots);
+        var provider = TestAuth.Snapshots(manager, _snapshots);
         var admin = new UpperInvariantLookupNormalizer().NormalizeName(ApplicationDbContext.AdminRoleName);
         var deactivated = new UpperInvariantLookupNormalizer().NormalizeName(ApplicationDbContext.DeactivatedRoleName);
 
@@ -395,10 +396,85 @@ public class AuthSnapshotTests
         (await provider.GetAsync(_member.Id)).Exists.ShouldBeFalse();
     }
 
+    // ---- Plans ----
+
+    private const string Team = """{"active":true,"maxEditors":5,"maxViewers":50}""";
+    private const string Alone = """{"active":true,"maxEditors":1,"maxViewers":0}""";
+    private const string NoPlan = """{"active":false}""";
+
+    private AuthManager PlanRequest(User? current, bool sendsPlans, UserAuthSnapshotProvider? provider = null)
+    {
+        var http = new Mock<IHttpContextAccessor>();
+        http.Setup(h => h.HttpContext).Returns(new DefaultHttpContext
+        {
+            User = current == null
+                ? new ClaimsPrincipal(new ClaimsIdentity())
+                : new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, current.Id)]))
+        });
+
+        return TestAuth.Manager(_users.Object, http.Object, Mock.Of<IDdbManager>(), new Mock<RegistryContext>().Object,
+            Mock.Of<ILogger<AuthManager>>(), _cache.Object,
+            provider ?? TestAuth.Snapshots(_users.Object, _snapshots, sendsPlans));
+    }
+
+    private static void SetPlan(User user, string? plan)
+    {
+        using var document = plan == null ? null : JsonDocument.Parse(plan);
+        user.Metadata = document == null
+            ? []
+            : new Dictionary<string, object> { ["plan"] = PlainValue.From(document.RootElement)! };
+    }
+
+    // Whether the server takes plans, the plan of the owner; then whether the owner reads the private dataset, the member
+    // reads and writes it, and a visitor reads the public one
+    [TestCase(false, NoPlan, true, true, true, TestName = "No plans taken: a stored plan says nothing")]
+    [TestCase(true, Team, true, true, true, TestName = "A team")]
+    [TestCase(true, Alone, true, false, true, TestName = "No team: the membership does not count")]
+    [TestCase(true, NoPlan, false, false, false, TestName = "No plan: closed to everybody")]
+    [TestCase(true, null, true, false, true, TestName = "Unknown plan: service without a team")]
+    [TestCase(true, "[]", true, false, true, TestName = "A plan that is not an object: as unknown")]
+    public async Task ThePlanOfTheOwner_DecidesWhatTheOwnerAndTheMembershipOpen(bool sendsPlans, string? plan,
+        bool ownerReads, bool memberReads, bool visitorReads)
+    {
+        SetPlan(_owner, plan);
+        _org.Users.Single().Permissions = OrganizationPermissions.ReadWrite;
+
+        (await PlanRequest(_owner, sendsPlans).RequestAccess(_privateDataset, AccessType.Read)).ShouldBe(ownerReads);
+        (await PlanRequest(_member, sendsPlans).RequestAccess(_privateDataset, AccessType.Read)).ShouldBe(memberReads);
+        (await PlanRequest(_member, sendsPlans).RequestAccess(_privateDataset, AccessType.Write)).ShouldBe(memberReads);
+        (await PlanRequest(null, sendsPlans).RequestAccess(_publicDataset, AccessType.Read)).ShouldBe(visitorReads);
+        // The administrator of the server, and an organization without owner, are outside the plans
+        _roles.Add((_member.Id, ApplicationDbContext.AdminRoleName));
+        _snapshots.Invalidate(_member.Id);
+        (await PlanRequest(_member, sendsPlans).RequestAccess(_privateDataset, AccessType.Delete)).ShouldBeTrue();
+        _roles.Clear();
+        _snapshots.Invalidate(_member.Id);
+        _org.OwnerId = null;
+        (await PlanRequest(_member, sendsPlans).RequestAccess(_privateDataset, AccessType.Write)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task AWriteOfTheMetadata_IsSeenByTheNextCheck_AlsoOfTheSameRequest()
+    {
+        SetPlan(_owner, Team);
+        var provider = TestAuth.Snapshots(_users.Object, _snapshots, sendsPlans: true);
+        var request = PlanRequest(_member, sendsPlans: true, provider);
+        (await request.RequestAccess(_privateDataset, AccessType.Read)).ShouldBeTrue();
+
+        SetPlan(_owner, Alone);
+        (await request.RequestAccess(_privateDataset, AccessType.Read)).ShouldBeTrue("cached until invalidated");
+
+        using var database = TestDb.Create<ApplicationDbContext>();
+        await using var context = database.NewContext();
+        await TestAuth.MetadataWriter(context, _snapshots).SaveAsync(_owner, []);
+
+        (await request.RequestAccess(_privateDataset, AccessType.Read)).ShouldBeFalse();
+    }
+
     [Test]
     public async Task UserEnrichmentMiddleware_UsesTheSnapshot()
     {
-        var provider = new UserAuthSnapshotProvider(_users.Object, _snapshots);
+        var provider = TestAuth.Snapshots(_users.Object, _snapshots);
         await provider.GetAsync(_member.Id);
         var middleware = new UserEnrichmentMiddleware(provider);
         var context = new DefaultHttpContext

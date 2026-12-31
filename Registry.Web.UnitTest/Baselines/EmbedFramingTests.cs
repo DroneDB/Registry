@@ -106,6 +106,16 @@ public class EmbedFramingTests
     }
 
     [Test]
+    public async Task ThePageOfAnInvitation_IsNeverFramedNorIndexed_AndTellsNobodyItsAddress()
+    {
+        using var response = await _client.GetAsync("/invite/Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z?embed=1");
+
+        response.Headers.GetValues("X-Frame-Options").ShouldBe(["DENY"]);
+        response.Headers.GetValues("X-Robots-Tag").ShouldBe(["noindex"]);
+        response.Headers.GetValues("Referrer-Policy").ShouldBe(["no-referrer"]);
+    }
+
+    [Test]
     public async Task EmbedHasToBeOne()
     {
         var (frameOptions, csp) = await FramingHeadersAsync("/r/acme/site/views/9f3a?embed=0");

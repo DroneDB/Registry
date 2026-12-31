@@ -118,6 +118,21 @@ public class AppSettings
     /// </summary>
     public bool ExternalAuthAcceptsEmail { get; set; }
 
+    /// <summary>Whether the external authentication provider sends the plan of each account</summary>
+    public bool ExternalAuthSendsPlans { get; set; }
+
+    /// <summary>Address of the account service of the website</summary>
+    public string? ExternalAccountUrl { get; set; }
+
+    /// <summary>Secret shared with the account service</summary>
+    public string? ExternalAccountSecret { get; set; }
+
+    /// <summary>Invitations by e-mail</summary>
+    public bool EnableInvitations { get; set; }
+
+    /// <summary>Brands and sites</summary>
+    public SiteOptions? Sites { get; set; }
+
     /// <summary>
     /// LDAP/Active Directory authentication settings.
     /// Mutually exclusive with <see cref="ExternalAuthUrl"/>.

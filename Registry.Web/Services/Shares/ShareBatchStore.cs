@@ -18,7 +18,7 @@ using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Shares;
 
-/// <summary>The share batches: the running batch of a token (its owner or an administrator only), its readiness for a path, the batches of a dataset, a new batch, its end, its entries.</summary>
+/// <summary>The share batches: the running batch of a token (its owner or an administrator only, who may still write to the dataset), its readiness for a path, the batches of a dataset, a new batch, its end, its entries.</summary>
 public sealed class ShareBatchStore
 {
     private readonly RegistryContext _context;
@@ -53,7 +53,9 @@ public sealed class ShareBatchStore
         if (batch == null)
             throw new NotFoundException("Cannot find batch");
 
-        await _access.EnsureAccessAsync(batch.Dataset, PermissionMatrix.DatasetRead);
+        // The right to write, asked again at each use: it can be lost while the batch runs (a plan, a membership), and
+        // the right to read can stay (a public dataset)
+        await _access.EnsureAccessAsync(batch.Dataset, PermissionMatrix.EntryUpload);
 
         // A batch names its dataset by its token, not by the route the busy-dataset gate reads: every use of a running
         // batch (its info, uploads, commit and rollback) comes through here

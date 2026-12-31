@@ -2,8 +2,12 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Registry.Web.Identity;
+using Registry.Web.Models;
+using Registry.Web.Models.Configuration;
 using Registry.Web.Services.Ports;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Adapters;
 
@@ -16,9 +20,13 @@ public sealed class IdentityUserAuthSnapshots : IUserAuthSnapshotProvider
 {
     private readonly ApplicationDbContext _identity;
 
-    public IdentityUserAuthSnapshots(ApplicationDbContext identity)
+    // Read by a lookup, not by the constructor: a job class is made before it asks about anybody
+    private readonly IOptions<IdentityProviderOptions> _options;
+
+    public IdentityUserAuthSnapshots(ApplicationDbContext identity, IOptions<IdentityProviderOptions> options)
     {
         _identity = identity ?? throw new ArgumentNullException(nameof(identity));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     /// <inheritdoc />
@@ -31,10 +39,15 @@ public sealed class IdentityUserAuthSnapshots : IUserAuthSnapshotProvider
 
         var user = await _identity.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.UserName, u.SecurityStamp, IsAdmin = admins.Contains(u.Id), IsDeactivated = deactivated.Contains(u.Id) })
+            .Select(u => new { u.UserName, u.SecurityStamp, u.Metadata, IsAdmin = admins.Contains(u.Id), IsDeactivated = deactivated.Contains(u.Id) })
             .FirstOrDefaultAsync()
             .ConfigureAwait(false);
 
-        return user == null ? UserAuthSnapshot.Missing : new UserAuthSnapshot(true, user.UserName, user.IsAdmin, user.IsDeactivated, user.SecurityStamp);
+        return user == null
+            ? UserAuthSnapshot.Missing
+            : new UserAuthSnapshot(true, user.UserName, user.IsAdmin, user.IsDeactivated, user.SecurityStamp)
+            {
+                Plan = AccountPlan.InForce(user.Metadata, _options.Value.ExternalAuthSendsPlans)
+            };
     }
 }

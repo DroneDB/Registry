@@ -24,17 +24,17 @@ public sealed class UserAccounts
     private readonly UserManager<User> _userManager;
     private readonly UserProvisioning _provisioning;
     private readonly IAuthManager _authManager;
-    private readonly ApplicationDbContext _applicationDbContext;
     private readonly RegistryContext _registryContext;
     private readonly ILogger<UserAccounts> _logger;
+    private readonly UserMetadataWriter _metadata;
 
-    public UserAccounts(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, IAuthManager authManager, ApplicationDbContext applicationDbContext, RegistryContext registryContext, ILogger<UserAccounts> logger)
+    public UserAccounts(ILoginManager loginManager, UserManager<User> userManager, UserProvisioning provisioning, IAuthManager authManager, RegistryContext registryContext, UserMetadataWriter metadata, ILogger<UserAccounts> logger)
     {
+        _metadata = metadata;
         _loginManager = loginManager;
         _userManager = userManager;
         _provisioning = provisioning;
         _authManager = authManager;
-        _applicationDbContext = applicationDbContext;
         _registryContext = registryContext;
         _logger = logger;
     }
@@ -107,24 +107,24 @@ public sealed class UserAccounts
         if (user == null)
             throw new BadRequestException("User does not exist");
 
-        if (email != null)
-        {
-            // Checked only when it changes: an address stored before the rule does not block an edit of the roles
-            var wanted = email.Trim();
-            if (!string.Equals(wanted, user.Email?.Trim() ?? "", StringComparison.Ordinal))
-            {
-                // An omitted or unchanged address leaves the profile alone, so the roles can still be edited
-                if (Caps.ManagesProfileExternally)
-                    throw new ForbiddenException(
-                        "Profile data (email) is synchronised from the identity provider and cannot be modified locally.", noRetry: true);
+        if (email == null)
+            return;
 
-                user.Email = wanted.Length == 0 ? null : CheckedEmail(wanted);
-                user.NormalizedEmail = _userManager.NormalizeEmail(user.Email);
-            }
-        }
+        using var writes = await _metadata.LockAsync(user);
 
-        _applicationDbContext.Entry(user).State = EntityState.Modified;
-        await _applicationDbContext.SaveChangesAsync();
+        // Checked only when it changes: an address stored before the rule does not block an edit of the roles
+        var wanted = email.Trim();
+        if (string.Equals(wanted, user.Email?.Trim() ?? "", StringComparison.Ordinal))
+            return;
+
+        // An omitted or unchanged address leaves the profile alone, so the roles can still be edited
+        if (Caps.ManagesProfileExternally)
+            throw new ForbiddenException(
+                "Profile data (email) is synchronised from the identity provider and cannot be modified locally.", noRetry: true);
+
+        user.Email = wanted.Length == 0 ? null : CheckedEmail(wanted);
+        user.NormalizedEmail = _userManager.NormalizeEmail(user.Email);
+        await _metadata.SaveAsync(user, user.Metadata);
     }
 
     public async Task<Dictionary<string, object>> GetUserMeta(string? userName = null)
@@ -167,9 +167,12 @@ public sealed class UserAccounts
         // The roles of the metadata are applied: they cannot disable the user (D-043)
         await _provisioning.RefuseDeactivatedAsync(user, UserProvisioning.RequestedMetadataRoles(meta));
 
+        using var writes = await _metadata.LockAsync(user);
+
         // The given keys are merged into the metadata, which keeps its other keys (the storage quota is one key among
         // them, FR-ADM-16); a null value removes its key
-        var merged = new Dictionary<string, object>(user.Metadata);
+        var previous = user.Metadata;
+        var merged = new Dictionary<string, object>(previous);
         foreach (var (key, value) in meta)
         {
             if (value is null or JsonElement { ValueKind: JsonValueKind.Null })
@@ -185,7 +188,7 @@ public sealed class UserAccounts
         if (UserProvisioning.RequestedMetadataRoles(meta) != null)
             await _provisioning.SyncRolesAsync(user);
 
-        await _applicationDbContext.SaveChangesAsync();
+        await _metadata.SaveAsync(user, previous);
     }
 
     /// <summary>Why a storage quota that is not a whole number of MB, zero or more, is refused.</summary>

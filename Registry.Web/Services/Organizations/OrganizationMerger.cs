@@ -103,8 +103,8 @@ public sealed class OrganizationMerger
         }
 
         // The members of the source join the destination with their permissions (the source's members
-        // were never loaded here, so a merge used to drop every one of them)
-        await _memberships.CopyMembersAsync(sourceOrgSlug, destOrgSlug, currentUser, CancellationToken.None);
+        // were never loaded here, so a merge used to drop every one of them); so do its invitations
+        await _memberships.CopyPeopleAsync(sourceOrgSlug, destOrgSlug, currentUser, CancellationToken.None);
 
         // Delete source organization if requested and all datasets were moved successfully
         if (deleteSourceOrganization)

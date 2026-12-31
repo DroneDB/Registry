@@ -14,11 +14,18 @@ public class ResourceAccessControl : AccessControlBase
         : base(snapshots, context, logger) { }
 
     /// <summary>
-    /// Checks if a user has elevated privileges (admin or owner)
+    /// Checks if a user has elevated privileges (admin, or owner of an account with service)
     /// </summary>
     public async Task<bool> HasElevatedPrivileges(string? userId, string? ownerId)
     {
         if (userId == null) return false;
-        return ownerId == userId || await IsUserAdmin(userId);
+        return ownerId == userId && await Snapshots.HasServiceAsync(userId) || await IsUserAdmin(userId);
     }
+
+    /// <summary>
+    /// Whether a session of the user may be renewed: an account without a plan keeps one only while it is a member of
+    /// an organization whose owner has a team, as at sign-in.
+    /// </summary>
+    public async Task<bool> MayStaySignedIn(string userId) =>
+        !(await Snapshots.GetAsync(userId)).IsGuest || await Snapshots.IsTeamMemberAsync(Context, userId);
 }

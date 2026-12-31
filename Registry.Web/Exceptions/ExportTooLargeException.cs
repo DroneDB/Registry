@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Registry.Web.Utilities;
 
 namespace Registry.Web.Exceptions;
@@ -16,6 +17,11 @@ public sealed class ExportTooLargeException : BadRequestException
     {
         EstimatedBytes = estimatedBytes;
         LimitBytes = limitBytes;
+        ProblemMembers = new Dictionary<string, object?>
+        {
+            [ApiErrorResponder.EstimatedExportBytesMember] = estimatedBytes,
+            [ApiErrorResponder.ExportLimitBytesMember] = limitBytes
+        };
     }
 
     /// <summary>The estimated size of the export, in bytes.</summary>

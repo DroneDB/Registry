@@ -56,6 +56,7 @@ public sealed class DatasetVisibilityWorld : IDisposable
     public User NamedAnonymous { get; } = new() { Id = "named-anonymous-id", UserName = MagicStrings.AnonymousUserName };
 
     private readonly Mock<UserManager<User>> _users;
+    private readonly ApplicationDbContext _identity;
     private readonly IDistributedCache _store =
         new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
 
@@ -107,6 +108,15 @@ public sealed class DatasetVisibilityWorld : IDisposable
         _users.Setup(u => u.FindByIdAsync(It.IsAny<string>()))
             .ReturnsAsync((string id) => everyone.FirstOrDefault(u => u.Id == id));
         _users.Setup(u => u.IsInRoleAsync(Administrator, ApplicationDbContext.AdminRoleName)).ReturnsAsync(true);
+        // A listing that is kept reads its accounts in one query
+        _identity = TestDb.CreateContext<ApplicationDbContext>(context =>
+        {
+            context.Users.AddRange(everyone);
+            context.SaveChanges();
+        });
+        _users.Setup(u => u.Users).Returns(() => _identity.Users);
+        _users.Setup(u => u.GetUsersInRoleAsync(It.IsAny<string>())).ReturnsAsync((string role) =>
+            role == ApplicationDbContext.AdminRoleName ? [Administrator] : []);
     }
 
     // The index of a dataset: one STAC item, a photo, whose collection the answer names
@@ -132,7 +142,7 @@ public sealed class DatasetVisibilityWorld : IDisposable
         // Rules only: no snapshot reuse between checks
         return TestAuth.Manager(_users.Object, http.Object, DdbManager.Object, Context,
             NullLogger<AuthManager>.Instance, Cache.Object,
-            new UserAuthSnapshotProvider(_users.Object, new UserAuthSnapshotCache(new MemoryCache(new MemoryCacheOptions()), TimeSpan.Zero)));
+            TestAuth.Snapshots(_users.Object));
     }
 
     public DatasetAccessResolver Access(AuthManager auth) =>
@@ -163,5 +173,9 @@ public sealed class DatasetVisibilityWorld : IDisposable
             NullLogger<StacManager>.Instance));
     }
 
-    public void Dispose() => Context.Dispose();
+    public void Dispose()
+    {
+        Context.Dispose();
+        _identity.Dispose();
+    }
 }

@@ -29,7 +29,9 @@ public static class TestShares
             TestDatasets.Activity(context), NullLogger<ShareBatchStore>.Instance);
         var rollback = new ShareBatchRollback(context, access, store, datasetsManager, entries, ddbManager,
             NullLogger<ShareBatchRollback>.Instance);
-        var targets = new ShareTargets(context, datasets, organizations,
+        var ownOrganization = new ShareOwnOrganization(context, organizations, TestAuth.FullService(),
+            NullLogger<ShareOwnOrganization>.Instance);
+        var targets = new ShareTargets(datasets, ownOrganization,
             new ShareDatasetCreation(context, datasets, datasetsManager, names, NullLogger<ShareDatasetCreation>.Instance),
             rollback, access, NullLogger<ShareTargets>.Instance);
         return new ShareManager(store,
