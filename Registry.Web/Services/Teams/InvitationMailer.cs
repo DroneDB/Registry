@@ -20,8 +20,9 @@ namespace Registry.Web.Services.Teams;
 /// <param name="InvitedBy">User name of who invites.</param>
 /// <param name="Organizations">The organizations of the link and the level in each.</param>
 /// <param name="ExpiresAtUtc">When the link stops.</param>
+/// <param name="EmailId">The id of the e-mail in the log of the account; null where no e-mail goes out.</param>
 public sealed record InvitationLetter(string Email, string Token, string InvitedBy,
-    IReadOnlyList<InvitedOrganizationDto> Organizations, DateTime ExpiresAtUtc);
+    IReadOnlyList<InvitedOrganizationDto> Organizations, DateTime ExpiresAtUtc, string? EmailId);
 
 /// <summary>
 /// The links of invitations and their e-mails. An e-mail is sent at once and never through the job queue, which would

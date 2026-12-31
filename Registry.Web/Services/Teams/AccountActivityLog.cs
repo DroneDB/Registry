@@ -82,9 +82,7 @@ public sealed class AccountActivityLog
             Action = action,
             Target = target,
             OrganizationSlug = organizationSlug,
-            Details = oldValue == null && newValue == null && emailId == null
-                ? null
-                : ApiJson.Serialize(new ActivityDetails(oldValue, newValue, emailId))
+            Details = Json(new ActivityDetails(oldValue, newValue, emailId))
         });
     }
 
@@ -112,25 +110,48 @@ public sealed class AccountActivityLog
                                                         a.AtUtc >= organization.CreationDate), before, limit, ct);
 
     /// <summary>
-    /// The address of each invitation e-mail that the account of <paramref name="ownerId"/> sent or tried since
+    /// The address of each invitation e-mail that the account of <paramref name="ownerId"/> sent since
     /// <paramref name="sinceUtc"/>: once for each e-mail, whatever the number of its organizations.
     /// </summary>
     public async Task<List<string>> EmailsSinceAsync(string ownerId, DateTime sinceUtc, CancellationToken ct = default)
     {
-        var records = await _context.AccountActivities.AsNoTracking()
-            .Where(a => a.OwnerId == ownerId && a.AtUtc >= sinceUtc &&
-                        (a.Action == ActivityActions.InvitationSent || a.Action == ActivityActions.InvitationResent))
+        var records = await EmailRecords(ownerId, sinceUtc)
             .Select(a => new { a.Target, a.Details })
             .ToListAsync(ct);
 
         return records
-            .Select(r => (Address: r.Target,
-                Id: r.Details == null ? null : ApiJson.Deserialize<ActivityDetails>(r.Details)?.EmailId))
+            .Select(r => (Address: r.Target, Id: Details(r.Details)?.EmailId))
             .Where(email => email.Id != null)
             .DistinctBy(email => email.Id, StringComparer.Ordinal)
             .Select(email => email.Address)
             .ToList();
     }
+
+    /// <summary>
+    /// Takes the e-mails <paramref name="emailIds"/>, which did not go out, from what <see cref="EmailsSinceAsync"/>
+    /// tells: their records stay, without the e-mail. It runs to its end, as the records are stored already.
+    /// </summary>
+    public async Task UncountEmailsAsync(string ownerId, DateTime sinceUtc, IReadOnlySet<string> emailIds)
+    {
+        if (emailIds.Count == 0)
+            return;
+
+        foreach (var record in await EmailRecords(ownerId, sinceUtc).AsTracking().ToListAsync(CancellationToken.None))
+            if (Details(record.Details) is { EmailId: { } id } details && emailIds.Contains(id))
+                record.Details = Json(details with { EmailId = null });
+        await _context.SaveChangesAsync(CancellationToken.None);
+    }
+
+    private IQueryable<AccountActivity> EmailRecords(string ownerId, DateTime sinceUtc) =>
+        _context.AccountActivities.AsNoTracking()
+            .Where(a => a.OwnerId == ownerId && a.AtUtc >= sinceUtc &&
+                        (a.Action == ActivityActions.InvitationSent || a.Action == ActivityActions.InvitationResent));
+
+    private static ActivityDetails? Details(string? json) =>
+        json == null ? null : ApiJson.Deserialize<ActivityDetails>(json);
+
+    private static string? Json(ActivityDetails details) =>
+        details is { OldValue: null, NewValue: null, EmailId: null } ? null : ApiJson.Serialize(details);
 
     private static async Task<List<ActivityDto>> PageAsync(IQueryable<AccountActivity> records, long? before,
         int limit, CancellationToken ct)
@@ -143,7 +164,7 @@ public sealed class AccountActivityLog
 
         return page.Select(a =>
         {
-            var details = a.Details == null ? null : ApiJson.Deserialize<ActivityDetails>(a.Details);
+            var details = Details(a.Details);
             return new ActivityDto(a.Id, DateTime.SpecifyKind(a.AtUtc, DateTimeKind.Utc), a.ActorName, a.Action,
                 a.Target, a.OrganizationSlug, details?.OldValue, details?.NewValue);
         }).ToList();

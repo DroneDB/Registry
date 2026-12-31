@@ -135,13 +135,13 @@ public sealed class TeamInvitations
 
                 letters.Add(new InvitationLetter(address.Key, token, sender,
                     address.Select(p => new InvitedOrganizationDto(p.Organization.Name, p.Permissions)).ToList(),
-                    now + InvitationRules.Lifetime));
+                    now + InvitationRules.Lifetime, emailId));
             }
 
             await _context.SaveChangesAsync(ct);
         }
 
-        var sent = await DeliverAsync(letters);
+        var sent = await DeliverAsync(ownerId, letters);
 
         return new InvitationResultsDto(results.Select(r =>
         {
@@ -198,20 +198,21 @@ public sealed class TeamInvitations
             await EnsureEmailsLeftAsync(ownerId, [row.Email], ct);
 
             var token = InvitationRules.NewToken();
+            var emailId = NewEmailId();
             row.TokenHash = InvitationRules.TokenHash(token);
             row.SentAtUtc = SendingAt(now);
             row.SendCount++;
             row.ExpiresAtUtc = now + InvitationRules.Lifetime;
             _activity.Add(organization, actor, ActivityActions.InvitationResent, row.Email,
-                newValue: AccountActivityLog.Level(row.Permissions), emailId: NewEmailId());
+                newValue: AccountActivityLog.Level(row.Permissions), emailId: emailId);
             await _context.SaveChangesAsync(ct);
             _logger.LogInformation("Invitation {InvitationId} sent again by {UserName}", row.Id, actor);
 
             letter = new InvitationLetter(row.Email, token, row.InvitedBy,
-                [new InvitedOrganizationDto(organization.Name, row.Permissions)], row.ExpiresAtUtc);
+                [new InvitedOrganizationDto(organization.Name, row.Permissions)], row.ExpiresAtUtc, emailId);
         }
 
-        await DeliverAsync([letter]);
+        await DeliverAsync(ownerId, [letter]);
 
         var stored = await _context.OrganizationInvitations.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct)
                      ?? throw NotFound();
@@ -246,8 +247,9 @@ public sealed class TeamInvitations
     // is at work waits as after any e-mail; where no e-mail goes out nothing is ever sent
     private DateTime? SendingAt(DateTime now) => _mailer.SendsEmail ? now : null;
 
-    // The e-mails of rows that are stored. A row whose e-mail did not go out says so, if it still has that link
-    private async Task<bool[]> DeliverAsync(List<InvitationLetter> letters)
+    // The e-mails of rows that are stored. A row whose e-mail did not go out says so, if it still has that link, and the
+    // e-mail does not count for the limits
+    private async Task<bool[]> DeliverAsync(string ownerId, List<InvitationLetter> letters)
     {
         var sent = new bool[letters.Count];
         try
@@ -256,14 +258,17 @@ public sealed class TeamInvitations
         }
         finally
         {
-            var failed = letters.Where((_, i) => !sent[i])
-                .Select(l => InvitationRules.TokenHash(l.Token))
-                .ToList();
+            var failed = letters.Where((_, i) => !sent[i]).ToList();
             if (failed.Count > 0)
+            {
+                var hashes = failed.Select(l => InvitationRules.TokenHash(l.Token)).ToList();
                 await _context.OrganizationInvitations
-                    .Where(x => failed.Contains(x.TokenHash))
+                    .Where(x => hashes.Contains(x.TokenHash))
                     .ExecuteUpdateAsync(set => set.SetProperty(x => x.SentAtUtc, (DateTime?)null),
                         CancellationToken.None);
+                await _activity.UncountEmailsAsync(ownerId, Now - InvitationRules.EmailWindow,
+                    failed.Select(l => l.EmailId).OfType<string>().ToHashSet(StringComparer.Ordinal));
+            }
         }
 
         return sent;

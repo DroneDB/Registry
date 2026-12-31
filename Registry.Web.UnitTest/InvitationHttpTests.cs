@@ -616,6 +616,30 @@ public sealed partial class InvitationHttpTests : IDisposable
         again.Body!["sentAt"].ShouldNotBeNull();
     }
 
+    // The limits are for what people get. The records of the log stay
+    [Test]
+    public async Task AnEmailThatDidNotGoOut_CountsForNoLimit([Values] bool refused)
+    {
+        var organization = refused ? "uncounted-refused" : "uncounted-down";
+        var owner = organization + "-owner";
+        var ownerId = await OwnerAsync(owner, organization);
+        _mailbox.Failure = new TransientEmailDeliveryException("not now") { RefusedThisEmail = refused };
+        Task<Answer> Invite() => SendAsync(HttpMethod.Post, "/team/invitations", owner,
+            new { emails = OneMore, organizations = InOrganization(organization, Viewer) });
+
+        for (var i = 0; i < InvitationRules.MaxEmailsPerAddress; i++)
+            (await Invite()).ShouldBe(HttpStatusCode.OK).Body!["results"]![0]!["sent"]!.GetValue<bool>().ShouldBeFalse();
+
+        (await WithRegistry(context => new AccountActivityLog(context, TimeProvider.System)
+            .EmailsSinceAsync(ownerId, DateTime.UtcNow.AddDays(-1)))).ShouldBeEmpty();
+        _mailbox.Failure = null;
+        (await Invite()).ShouldBe(HttpStatusCode.OK).Body!["results"]![0]!["sent"]!.GetValue<bool>().ShouldBeTrue();
+        _mailbox.Sent.ShouldHaveSingleItem();
+        var log = (await SendAsync(HttpMethod.Get, "/team/activity", owner)).ShouldBe(HttpStatusCode.OK).Body!.AsArray();
+        log.Count.ShouldBe(InvitationRules.MaxEmailsPerAddress + 1);
+        log.ShouldAllBe(r => r!["newValue"]!.GetValue<string>() == "0");
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task WhenTheMailServerRefusesOneAddress_TheOthersGetTheirEmail(bool forNow)
