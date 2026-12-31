@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Registry.Common;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
@@ -22,6 +24,11 @@ public sealed class UserMetadataWriter
 {
     // One per process: the sign-in, the plan and the metadata of an administrator replace parts of one column
     private static readonly KeyedAsyncLock Writes = new();
+
+    // When the sign-in service last sent the plan of a user by itself. The website has one web server that writes, so
+    // the memory of this process is enough; an entry is kept far longer than an answer can wait to be stored
+    private static readonly MemoryCache SentPlans = new(new MemoryCacheOptions());
+    private static readonly TimeSpan SentPlanKept = TimeSpan.FromHours(1);
 
     private readonly ApplicationDbContext _context;
     private readonly UserAuthSnapshotCache _snapshots;
@@ -86,8 +93,25 @@ public sealed class UserMetadataWriter
     }
 
     /// <summary>
-    /// Saves a change of the user row that no call of Identity makes (an address, the role list): every column is
-    /// written, and the authorization snapshot dropped.
+    /// <see cref="SaveAsync"/> of a plan that the sign-in service sent by itself, which is newer than the answer to a
+    /// sign-in that was asked before (<see cref="PlanSentSince"/>).
+    /// </summary>
+    public async Task SaveSentPlanAsync(User user, Dictionary<string, object> previous)
+    {
+        await SaveAsync(user, previous);
+        SentPlans.Set(user.Id, Stopwatch.GetTimestamp(), SentPlanKept);
+    }
+
+    /// <summary>
+    /// Whether the sign-in service sent the plan of <paramref name="user"/> by itself after <paramref name="askedAt"/>
+    /// (<see cref="Models.DTO.LoginResultDto.AskedAt"/>). Ask with the lock of the user held.
+    /// </summary>
+    public static bool PlanSentSince(User user, long? askedAt) =>
+        askedAt != null && SentPlans.TryGetValue(user.Id, out long sentAt) && sentAt >= askedAt;
+
+    /// <summary>
+    /// Saves a change of the role list, which no column of the user row tells: every column is written, and the
+    /// authorization snapshot dropped.
     /// </summary>
     public Task SaveUserAsync(User user)
     {

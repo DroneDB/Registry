@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -70,6 +71,7 @@ public class RemoteLoginManager : ILoginManager
 
         var refused = new LoginResultDto { Success = false, UserName = typedName };
         Dictionary<string, object>? obj;
+        var askedAt = Stopwatch.GetTimestamp();
 
         try
         {
@@ -139,7 +141,8 @@ public class RemoteLoginManager : ILoginManager
             Success = true,
             UserName = userName ?? typedName,
             MatchedByEmail = byEmail,
-            Metadata = obj
+            Metadata = obj,
+            AskedAt = askedAt
         };
     }
 

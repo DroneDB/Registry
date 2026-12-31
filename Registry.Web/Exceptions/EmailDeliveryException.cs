@@ -23,6 +23,12 @@ public class EmailDeliveryException : RegistryException
 
     /// <summary>Whether a later attempt can succeed (the server was unreachable or busy).</summary>
     public bool IsTransient => !NoRetry;
+
+    /// <summary>
+    /// The server was reached and refused this one e-mail (its recipient, its sender, its content), now or for good:
+    /// the next e-mail can go out. False for a failure of the connection or of the settings, which every e-mail meets.
+    /// </summary>
+    public bool RefusedThisEmail { get; init; }
 }
 
 /// <summary>

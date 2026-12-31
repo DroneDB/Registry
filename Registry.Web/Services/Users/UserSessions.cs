@@ -104,10 +104,10 @@ public sealed class UserSessions : IUserSessions
             return null;
         }
 
-        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally);
+        await _provisioning.SyncFromProviderAsync(user, res.Metadata, Caps.ManagesProfileExternally, res.AskedAt);
 
-        // A user who has a plan has an own organization
-        if (plan.State == PlanState.Active)
+        // A user who has a plan has an own organization. The stored plan can be newer than the one of the answer
+        if (AccountPlan.Stored(user.Metadata).State == PlanState.Active)
             await _plans.EnsureOwnOrganizationAsync(user);
 
         // Authentication successful so generate jwt token

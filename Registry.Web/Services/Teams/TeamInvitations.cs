@@ -95,7 +95,7 @@ public sealed class TeamInvitations
                 planned.Select(p => new Seat(null, p.Email, p.Organization.Slug, p.Permissions)).ToList(), ct);
 
             var addresses = planned.Select(p => p.Email).Distinct().ToList();
-            await EnsureEmailsLeftAsync(ownerId, addresses.Count, ct);
+            await EnsureEmailsLeftAsync(ownerId, addresses, ct);
 
             var slugs = targets.Select(t => t.Organization.Slug).ToList();
             var existing = await _context.OrganizationInvitations
@@ -195,7 +195,7 @@ public sealed class TeamInvitations
             var now = Now;
             EnsureMaySendAgain(row, ownerId, now);
             await _seats.EnsureRoomAsync(ownerId, [InvitationRules.SeatOf(row)], ct);
-            await EnsureEmailsLeftAsync(ownerId, 1, ct);
+            await EnsureEmailsLeftAsync(ownerId, [row.Email], ct);
 
             var token = InvitationRules.NewToken();
             row.TokenHash = InvitationRules.TokenHash(token);
@@ -344,20 +344,35 @@ public sealed class TeamInvitations
         _logger.LogWarning("Invitation {InvitationId} of account {OwnerId} may not be sent again yet", row.Id, ownerId);
         throw from == null
             ? new TooManyRequestsException(
-                "This invitation cannot be sent again: cancel it and invite the address again",
+                "This invitation cannot be sent again: cancel it and invite the address again. One address gets at " +
+                $"most {InvitationRules.MaxEmailsPerAddress} e-mails in 24 hours",
                 (int)InvitationRules.EmailWindow.TotalSeconds)
             : new TooManyRequestsException("This invitation was just sent: wait some minutes before you send it again",
                 Math.Max(1, (int)Math.Ceiling((from.Value - now).TotalSeconds)));
     }
 
-    // Counted only where e-mails go out: the limit protects the sender
-    private async Task EnsureEmailsLeftAsync(string ownerId, int more, CancellationToken ct)
+    // One more e-mail to each address. Counted only where e-mails go out: the limits protect the sender, and the people
+    // it writes to
+    private async Task EnsureEmailsLeftAsync(string ownerId, List<string> addresses, CancellationToken ct)
     {
-        if (!_mailer.SendsEmail || more == 0)
+        if (!_mailer.SendsEmail || addresses.Count == 0)
             return;
 
         var sent = await _activity.EmailsSinceAsync(ownerId, Now - InvitationRules.EmailWindow, ct);
-        if (sent + more <= InvitationRules.MaxEmailsPerWindow)
+
+        // From the log and not from the invitations: a cancelled or replaced one leaves no row to count
+        var counts = sent.CountBy(address => address, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+        var full = addresses.Where(a => counts.GetValueOrDefault(a) >= InvitationRules.MaxEmailsPerAddress).ToList();
+        if (full.Count > 0)
+        {
+            _logger.LogWarning("Account {OwnerId} reached the limit of {Limit} invitation e-mails to one address in 24 hours",
+                ownerId, InvitationRules.MaxEmailsPerAddress);
+            throw new TooManyRequestsException(
+                $"One address gets at most {InvitationRules.MaxEmailsPerAddress} invitation e-mails in 24 hours. " +
+                $"Try later for {string.Join(", ", full)}", 3600);
+        }
+
+        if (sent.Count + addresses.Count <= InvitationRules.MaxEmailsPerWindow)
             return;
 
         _logger.LogWarning("Account {OwnerId} reached the limit of {Limit} invitation e-mails in 24 hours", ownerId,

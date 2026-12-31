@@ -15,6 +15,7 @@ using Registry.Web.Models.DTO;
 using Registry.Web.Models.Email;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
+using Registry.Web.Utilities.Auth;
 
 namespace Registry.Web.Services.Users;
 
@@ -94,7 +95,8 @@ public sealed class UserProvisioning
     /// <summary>
     /// Stores the metadata the login provider returned for <paramref name="user"/>, saving only when it
     /// changed. A provider may return none: <see cref="User.Metadata"/> stores null as empty. It takes the lock of the
-    /// user's writes (<see cref="UserMetadataWriter.LockAsync"/>) for itself.
+    /// user's writes (<see cref="UserMetadataWriter.LockAsync"/>) for itself. When the roles cannot be stored, the
+    /// metadata of before is put back.
     /// </summary>
     /// <param name="user">The user who signed in.</param>
     /// <param name="metadata">What the provider returned.</param>
@@ -103,9 +105,13 @@ public sealed class UserProvisioning
     /// address in the metadata becomes the address of the user. The local provider returns the stored metadata, which
     /// says nothing about the address an administrator gave the user.
     /// </param>
+    /// <param name="askedAt">
+    /// <see cref="LoginResultDto.AskedAt"/> of the answer: a plan and a storage quota that the provider sent by itself
+    /// since then are newer than those of the answer, and stay.
+    /// </param>
     /// <returns>The metadata that was stored until now.</returns>
     public async Task<Dictionary<string, object>> SyncFromProviderAsync(User user, Dictionary<string, object>? metadata,
-        bool managesProfile)
+        bool managesProfile, long? askedAt = null)
     {
         // The local provider answers with the stored metadata itself: after the user is read again under the lock it
         // must not be written back over what was saved meanwhile
@@ -114,15 +120,40 @@ public sealed class UserProvisioning
         using var writes = await _metadata.LockAsync(user);
 
         var previous = user.Metadata;
-        user.Metadata = answeredWithStored ? previous : metadata;
+        if (!answeredWithStored)
+            user.Metadata = UserMetadataWriter.PlanSentSince(user, askedAt)
+                ? WithStoredPlan(metadata, previous)
+                : metadata;
 
         var emailChanged = managesProfile && SyncEmail(user);
 
         if (emailChanged || !previous.IsSameAs(user.Metadata))
             await _metadata.SaveAsync(user, previous);
 
-        await SyncRolesAsync(user);
+        try
+        {
+            await SyncRolesAsync(user);
+        }
+        catch
+        {
+            var written = user.Metadata;
+            user.Metadata = previous;
+            await _metadata.SaveAsync(user, written);
+            throw;
+        }
+
         return previous;
+    }
+
+    // The answer with the plan and the quota that are stored, where they are
+    private static Dictionary<string, object> WithStoredPlan(Dictionary<string, object>? answer,
+        Dictionary<string, object> stored)
+    {
+        var merged = new Dictionary<string, object>(answer ?? []);
+        foreach (var key in new[] { AccountPlan.MetadataKey, MagicStrings.MaxStorageKey })
+            if (stored.TryGetValue(key, out var value))
+                merged[key] = value;
+        return merged;
     }
 
     /// <summary>The length of the address column: a longer address must not make the sign-in fail.</summary>

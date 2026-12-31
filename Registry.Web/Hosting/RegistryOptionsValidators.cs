@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Registry.Ports.DroneDB;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.Email;
+using Registry.Web.Services.Email;
 
 namespace Registry.Web.Hosting;
 
@@ -84,12 +85,23 @@ internal sealed class IdentityProviderOptionsValidator : IValidateOptions<Identi
     }
 }
 
-/// <summary>Invitations: they add members, and with an external sign-in service they need its account service.</summary>
+/// <summary>
+/// Invitations: they add members, with an external sign-in service they need its account service, and their e-mails need
+/// the public address for the link.
+/// </summary>
 internal sealed class AccountOptionsValidator : IValidateOptions<AccountOptions>
 {
     private readonly IOptions<IdentityProviderOptions> _identity;
+    private readonly IOptions<SmtpSettings> _smtp;
+    private readonly IOptions<HttpHostOptions> _http;
 
-    public AccountOptionsValidator(IOptions<IdentityProviderOptions> identity) => _identity = identity;
+    public AccountOptionsValidator(IOptions<IdentityProviderOptions> identity, IOptions<SmtpSettings> smtp,
+        IOptions<HttpHostOptions> http)
+    {
+        _identity = identity;
+        _smtp = smtp;
+        _http = http;
+    }
 
     public ValidateOptionsResult Validate(string? name, AccountOptions options)
     {
@@ -109,6 +121,10 @@ internal sealed class AccountOptionsValidator : IValidateOptions<AccountOptions>
                 $"{key} with an external sign-in service requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAccountSecret))}")
             .Check(!external || identity.ExternalAuthAcceptsEmail,
                 $"{key} with an external sign-in service requires {OptionsFailures.Key(nameof(IdentityProviderOptions.ExternalAuthAcceptsEmail))}")
+            // Without it no invitation could be sent: the Host header of a request can be forged, so it makes no link
+            .Check(!_smtp.Value.Enabled || EmailLinks.WebUrl(_http.Value.ExternalUrlOverride) != null,
+                $"{key} with e-mail ({OptionsFailures.Key("Smtp")}:{nameof(SmtpSettings.Enabled)}) requires {OptionsFailures.Key(nameof(HttpHostOptions.ExternalUrlOverride))}, " +
+                "the public http or https address that the links in the e-mails start with")
             .Result();
     }
 }

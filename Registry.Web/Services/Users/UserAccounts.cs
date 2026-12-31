@@ -107,23 +107,24 @@ public sealed class UserAccounts
         if (user == null)
             throw new BadRequestException("User does not exist");
 
-        if (email != null)
-        {
-            // Checked only when it changes: an address stored before the rule does not block an edit of the roles
-            var wanted = email.Trim();
-            if (!string.Equals(wanted, user.Email?.Trim() ?? "", StringComparison.Ordinal))
-            {
-                // An omitted or unchanged address leaves the profile alone, so the roles can still be edited
-                if (Caps.ManagesProfileExternally)
-                    throw new ForbiddenException(
-                        "Profile data (email) is synchronised from the identity provider and cannot be modified locally.", noRetry: true);
+        if (email == null)
+            return;
 
-                user.Email = wanted.Length == 0 ? null : CheckedEmail(wanted);
-                user.NormalizedEmail = _userManager.NormalizeEmail(user.Email);
-            }
-        }
+        using var writes = await _metadata.LockAsync(user);
 
-        await _metadata.SaveUserAsync(user);
+        // Checked only when it changes: an address stored before the rule does not block an edit of the roles
+        var wanted = email.Trim();
+        if (string.Equals(wanted, user.Email?.Trim() ?? "", StringComparison.Ordinal))
+            return;
+
+        // An omitted or unchanged address leaves the profile alone, so the roles can still be edited
+        if (Caps.ManagesProfileExternally)
+            throw new ForbiddenException(
+                "Profile data (email) is synchronised from the identity provider and cannot be modified locally.", noRetry: true);
+
+        user.Email = wanted.Length == 0 ? null : CheckedEmail(wanted);
+        user.NormalizedEmail = _userManager.NormalizeEmail(user.Email);
+        await _metadata.SaveAsync(user, user.Metadata);
     }
 
     public async Task<Dictionary<string, object>> GetUserMeta(string? userName = null)

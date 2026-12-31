@@ -50,7 +50,10 @@ internal static class SmtpConnection
         catch (SmtpCommandException ex)
         {
             var reply = $"The mail server {server} replied {(int)ex.StatusCode}: {ex.Message}";
-            throw IsTemporaryReply(ex) ? new TransientEmailDeliveryException(reply, ex) : new EmailDeliveryException(reply, ex);
+            var thisEmail = IsReplyToOneEmail(ex);
+            throw IsTemporaryReply(ex)
+                ? new TransientEmailDeliveryException(reply, ex) { RefusedThisEmail = thisEmail }
+                : new EmailDeliveryException(reply, ex) { RefusedThisEmail = thisEmail };
         }
         catch (AuthenticationException ex)
         {
@@ -115,6 +118,15 @@ internal static class SmtpConnection
 
     /// <summary>A 4xx reply means "try again later" (RFC 5321); a 5xx reply is final.</summary>
     internal static bool IsTemporaryReply(SmtpCommandException ex) => (int)ex.StatusCode is >= 400 and < 500;
+
+    /// <summary>
+    /// The reply is about the e-mail that was sent, and not about the session (the greeting, the login). After a 421
+    /// the server closes the connection, whatever command it answers.
+    /// </summary>
+    internal static bool IsReplyToOneEmail(SmtpCommandException ex) =>
+        ex.StatusCode != SmtpStatusCode.ServiceNotAvailable &&
+        ex.ErrorCode is SmtpErrorCode.RecipientNotAccepted or SmtpErrorCode.SenderNotAccepted
+            or SmtpErrorCode.MessageNotAccepted;
 
     private static TransientEmailDeliveryException Unreachable(string server, Exception ex) =>
         new($"Cannot reach the mail server {server}: {ex.Message}", ex);

@@ -29,10 +29,13 @@ public sealed class UserRoles
     private readonly UserProvisioning _provisioning;
     private readonly IAuthManager _authManager;
     private readonly IDatasetListingInvalidator _listings;
+    private readonly UserMetadataWriter _metadata;
 
     public UserRoles(ILoginManager loginManager, UserManager<User> userManager, RoleManager<IdentityRole> roleManager,
-        UserProvisioning provisioning, IAuthManager authManager, IDatasetListingInvalidator listings)
+        UserProvisioning provisioning, IAuthManager authManager, IDatasetListingInvalidator listings,
+        UserMetadataWriter metadata)
     {
+        _metadata = metadata;
         _listings = listings;
         _loginManager = loginManager;
         _userManager = userManager;
@@ -165,6 +168,10 @@ public sealed class UserRoles
 
         var wanted = Assignable(roles);
 
+        // Identity writes the whole row of the user with each change of a role: without the lock, a plan or a quota
+        // stored since the user was read would be lost
+        using var writes = await _metadata.LockAsync(user);
+
         var current = (await _userManager.GetRolesAsync(user)).Where(r => !SystemRoles.IsDeactivated(r)).ToList();
         var removed = current.Where(r => !wanted.Contains(r, StringComparer.OrdinalIgnoreCase)).ToArray();
         var added = wanted.Where(r => !current.Contains(r, StringComparer.OrdinalIgnoreCase)).ToArray();
@@ -220,6 +227,9 @@ public sealed class UserRoles
     // Adds the role 'deactivated' (nothing when the user has it), with the lock of the administrators held
     private async Task Deactivate(User user, Func<Exception> lastActiveAdmin)
     {
+        // As for each change of a role: Identity writes the whole row of the user
+        using var writes = await _metadata.LockAsync(user);
+
         if (await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName))
             return;
 
@@ -258,6 +268,9 @@ public sealed class UserRoles
     public async Task EnableUser(string userName)
     {
         var user = await FindUser(userName);
+
+        // As for each change of a role: Identity writes the whole row of the user
+        using var writes = await _metadata.LockAsync(user);
 
         if (!await _userManager.IsInRoleAsync(user, ApplicationDbContext.DeactivatedRoleName))
             return;

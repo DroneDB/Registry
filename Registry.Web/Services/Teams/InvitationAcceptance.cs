@@ -55,7 +55,7 @@ public sealed class InvitationAcceptance
         var (user, organizations) = await _join.JoinAsync(pending, person, verdict);
 
         // As at a sign-in: who has a plan has an own organization
-        if (verdict.Plan?.State == PlanState.Active)
+        if (verdict.Plan != null && AccountPlan.Stored(user.Metadata).State == PlanState.Active)
             await _plans.EnsureOwnOrganizationAsync(user, CancellationToken.None);
 
         return new AcceptInvitationResponse(await _tokens.SessionAsync(user), organizations);

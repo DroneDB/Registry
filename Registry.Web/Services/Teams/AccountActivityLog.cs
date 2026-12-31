@@ -112,22 +112,24 @@ public sealed class AccountActivityLog
                                                         a.AtUtc >= organization.CreationDate), before, limit, ct);
 
     /// <summary>
-    /// How many invitation e-mails the account of <paramref name="ownerId"/> sent or tried since
-    /// <paramref name="sinceUtc"/>.
+    /// The address of each invitation e-mail that the account of <paramref name="ownerId"/> sent or tried since
+    /// <paramref name="sinceUtc"/>: once for each e-mail, whatever the number of its organizations.
     /// </summary>
-    public async Task<int> EmailsSinceAsync(string ownerId, DateTime sinceUtc, CancellationToken ct = default)
+    public async Task<List<string>> EmailsSinceAsync(string ownerId, DateTime sinceUtc, CancellationToken ct = default)
     {
-        var details = await _context.AccountActivities.AsNoTracking()
+        var records = await _context.AccountActivities.AsNoTracking()
             .Where(a => a.OwnerId == ownerId && a.AtUtc >= sinceUtc &&
                         (a.Action == ActivityActions.InvitationSent || a.Action == ActivityActions.InvitationResent))
-            .Select(a => a.Details)
+            .Select(a => new { a.Target, a.Details })
             .ToListAsync(ct);
 
-        return details
-            .Select(json => json == null ? null : ApiJson.Deserialize<ActivityDetails>(json)?.EmailId)
-            .Where(id => id != null)
-            .Distinct(StringComparer.Ordinal)
-            .Count();
+        return records
+            .Select(r => (Address: r.Target,
+                Id: r.Details == null ? null : ApiJson.Deserialize<ActivityDetails>(r.Details)?.EmailId))
+            .Where(email => email.Id != null)
+            .DistinctBy(email => email.Id, StringComparer.Ordinal)
+            .Select(email => email.Address)
+            .ToList();
     }
 
     private static async Task<List<ActivityDto>> PageAsync(IQueryable<AccountActivity> records, long? before,

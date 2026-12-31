@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Security;
@@ -69,6 +70,41 @@ public class SendEmailJobTests
     {
         SmtpConnection.IsTemporaryReply(new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, status, "reply"))
             .ShouldBe(transient);
+    }
+
+    // Whether the next e-mail can go out: the reply is about this one, or about the session
+    [TestCase(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxBusy, true)]
+    [TestCase(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, true)]
+    [TestCase(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.InsufficientStorage, true)]
+    [TestCase(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.ServiceNotAvailable, false)]
+    [TestCase(SmtpErrorCode.UnexpectedStatusCode, SmtpStatusCode.MailboxBusy, false)]
+    public async Task AReply_ToOneEmail_IsToldFromAFailureOfTheSession(SmtpErrorCode code, SmtpStatusCode status,
+        bool thisEmail)
+    {
+        // A server that greets and takes the session; the work then gets the reply
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            await using var stream = client.GetStream();
+            using var reader = new StreamReader(stream);
+            await using var writer = new StreamWriter(stream) { AutoFlush = true, NewLine = "\r\n" };
+            await writer.WriteLineAsync("220 test");
+            while (await reader.ReadLineAsync() != null)
+                await writer.WriteLineAsync("250 ok");
+        });
+        var settings = new SmtpSettings
+        {
+            Enabled = true, Host = "127.0.0.1", Port = ((IPEndPoint)listener.LocalEndpoint).Port,
+            Security = SmtpSecurity.None, TimeoutSeconds = 5, FromAddress = "registry@example.org"
+        };
+
+        var ex = await Should.ThrowAsync<EmailDeliveryException>(() => SmtpConnection.RunAsync(settings,
+            (_, _) => throw new SmtpCommandException(code, status, "reply"), CancellationToken.None));
+
+        ex.RefusedThisEmail.ShouldBe(thisEmail);
+        await server;
     }
 
     [Test]
