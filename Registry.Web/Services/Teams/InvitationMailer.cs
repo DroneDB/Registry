@@ -20,8 +20,9 @@ namespace Registry.Web.Services.Teams;
 /// <param name="InvitedBy">User name of who invites.</param>
 /// <param name="Organizations">The organizations of the link and the level in each.</param>
 /// <param name="ExpiresAtUtc">When the link stops.</param>
+/// <param name="EmailId">The id of the e-mail in the log of the account; null where no e-mail goes out.</param>
 public sealed record InvitationLetter(string Email, string Token, string InvitedBy,
-    IReadOnlyList<InvitedOrganizationDto> Organizations, DateTime ExpiresAtUtc);
+    IReadOnlyList<InvitedOrganizationDto> Organizations, DateTime ExpiresAtUtc, string? EmailId);
 
 /// <summary>
 /// The links of invitations and their e-mails. An e-mail is sent at once and never through the job queue, which would
@@ -68,7 +69,7 @@ public sealed class InvitationMailer
 
     /// <summary>
     /// Sends the letters one by one. After a failure to reach the mail server the others are not tried: each would
-    /// wait for the same timeout.
+    /// wait for the same timeout. A letter that the server refuses, now or for good, does not stop the others.
     /// </summary>
     /// <param name="letters">The e-mails.</param>
     /// <param name="ownerId">The owner of the account the invitations are of.</param>
@@ -103,15 +104,15 @@ public sealed class InvitationMailer
             {
                 sent[i] = await _email.SendNowAsync(message, CancellationToken.None);
             }
-            catch (TransientEmailDeliveryException ex)
+            catch (EmailDeliveryException ex) when (ex.RefusedThisEmail)
+            {
+                _logger.LogError(ex, "An invitation e-mail was not sent: the mail server refused it");
+            }
+            catch (EmailDeliveryException ex)
             {
                 _logger.LogError(ex, "{Count} invitation e-mail(s) not sent: the mail server cannot take them now",
                     letters.Count - i);
                 break;
-            }
-            catch (EmailDeliveryException ex)
-            {
-                _logger.LogError(ex, "An invitation e-mail was not sent: the mail server refused it");
             }
         }
 

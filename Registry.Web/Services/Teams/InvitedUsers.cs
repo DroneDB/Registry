@@ -68,12 +68,8 @@ public sealed class InvitedUsers
 
             if (person.Answer != null)
             {
-                // Known before the sync, which can fail after it has stored the metadata
-                if (person.User != null)
-                    metadata = (person.Answer.Metadata ?? [], user.Metadata);
-
                 var previous = await _provisioning.SyncFromProviderAsync(user, person.Answer.Metadata,
-                    _loginManager.Capabilities.ManagesProfileExternally);
+                    _loginManager.Capabilities.ManagesProfileExternally, person.Answer.AskedAt);
                 if (person.User != null)
                     metadata = (user.Metadata, previous);
             }

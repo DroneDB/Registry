@@ -69,7 +69,7 @@ public class UserRolesTests
             new NewUserOrganization(TestSettings.Options<AccountOptions>(TestSettings.Default),
                 new Mock<IOrganizationsManager>().Object), TestAuth.MetadataWriter(context), NullLogger<UserProvisioning>.Instance);
         _roles = new UserRoles(_login.Object, _users, _roleManager, _provisioning, _auth.Object,
-            Mock.Of<IDatasetListingInvalidator>());
+            Mock.Of<IDatasetListingInvalidator>(), TestAuth.MetadataWriter(context));
         _accounts = new UserAccounts(_login.Object, _users, _provisioning, _auth.Object, null!,
             TestAuth.MetadataWriter(context), NullLogger<UserAccounts>.Instance);
 
@@ -618,7 +618,7 @@ public class UserRolesTests
         var janesAuth = new Mock<IAuthManager>();
         janesAuth.Setup(a => a.GetCurrentUserId()).ReturnsAsync(janeId);
         var janesRoles = new UserRoles(_login.Object, janesUsers, janesRoleManager, _provisioning, janesAuth.Object,
-            Mock.Of<IDatasetListingInvalidator>());
+            Mock.Of<IDatasetListingInvalidator>(), TestAuth.MetadataWriter(janesContext));
         var disableRead = false;
         janesUsers.BeforeFindByName = () => disableRead = true;
 
@@ -666,6 +666,40 @@ public class UserRolesTests
 
         ex.Message.ShouldBe(SystemRoles.DeactivatedInRoleListMessage);
         (await RolesOf("jane")).ShouldBe(["editor"]);
+    }
+
+    // An edit of the user that reads the user first: the plan or the quota that another request stores in between stays
+    [TestCase("address")]
+    [TestCase("roles")]
+    [TestCase("disable")]
+    [TestCase("enable")]
+    public async Task AnEditOfAUser_KeepsTheMetadataStoredSinceTheUserWasRead(string edit)
+    {
+        await CreateUser("jane", edit == "enable" ? ["editor", Deactivated] : ["editor"]);
+        await using (var other = _db.NewContext())
+        {
+            other.Users.Single(u => u.UserName == "jane").Metadata = new() { ["maxStorageMB"] = 40L };
+            await other.SaveChangesAsync();
+        }
+
+        await (edit switch
+        {
+            "address" => _accounts.UpdateUser("jane", "jane.new@example.com"),
+            "roles" => _roles.UpdateUserRoles("jane", ["viewer"]),
+            "disable" => _roles.DisableUser("jane"),
+            _ => _roles.EnableUser("jane")
+        });
+
+        await using var check = _db.NewContext();
+        var jane = check.Users.Single(u => u.UserName == "jane");
+        jane.Metadata.ShouldContainKeyAndValue("maxStorageMB", 40L);
+        jane.Email.ShouldBe(edit == "address" ? "jane.new@example.com" : "jane@example.com");
+        (await RolesOf("jane")).ShouldBe(edit switch
+        {
+            "roles" => ["viewer"],
+            "disable" => [Deactivated, "editor"],
+            _ => ["editor"]
+        });
     }
 
     #region SetUserMeta merges (FR-ADM-16)

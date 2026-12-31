@@ -17,7 +17,8 @@ namespace Registry.Web.Test.Support;
 public static class InvitationStorageChecks
 {
     /// <summary>
-    /// A token hash is found in its exact letter case only; an address is invited once to an organization; times and a
+    /// A token hash is found in its exact letter case only; an address is invited once to an organization, and one that
+    /// differs in an accent is another address; times and a
     /// missing send time come back as written; the deletion of an organization deletes its invitations and keeps the log.
     /// </summary>
     /// <param name="host">The services of a migrated database.</param>
@@ -61,6 +62,13 @@ public static class InvitationStorageChecks
             c.OrganizationInvitations.Add(Invitation("first@example.com", "other"));
             return c.SaveChangesAsync();
         }));
+
+        await With(c =>
+        {
+            c.OrganizationInvitations.Add(Invitation("fïrst@example.com", "accent"));
+            return c.SaveChangesAsync();
+        });
+        (await With(c => c.OrganizationInvitations.CountAsync(i => i.Email == "first@example.com"))).ShouldBe(1);
 
         await With(c => c.Organizations.Where(o => o.Slug == organization).ExecuteDeleteAsync());
 

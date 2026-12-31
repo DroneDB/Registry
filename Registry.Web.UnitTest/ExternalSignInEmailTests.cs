@@ -401,6 +401,31 @@ public class ExternalSignInEmailTests
         check.Users.Single().Metadata.GetValueOrDefault("maxStorageMB").ShouldBe(withToken ? 2048L : null);
     }
 
+    // The website answers a sign-in, and before the answer is stored it sends a newer plan
+    [TestCase(true, "Studio", 2048L)]
+    [TestCase(false, "Basic", 1024L)]
+    public async Task APlanSentWhileASignInRuns_IsNotReplacedByTheOlderAnswer(bool during, string plan, long quota)
+    {
+        await AddUserWithPlanAsync("jane", NoPlan);
+        using var studio = JsonDocument.Parse(Studio);
+        using var storage = JsonDocument.Parse("2048");
+        Task SendPlan() => PlanUpdates(sendsPlans: true).SetAsync("jane", studio.RootElement, storage.RootElement);
+        var service = new LoginService(Answer(Basic));
+        if (during)
+            service.Answered = SendPlan;
+        else
+            await SendPlan();
+
+        (await Sessions(service, acceptsEmail: false, sendsPlans: true).Authenticate("jane", "secret")).ShouldNotBeNull();
+
+        using var check = _db.NewContext();
+        var stored = check.Users.Single().Metadata;
+        AccountPlan.Stored(stored).Name.ShouldBe(plan);
+        stored["maxStorageMB"].ShouldBe(quota);
+        // The rest of the answer is stored
+        stored["username"].ShouldBe("jane");
+    }
+
     [TestCase(false, "jane", Studio, "1", typeof(NotFoundException), "not enabled")]
     [TestCase(true, "nobody", Studio, "1", typeof(NotFoundException), "User 'nobody' does not exist")]
     [TestCase(true, "jane", "\"Studio\"", "1", typeof(InvalidFieldException), "plan")]
@@ -430,6 +455,9 @@ public class ExternalSignInEmailTests
         /// <summary>The fields of the last request.</summary>
         public Dictionary<string, string> Form { get; private set; } = [];
 
+        /// <summary>Runs when the answer is made and has not arrived yet.</summary>
+        public Func<Task>? Answered { get; set; }
+
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
@@ -439,6 +467,8 @@ public class ExternalSignInEmailTests
                 .ToDictionary(field => field.Key, field => field.Value.ToString());
             if (failure != null)
                 throw failure;
+            if (Answered != null)
+                await Answered();
 
             return new HttpResponseMessage(status) { Content = new StringContent(answer) };
         }

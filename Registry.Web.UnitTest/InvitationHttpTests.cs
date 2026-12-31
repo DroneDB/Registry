@@ -27,11 +27,13 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Identity;
 using Registry.Web.Identity.Models;
+using Registry.Web.Models.DTO;
 using Registry.Web.Models.Email;
 using Registry.Web.Services.Adapters;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.Teams;
 using Registry.Web.Test.Support;
+using Registry.Web.Utilities.Auth;
 using Shouldly;
 
 namespace Registry.Web.Test;
@@ -108,13 +110,25 @@ public sealed partial class InvitationHttpTests : IDisposable
                 _visibilities.TryGetValue(internalRef, out var visibility)
                     ? $$"""{"data":{{(int)visibility}},"id":"v","mtime":0}"""
                     : throw new DdbException("Key not found"));
+        // Every dataset has an empty index
+        _factory.DdbWrapper.Setup(d => d.Info(It.IsAny<string>(), false, 0, false))
+            .Returns((string path, bool _, int _, bool _) =>
+            [
+                new Registry.Ports.DroneDB.Entry
+                {
+                    Path = "file://" + path.Replace('\\', '/'), Type = EntryType.DroneDB,
+                    Properties = new() { ["entries"] = JsonSerializer.SerializeToElement(0) }
+                }
+            ]);
     }
 
     [SetUp]
     public void SetUp()
     {
         _website.Down = false;
+        _website.Answered = null;
         _mailbox.Failure = null;
+        _mailbox.Refused = null;
         _mailbox.Clear();
         _save.Fail = false;
     }
@@ -333,10 +347,14 @@ public sealed partial class InvitationHttpTests : IDisposable
         (await MembersAsync("order-org")).ShouldBeEmpty();
         (await InvitationsAsync("order-org")).ShouldBe(1);
         (await UserAsync("order-other")).Metadata.ShouldBeEmpty();
+        const string ownData = "/orgs/order-own/ds/order-own-ds";
+        (await SendAsync(HttpMethod.Get, ownData)).ShouldBe(HttpStatusCode.OK);
 
         (await AcceptAsync(new
             { token, username = "order-other", password = Password, confirmAddress = true, confirmClose = true }))
             .ShouldBe(HttpStatusCode.OK);
+        // The account has no plan now: its unlisted data is closed for visitors, as the page said
+        (await SendAsync(HttpMethod.Get, ownData)).ShouldBe(HttpStatusCode.Unauthorized);
         (await MembersAsync("order-org")).ShouldBe(["order-other 0"]);
         (await InvitationsAsync("order-org")).ShouldBe(0);
         (await WithRegistry(c => c.AccountActivities
@@ -472,6 +490,11 @@ public sealed partial class InvitationHttpTests : IDisposable
         await _factory.CreateUserAsync("fail-off");
         await PlanAsync("fail-off", NoPlan);
         (await SendAsync(HttpMethod.Post, "/users/fail-off/disable", Admin)).ShouldBe(HttpStatusCode.NoContent);
+        // A customer whose plan is over on the website, which could not send that yet
+        _website.Add("fail-plan", "fail-plan@example.com", NoPlan);
+        await _factory.CreateUserAsync("fail-plan");
+        await PlanAsync("fail-plan", Team());
+        var customer = (await UserAsync("fail-plan")).Metadata;
         await WithRegistry(context => context.Organizations.Where(o => o.Slug == "fail-own-a")
             .ExecuteUpdateAsync(set => set.SetProperty(o => o.OwnerId, old.Id)));
         await DatasetAsync("fail-own-a", Visibility.Public);
@@ -480,21 +503,28 @@ public sealed partial class InvitationHttpTests : IDisposable
         var second = await InviteAsync("fail-owner", "fail-off@example.com", Editor, "fail-org");
         object OfOld() => new { token = first, username = "fail-old", password = Password, confirmClose = true };
         object OfOff() => new { token = second, username = "fail-off", password = Password };
+        var third = await InviteAsync("fail-owner", "fail-plan@example.com", Editor, "fail-org");
+        object OfPlan() => new { token = third, username = "fail-plan", password = Password };
 
         _save.Fail = true;
         (await AcceptAsync(OfOld())).ShouldBe(HttpStatusCode.InternalServerError);
         (await AcceptAsync(OfOff())).ShouldBe(HttpStatusCode.InternalServerError);
+        (await AcceptAsync(OfPlan())).ShouldBe(HttpStatusCode.InternalServerError);
 
         (await MembersAsync("fail-org")).ShouldBeEmpty();
-        (await InvitationsAsync("fail-org")).ShouldBe(2);
+        (await InvitationsAsync("fail-org")).ShouldBe(3);
         (await UserAsync("fail-old")).Metadata.ShouldBeEmpty();
+        var restored = (await UserAsync("fail-plan")).Metadata;
+        restored.Keys.ShouldBe(customer.Keys, ignoreOrder: true);
+        AccountPlan.Stored(restored).ShouldBe(AccountPlan.Stored(customer));
         (await IsDeactivatedAsync("fail-off")).ShouldBeTrue();
 
         _save.Fail = false;
         (await AcceptAsync(OfOld())).ShouldBe(HttpStatusCode.OK);
         (await AcceptAsync(OfOff())).ShouldBe(HttpStatusCode.OK);
-
-        (await MembersAsync("fail-org")).ShouldBe(["fail-off 1", "fail-old 1"]);
+        (await AcceptAsync(OfPlan())).ShouldBe(HttpStatusCode.OK);
+        (await MembersAsync("fail-org")).ShouldBe(["fail-off 1", "fail-old 1", "fail-plan 1"]);
+        AccountPlan.Stored((await UserAsync("fail-plan")).Metadata).State.ShouldBe(PlanState.None);
         (await UserAsync("fail-old")).Metadata.ShouldContainKey("plan");
         (await IsDeactivatedAsync("fail-off")).ShouldBeFalse();
     }
@@ -523,6 +553,22 @@ public sealed partial class InvitationHttpTests : IDisposable
 
         (await UserAsync("session-user")).Metadata["plan"].ToString().ShouldBe(plan);
         (await MembersAsync("session-org")).ShouldBe(["session-user 1"]);
+    }
+
+    [Test]
+    public async Task APlanSentWhileAnAcceptanceRuns_IsNotReplacedByTheOlderAnswer()
+    {
+        await OwnerAsync("sent-owner", "sent-org");
+        _website.Add("sent-user", "sent-user@example.com", NoPlan);
+        await _factory.CreateUserAsync("sent-user");
+        await PlanAsync("sent-user", NoPlan);
+        var token = await InviteAsync("sent-owner", "sent-user@example.com", Viewer, "sent-org");
+
+        _website.Answered = () => PlanAsync("sent-user", Team());
+        (await AcceptAsync(new { token, username = "sent-user", password = Password })).ShouldBe(HttpStatusCode.OK);
+
+        (await MembersAsync("sent-org")).ShouldBe(["sent-user 0"]);
+        AccountPlan.Stored((await UserAsync("sent-user")).Metadata).State.ShouldBe(PlanState.Active);
     }
 
     [Test]
@@ -589,6 +635,18 @@ public sealed partial class InvitationHttpTests : IDisposable
         (await OpenAsync(latest)).ShouldBe(HttpStatusCode.OK).Body!["customer"]!.GetValue<string>().ShouldBe("again-a");
         (await OpenAsync(Mailbox.TokenOf(_mailbox.Sent[0]))).ShouldBe(HttpStatusCode.NotFound);
 
+        // One address got its six e-mails: a new invitation is no way around it, for this organization or another, and
+        // another address is not concerned
+        Task<Answer> Invite(params string[] emails) => SendAsync(HttpMethod.Post, "/team/invitations", "again-owner",
+            new { emails, organizations = InOrganization("again-b", Viewer) });
+        (await SendAsync(HttpMethod.Delete, $"/team/invitations/{id}", "again-owner"))
+            .ShouldBe(HttpStatusCode.NoContent);
+        _mailbox.Clear();
+        (await Invite("Again@example.com", "again-other@example.com")).ShouldBe(HttpStatusCode.TooManyRequests)
+            .Body!["detail"]!.GetValue<string>().ShouldContain("again@example.com");
+        _mailbox.Sent.ShouldBeEmpty();
+        (await Invite("again-other@example.com")).ShouldBe(HttpStatusCode.OK);
+
         // The limit of one day counts e-mails, not invitations
         await WithRegistry(context =>
         {
@@ -605,7 +663,7 @@ public sealed partial class InvitationHttpTests : IDisposable
             { emails = OneMore, organizations = InOrganization("again-a", Viewer) });
         over.ShouldBe(HttpStatusCode.TooManyRequests);
         _mailbox.Sent.ShouldBeEmpty();
-        (await InvitationsAsync("again-a")).ShouldBe(1);
+        (await InvitationsAsync("again-a")).ShouldBe(0);
     }
 
     [Test]
@@ -632,6 +690,50 @@ public sealed partial class InvitationHttpTests : IDisposable
         var again = (await SendAsync(HttpMethod.Post, $"/team/invitations/{listed["invitations"]![0]!["id"]}/send",
             "mail-owner")).ShouldBe(HttpStatusCode.OK);
         again.Body!["sentAt"].ShouldNotBeNull();
+    }
+
+    // The limits are for what people get. The records of the log stay
+    [Test]
+    public async Task AnEmailThatDidNotGoOut_CountsForNoLimit([Values] bool refused)
+    {
+        var organization = refused ? "uncounted-refused" : "uncounted-down";
+        var owner = organization + "-owner";
+        var ownerId = await OwnerAsync(owner, organization);
+        _mailbox.Failure = new TransientEmailDeliveryException("not now") { RefusedThisEmail = refused };
+        Task<Answer> Invite() => SendAsync(HttpMethod.Post, "/team/invitations", owner,
+            new { emails = OneMore, organizations = InOrganization(organization, Viewer) });
+
+        for (var i = 0; i < InvitationRules.MaxEmailsPerAddress; i++)
+            (await Invite()).ShouldBe(HttpStatusCode.OK).Body!["results"]![0]!["sent"]!.GetValue<bool>().ShouldBeFalse();
+
+        (await WithRegistry(context => new AccountActivityLog(context, TimeProvider.System)
+            .EmailsSinceAsync(ownerId, DateTime.UtcNow.AddDays(-1)))).ShouldBeEmpty();
+        _mailbox.Failure = null;
+        (await Invite()).ShouldBe(HttpStatusCode.OK).Body!["results"]![0]!["sent"]!.GetValue<bool>().ShouldBeTrue();
+        _mailbox.Sent.ShouldHaveSingleItem();
+        var log = (await SendAsync(HttpMethod.Get, "/team/activity", owner)).ShouldBe(HttpStatusCode.OK).Body!.AsArray();
+        log.Count.ShouldBe(InvitationRules.MaxEmailsPerAddress + 1);
+        log.ShouldAllBe(r => r!["newValue"]!.GetValue<string>() == "0");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task WhenTheMailServerRefusesOneAddress_TheOthersGetTheirEmail(bool forNow)
+    {
+        var organization = forNow ? "refuse-now" : "refuse-ever";
+        await OwnerAsync(organization + "-owner", organization);
+        _mailbox.Refused = "first@example.com";
+        _mailbox.Failure = forNow
+            ? new TransientEmailDeliveryException("450 greylisted") { RefusedThisEmail = true }
+            : new EmailDeliveryException("550 no such mailbox") { RefusedThisEmail = true };
+
+        var answer = (await SendAsync(HttpMethod.Post, "/team/invitations", organization + "-owner", new
+        {
+            emails = TwoAddresses, organizations = InOrganization(organization, Viewer)
+        })).ShouldBe(HttpStatusCode.OK);
+
+        answer.Body!["results"]!.AsArray().Select(r => r!["sent"]!.GetValue<bool>()).ShouldBe([false, true]);
+        _mailbox.Sent.ShouldHaveSingleItem().To[0].Address.ShouldBe("second@example.com");
     }
 
     [Test]
@@ -781,6 +883,9 @@ public sealed partial class InvitationHttpTests : IDisposable
 
         public bool Down { get; set; }
 
+        /// <summary>Runs when the answer to a sign-in is made and has not arrived yet.</summary>
+        public Func<Task>? Answered { get; set; }
+
         public void Add(string userName, string email, string plan = NoPlan, bool blocked = false) =>
             _accounts[userName] = new Account(email, InvitationHttpTests.Password, plan, blocked);
 
@@ -797,7 +902,13 @@ public sealed partial class InvitationHttpTests : IDisposable
             if (Down)
                 return Json(HttpStatusCode.ServiceUnavailable, new { });
 
-            return request.RequestUri!.AbsolutePath == "/account" ? Create(form) : SignIn(form);
+            if (request.RequestUri!.AbsolutePath == "/account")
+                return Create(form);
+
+            var answer = SignIn(form);
+            if (Answered != null)
+                await Answered();
+            return answer;
         }
 
         private HttpResponseMessage Create(Dictionary<string, string> form)
@@ -850,6 +961,9 @@ public sealed partial class InvitationHttpTests : IDisposable
 
         public Exception? Failure { get; set; }
 
+        /// <summary>The one address <see cref="Failure"/> is about; null for every e-mail.</summary>
+        public string? Refused { get; set; }
+
         public List<EmailMessage> Sent => [.. _sent];
 
         public int Attempts => _attempts;
@@ -865,7 +979,7 @@ public sealed partial class InvitationHttpTests : IDisposable
         public Task SendAsync(EmailMessage message, CancellationToken ct)
         {
             Interlocked.Increment(ref _attempts);
-            if (Failure != null)
+            if (Failure != null && (Refused == null || message.To[0].Address == Refused))
                 throw Failure;
 
             _sent.Enqueue(message);
@@ -991,13 +1105,22 @@ public sealed class InvitationLocalHttpTests
     }
 
     [Test]
-    public async Task WithADirectory_NoAccountIsMade()
+    public async Task WithADirectory_NoAccountIsMade_AndAnActiveOneOfItJoins()
     {
         var settings = Settings(true);
         settings["AppSettings:LdapSettings:Enabled"] = "true";
         settings["AppSettings:LdapSettings:Server"] = "directory.invalid";
         settings["AppSettings:LdapSettings:BaseDn"] = "dc=example,dc=org";
-        await using var factory = new RegistryWebFactory(settings);
+        // The directory, which accepts everybody
+        var directory = new Mock<ILoginManager>();
+        directory.Setup(d => d.Capabilities).Returns(AuthProviderCapabilities.External);
+        directory.Setup(d => d.CheckAccess(It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((string name, string _) => new LoginResultDto
+            {
+                Success = true, UserName = name, Metadata = new() { ["email"] = "person@example.org" }
+            });
+        await using var factory = new RegistryWebFactory(settings,
+            services => services.Replace(ServiceDescriptor.Singleton(directory.Object)));
         using var client = factory.CreateClient();
         var owner = await factory.CreateUserAsync("ldap-owner");
         const string token = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
@@ -1020,5 +1143,27 @@ public sealed class InvitationLocalHttpTests
         var refused = await SendAsync(client, HttpMethod.Post, "/invitations/accept",
             json: new { token, newPassword = "Another-password-1" });
         refused.Status.ShouldBe(HttpStatusCode.BadRequest, refused.Body?.ToJsonString());
+
+        // An account of the directory joins, but not one that is deactivated here: the directory knows nothing of that
+        await factory.CreateUserAsync("ldap-off");
+        await factory.CreateUserAsync("ldap-person");
+        await factory.CreateUserAsync("ldap-admin", isAdmin: true);
+        (await SendAsync(client, HttpMethod.Post, "/users/ldap-off/disable", "ldap-admin", isAdmin: true)).Status.ShouldBe(HttpStatusCode.NoContent);
+
+        async Task<HttpStatusCode> Accept(string username) => (await SendAsync(client, HttpMethod.Post,
+            "/invitations/accept", json: new { token, username, password = "Directory-password-1" })).Status;
+        async Task<string[]> Members()
+        {
+            using var scope = factory.Services.CreateScope();
+            var ids = await scope.ServiceProvider.GetRequiredService<RegistryContext>().OrganizationsUsers
+                .Where(u => u.OrganizationSlug == "ldap-org").Select(u => u.UserId).ToListAsync();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            return await users.Users.Where(u => ids.Contains(u.Id)).Select(u => u.UserName!).ToArrayAsync();
+        }
+
+        (await Accept("ldap-off")).ShouldBe(HttpStatusCode.Unauthorized);
+        (await Members()).ShouldBeEmpty();
+        (await Accept("ldap-person")).ShouldBe(HttpStatusCode.OK);
+        (await Members()).ShouldBe(["ldap-person"]);
     }
 }

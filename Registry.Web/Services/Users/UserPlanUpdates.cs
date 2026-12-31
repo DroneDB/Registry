@@ -80,7 +80,7 @@ public sealed class UserPlanUpdates
                 metadata[MagicStrings.MaxStorageKey] = quota.Value;
 
             user.Metadata = metadata;
-            await _metadata.SaveAsync(user, previous);
+            await _metadata.SaveSentPlanAsync(user, previous);
         }
 
         _logger.LogInformation("Plan information received for user {UserName}: plan {Plan}, active {Active}",

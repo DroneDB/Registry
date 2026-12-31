@@ -23,7 +23,13 @@ public static class InvitationRules
     /// <summary>The most invitation e-mails of one account in <see cref="EmailWindow"/>: our sender must not be a way to spam.</summary>
     public const int MaxEmailsPerWindow = 100;
 
-    /// <summary>The time <see cref="MaxEmailsPerWindow"/> counts in.</summary>
+    /// <summary>
+    /// The most invitation e-mails of one account to one address in <see cref="EmailWindow"/>: the first one and its
+    /// repeats, also when they come from new invitations of the address.
+    /// </summary>
+    public const int MaxEmailsPerAddress = 1 + MaxResends;
+
+    /// <summary>The time <see cref="MaxEmailsPerWindow"/> and <see cref="MaxEmailsPerAddress"/> count in.</summary>
     public static readonly TimeSpan EmailWindow = TimeSpan.FromHours(24);
 
     /// <summary>How long an invitation that ended stays listed before it is deleted.</summary>

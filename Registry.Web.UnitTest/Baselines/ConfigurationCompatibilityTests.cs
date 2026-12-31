@@ -400,6 +400,30 @@ public class ConfigurationCompatibilityTests
             errors.ShouldHaveSingleItem().ShouldContain(reported);
     }
 
+    // The links in the e-mails start with the public address
+    [TestCase("true", null, false)]
+    [TestCase("true", "ftp://registry.example.org", false)]
+    [TestCase("true", "https://registry.example.org", true)]
+    [TestCase("false", null, true)]
+    public void InvitationsWithEmail_NeedThePublicAddress(string smtp, string? address, bool valid)
+    {
+        var settings = Values(Load("docker/testing/appsettings-testing.json"));
+        settings["AppSettings:EnableOrganizationMemberManagement"] = "true";
+        settings["AppSettings:EnableInvitations"] = "true";
+        settings["AppSettings:Smtp:Enabled"] = smtp;
+        settings["AppSettings:Smtp:Host"] = "mail.example.org";
+        settings["AppSettings:Smtp:FromAddress"] = "registry@example.org";
+        settings["AppSettings:ExternalUrlOverride"] = address;
+
+        var errors = RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+            InstanceType.WebServer);
+
+        if (valid)
+            errors.ShouldBeEmpty();
+        else
+            errors.ShouldHaveSingleItem().ShouldContain("requires AppSettings:ExternalUrlOverride");
+    }
+
     [TestCase("ExternalAuthUrl", "https://auth.example.org", "Cannot enable both LDAP")]
     [TestCase("LdapSettings:Server", "", "LdapSettings:Server")]
     [TestCase("LdapSettings:BaseDn", "", "LdapSettings:BaseDn")]

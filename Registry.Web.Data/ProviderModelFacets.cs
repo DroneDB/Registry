@@ -21,7 +21,9 @@ internal static class ProviderModelFacets
     /// The id of an upload is the client's, compared as it is written (as SQLite and the application compare it): an id
     /// that differs from another in letter case only is another upload. The token of a share link is random text in both
     /// cases: a token that differs in letter case only opens no link. The hash of the token of an invitation compares
-    /// binary for the same reason. The names of the custom subdomains are stored in lower case and compared as they are.
+    /// binary for the same reason, and its address because it is stored in lower case and the application compares it as
+    /// written: an address that differs in an accent only is another person. The names of the custom
+    /// subdomains are stored in lower case and compared as they are.
     /// </summary>
     /// <param name="model">The model being built.</param>
     /// <param name="database">The database of the context, which says the provider.</param>
@@ -47,6 +49,9 @@ internal static class ProviderModelFacets
             .SetCollation(MySqlBinaryCollation);
         model.FindEntityType(typeof(ReleasedSubdomain))!
             .FindProperty(nameof(ReleasedSubdomain.Name))!
+            .SetCollation(MySqlBinaryCollation);
+        model.FindEntityType(typeof(OrganizationInvitation))!
+            .FindProperty(nameof(OrganizationInvitation.Email))!
             .SetCollation(MySqlBinaryCollation);
     }
 }

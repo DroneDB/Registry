@@ -104,7 +104,7 @@ public class UsersManagerTest : TestBase
             TestAuth.MetadataWriter(_appContext),
             NullLogger<UserProvisioning>.Instance);
         var roles = new UserRoles(_loginManagerMock.Object, _userManagerMock.Object, _roleManagerMock.Object, provisioning,
-            _authManagerMock.Object, Mock.Of<IDatasetListingInvalidator>());
+            _authManagerMock.Object, Mock.Of<IDatasetListingInvalidator>(), TestAuth.MetadataWriter(_appContext));
         var plans = new UserPlans(_context,
             new NewUserOrganization(TestSettings.Options<AccountOptions>(_settingsOptions), _organizationsManagerMock.Object),
             TestAuth.MetadataWriter(_appContext), TestAuth.FullService(), identity,

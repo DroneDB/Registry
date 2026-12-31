@@ -119,17 +119,19 @@ public sealed class OrganizationMembershipService
     /// <param name="ct">Ends the reads.</param>
     public async Task<MembershipsDto> ListMembershipsAsync(DateTime nowUtc, CancellationToken ct = default)
     {
-        var ids = await _context.OrganizationsUsers.AsNoTracking().Select(u => u.UserId).Distinct().ToListAsync(ct);
-        var names = await _identity.Users.AsNoTracking()
-            .Where(u => ids.Contains(u.Id))
-            .Select(u => u.UserName!)
-            .OrderBy(name => name)
-            .ToListAsync(ct);
+        // The invitations first: who accepts one between the two reads is then in both lists. The other way round the
+        // person would be in neither, and the website would take the account for one that nobody needs
         var invited = await _context.OrganizationInvitations.AsNoTracking()
             .Where(i => i.ExpiresAtUtc > nowUtc)
             .Select(i => i.Email)
             .Distinct()
             .OrderBy(email => email)
+            .ToListAsync(ct);
+        var ids = await _context.OrganizationsUsers.AsNoTracking().Select(u => u.UserId).Distinct().ToListAsync(ct);
+        var names = await _identity.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .Select(u => u.UserName!)
+            .OrderBy(name => name)
             .ToListAsync(ct);
 
         return new MembershipsDto(names, invited);

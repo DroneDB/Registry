@@ -669,7 +669,8 @@ namespace Registry.Web.Data.Mysql.Migrations
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("varchar(256)");
+                        .HasColumnType("varchar(256)")
+                        .UseCollation("utf8mb4_bin");
 
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("datetime(6)");

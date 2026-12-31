@@ -95,7 +95,7 @@ public sealed class TeamInvitations
                 planned.Select(p => new Seat(null, p.Email, p.Organization.Slug, p.Permissions)).ToList(), ct);
 
             var addresses = planned.Select(p => p.Email).Distinct().ToList();
-            await EnsureEmailsLeftAsync(ownerId, addresses.Count, ct);
+            await EnsureEmailsLeftAsync(ownerId, addresses, ct);
 
             var slugs = targets.Select(t => t.Organization.Slug).ToList();
             var existing = await _context.OrganizationInvitations
@@ -135,13 +135,13 @@ public sealed class TeamInvitations
 
                 letters.Add(new InvitationLetter(address.Key, token, sender,
                     address.Select(p => new InvitedOrganizationDto(p.Organization.Name, p.Permissions)).ToList(),
-                    now + InvitationRules.Lifetime));
+                    now + InvitationRules.Lifetime, emailId));
             }
 
             await _context.SaveChangesAsync(ct);
         }
 
-        var sent = await DeliverAsync(letters, ownerId);
+        var sent = await DeliverAsync(ownerId, letters);
         var acceptUrl = _mailer.SendsEmail ? null : await _mailer.AcceptUrlsAsync(ownerId, ct);
 
         return new InvitationResultsDto(results.Select(r =>
@@ -196,23 +196,24 @@ public sealed class TeamInvitations
             var now = Now;
             EnsureMaySendAgain(row, ownerId, now);
             await _seats.EnsureRoomAsync(ownerId, [InvitationRules.SeatOf(row)], ct);
-            await EnsureEmailsLeftAsync(ownerId, 1, ct);
+            await EnsureEmailsLeftAsync(ownerId, [row.Email], ct);
 
             var token = InvitationRules.NewToken();
+            var emailId = NewEmailId();
             row.TokenHash = InvitationRules.TokenHash(token);
             row.SentAtUtc = SendingAt(now);
             row.SendCount++;
             row.ExpiresAtUtc = now + InvitationRules.Lifetime;
             _activity.Add(organization, actor, ActivityActions.InvitationResent, row.Email,
-                newValue: AccountActivityLog.Level(row.Permissions), emailId: NewEmailId());
+                newValue: AccountActivityLog.Level(row.Permissions), emailId: emailId);
             await _context.SaveChangesAsync(ct);
             _logger.LogInformation("Invitation {InvitationId} sent again by {UserName}", row.Id, actor);
 
             letter = new InvitationLetter(row.Email, token, row.InvitedBy,
-                [new InvitedOrganizationDto(organization.Name, row.Permissions)], row.ExpiresAtUtc);
+                [new InvitedOrganizationDto(organization.Name, row.Permissions)], row.ExpiresAtUtc, emailId);
         }
 
-        await DeliverAsync([letter], ownerId);
+        await DeliverAsync(ownerId, [letter]);
 
         var stored = await _context.OrganizationInvitations.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct)
                      ?? throw NotFound();
@@ -247,8 +248,9 @@ public sealed class TeamInvitations
     // is at work waits as after any e-mail; where no e-mail goes out nothing is ever sent
     private DateTime? SendingAt(DateTime now) => _mailer.SendsEmail ? now : null;
 
-    // The e-mails of rows that are stored. A row whose e-mail did not go out says so, if it still has that link
-    private async Task<bool[]> DeliverAsync(List<InvitationLetter> letters, string ownerId)
+    // The e-mails of rows that are stored. A row whose e-mail did not go out says so, if it still has that link, and the
+    // e-mail does not count for the limits
+    private async Task<bool[]> DeliverAsync(string ownerId, List<InvitationLetter> letters)
     {
         var sent = new bool[letters.Count];
         try
@@ -257,14 +259,17 @@ public sealed class TeamInvitations
         }
         finally
         {
-            var failed = letters.Where((_, i) => !sent[i])
-                .Select(l => InvitationRules.TokenHash(l.Token))
-                .ToList();
+            var failed = letters.Where((_, i) => !sent[i]).ToList();
             if (failed.Count > 0)
+            {
+                var hashes = failed.Select(l => InvitationRules.TokenHash(l.Token)).ToList();
                 await _context.OrganizationInvitations
-                    .Where(x => failed.Contains(x.TokenHash))
+                    .Where(x => hashes.Contains(x.TokenHash))
                     .ExecuteUpdateAsync(set => set.SetProperty(x => x.SentAtUtc, (DateTime?)null),
                         CancellationToken.None);
+                await _activity.UncountEmailsAsync(ownerId, Now - InvitationRules.EmailWindow,
+                    failed.Select(l => l.EmailId).OfType<string>().ToHashSet(StringComparer.Ordinal));
+            }
         }
 
         return sent;
@@ -345,20 +350,35 @@ public sealed class TeamInvitations
         _logger.LogWarning("Invitation {InvitationId} of account {OwnerId} may not be sent again yet", row.Id, ownerId);
         throw from == null
             ? new TooManyRequestsException(
-                "This invitation cannot be sent again: cancel it and invite the address again",
+                "This invitation cannot be sent again: cancel it and invite the address again. One address gets at " +
+                $"most {InvitationRules.MaxEmailsPerAddress} e-mails in 24 hours",
                 (int)InvitationRules.EmailWindow.TotalSeconds)
             : new TooManyRequestsException("This invitation was just sent: wait some minutes before you send it again",
                 Math.Max(1, (int)Math.Ceiling((from.Value - now).TotalSeconds)));
     }
 
-    // Counted only where e-mails go out: the limit protects the sender
-    private async Task EnsureEmailsLeftAsync(string ownerId, int more, CancellationToken ct)
+    // One more e-mail to each address. Counted only where e-mails go out: the limits protect the sender, and the people
+    // it writes to
+    private async Task EnsureEmailsLeftAsync(string ownerId, List<string> addresses, CancellationToken ct)
     {
-        if (!_mailer.SendsEmail || more == 0)
+        if (!_mailer.SendsEmail || addresses.Count == 0)
             return;
 
         var sent = await _activity.EmailsSinceAsync(ownerId, Now - InvitationRules.EmailWindow, ct);
-        if (sent + more <= InvitationRules.MaxEmailsPerWindow)
+
+        // From the log and not from the invitations: a cancelled or replaced one leaves no row to count
+        var counts = sent.CountBy(address => address, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+        var full = addresses.Where(a => counts.GetValueOrDefault(a) >= InvitationRules.MaxEmailsPerAddress).ToList();
+        if (full.Count > 0)
+        {
+            _logger.LogWarning("Account {OwnerId} reached the limit of {Limit} invitation e-mails to one address in 24 hours",
+                ownerId, InvitationRules.MaxEmailsPerAddress);
+            throw new TooManyRequestsException(
+                $"One address gets at most {InvitationRules.MaxEmailsPerAddress} invitation e-mails in 24 hours. " +
+                $"Try later for {string.Join(", ", full)}", 3600);
+        }
+
+        if (sent.Count + addresses.Count <= InvitationRules.MaxEmailsPerWindow)
             return;
 
         _logger.LogWarning("Account {OwnerId} reached the limit of {Limit} invitation e-mails in 24 hours", ownerId,
