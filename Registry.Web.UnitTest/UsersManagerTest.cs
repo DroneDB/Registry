@@ -120,7 +120,8 @@ public class UsersManagerTest : TestBase
             roles,
             new UserDirectory(_userManagerMock.Object, _authManagerMock.Object, _webUtils.Quota,
                 TestOrganizations.Memberships(_context, _appContext), _appContext, _context, TestAuth.FullService()),
-            new UserDeletion(_loginManagerMock.Object, _userManagerMock.Object, roles, _organizationsManagerMock.Object,
+            new UserDeletion(_loginManagerMock.Object, _userManagerMock.Object, roles,
+                new UserBelongings(_organizationsManagerMock.Object, TestBrands.Removal(_context)),
                 _context, identity, _logger),
             new UserPreferences(_authManagerMock.Object, _appContext));
     }

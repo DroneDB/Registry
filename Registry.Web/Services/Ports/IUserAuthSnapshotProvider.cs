@@ -32,6 +32,15 @@ public sealed record UserAuthSnapshot(bool Exists, string? UserName, bool IsAdmi
     /// <summary>The account may work with other people: it has service and its plan has a team.</summary>
     public bool HasTeam => HasService && Plan.HasTeam;
 
+    /// <summary>
+    /// Other people see the brand of the account: it has service and its plan has branding, which a trial does not give
+    /// yet.
+    /// </summary>
+    public bool HasBrand => HasService && Plan.Branding && !Plan.Trial;
+
+    /// <summary>The account may use its custom subdomain: a site shows its brand, so it needs the brand too.</summary>
+    public bool HasSite => HasBrand && Plan.Subdomain;
+
     /// <summary>A guest: a user without a plan, who only works in the organizations of others.</summary>
     public bool IsGuest => !IsAdmin && Plan.State == PlanState.None;
 }

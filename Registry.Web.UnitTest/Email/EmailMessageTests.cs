@@ -65,6 +65,18 @@ public class EmailMessageTests
         mime.From.Mailboxes.Single().Name.ShouldBe("Registry Bot");
     }
 
+    // A customer's brand names the sender; the address stays the configured one
+    [Test]
+    public void MimeMessage_TheMessagesSenderName_WinsOverTheConfiguredOne()
+    {
+        var mime = MimeMessageFactory.Create(Message() with { SenderName = "Acme" },
+            Smtp(s => s.FromName = "Registry Bot"), "My Hub");
+
+        var from = mime.From.Mailboxes.ShouldHaveSingleItem();
+        from.Name.ShouldBe("Acme");
+        from.Address.ShouldBe("registry@example.org");
+    }
+
     [Test]
     public void MimeMessage_ReplyTo_IsTheMessages_ElseTheConfiguredOne()
     {

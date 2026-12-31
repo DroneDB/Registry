@@ -10,6 +10,8 @@
     "addMemberByName": "managers",
     "branding": false,
     "siteDomain": null,
+    "site": null,
+    "mainAddress": null,
     "userManagement": true,
     "emailSignIn": false,
     "storageLimiter": false,

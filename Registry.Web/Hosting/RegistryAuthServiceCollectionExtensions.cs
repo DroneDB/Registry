@@ -102,7 +102,7 @@ public static class RegistryAuthServiceCollectionExtensions
         services.AddScoped<SignInAttemptFilter>();
 
         services.AddSingleton<UserAuthSnapshotCache>();
-        services.AddScoped<IUserAuthSnapshotProvider, UserAuthSnapshotProvider>();
+        services.Replace(ServiceDescriptor.Scoped<IUserAuthSnapshotProvider, UserAuthSnapshotProvider>());
         services.AddScoped<AccessControls>();
         services.AddScoped<IAuthManager, AuthManager>();
         AddShareLinks(services);

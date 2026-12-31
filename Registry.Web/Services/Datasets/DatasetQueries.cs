@@ -13,6 +13,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Models;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Managers;
 using Registry.Web.Services.Ports;
 using Registry.Web.Utilities;
@@ -25,10 +26,16 @@ namespace Registry.Web.Services.Datasets;
 /// </summary>
 public sealed record DatasetListState(IDatasetSummaryProvider Summaries, IDatasetActivity Activity);
 
+/// <summary>What the root entry of a dataset says besides its index.</summary>
+/// <param name="Urls">Its address.</param>
+/// <param name="Brands">The brand of its owner.</param>
+public sealed record RootEntrySources(IUrlBuilder Urls, BrandReader Brands);
+
 /// <summary>The datasets as their readers see them: the datasets of an organization listed to them, one dataset, its root entry, its stamp.</summary>
 public sealed class DatasetQueries
 {
     private const string SharedLinkProperty = "sharedLink";
+    private const string BrandProperty = "brand";
 
     private readonly IDatasetAccessResolver _access;
     private readonly IAuthManager _authManager;
@@ -37,16 +44,18 @@ public sealed class DatasetQueries
     private readonly IDdbManager _ddbManager;
     private readonly IUrlBuilder _urls;
     private readonly ThumbnailOptions _thumbnails;
+    private readonly BrandReader _brands;
 
-    public DatasetQueries(IDatasetAccessResolver access, IAuthManager authManager, RegistryContext context, DatasetListState state, IDdbManager ddbManager, IUrlBuilder urls, IOptions<ThumbnailOptions> thumbnails)
+    public DatasetQueries(IDatasetAccessResolver access, IAuthManager authManager, RegistryContext context, DatasetListState state, IDdbManager ddbManager, RootEntrySources rootEntry, IOptions<ThumbnailOptions> thumbnails)
     {
         _access = access;
         _authManager = authManager;
         _context = context;
         _state = state;
         _ddbManager = ddbManager;
-        _urls = urls;
+        _urls = rootEntry.Urls;
         _thumbnails = thumbnails.Value;
+        _brands = rootEntry.Brands;
     }
 
     public async Task<IEnumerable<DatasetDto>> List(string orgSlug, bool includeThumbnailCheck = false, CancellationToken ct = default) =>
@@ -198,6 +207,11 @@ public sealed class DatasetQueries
         if (await _authManager.GetSharedLinkAccess(dataset) is { } link)
             dto.Properties[SharedLinkProperty] = JsonSerializer.SerializeToElement(
                 new SharedLinkDto { HideDownloads = link.HideDownloads, ExpiresAt = link.ExpiresAtUtc }, ApiJson.Options);
+
+        // The brand of the owner, for every caller who may read the dataset; as above, only the server says it
+        dto.Properties.Remove(BrandProperty);
+        if (await _brands.OfAsync(dataset.Organization.OwnerId, ct) is { } brand)
+            dto.Properties[BrandProperty] = JsonSerializer.SerializeToElement(brand, ApiJson.Options);
 
         return [dto];
     }

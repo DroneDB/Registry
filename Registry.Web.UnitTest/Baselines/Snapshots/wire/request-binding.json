@@ -13,6 +13,32 @@
       "maxStorageMB": 1048576
     }
   },
+  "hub-brand": {
+    "type": "BrandRequestDto",
+    "input": "{\"name\":\"Acme\",\"accentColor\":\"#0f766e\",\"version\":2}",
+    "outcome": "bound",
+    "model": {
+      "name": "Acme",
+      "accentColor": "#0f766e",
+      "version": 2
+    }
+  },
+  "hub-subdomain": {
+    "type": "SubdomainRequestDto",
+    "input": "{\"name\":\"acme\"}",
+    "outcome": "bound",
+    "model": {
+      "name": "acme"
+    }
+  },
+  "hub-site-state": {
+    "type": "SiteStateRequestDto",
+    "input": "{\"stopped\":true}",
+    "outcome": "bound",
+    "model": {
+      "stopped": true
+    }
+  },
   "hub-create-user": {
     "type": "CreateUserRequest",
     "input": "{\"userName\":\"alice\",\"email\":\"alice@example.com\",\"password\":\"Secret123!\",\"roles\":[\"admin\"]}",

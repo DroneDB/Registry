@@ -7,8 +7,8 @@ using Registry.Web.Models.Email;
 namespace Registry.Web.Services.Email;
 
 /// <summary>
-/// The MIME message of an <see cref="EmailMessage"/>. The sender is always the configured address. Its name is
-/// <see cref="SmtpSettings.FromName"/>, or the application name. Reply-To is the message's, else the configured
+/// The MIME message of an <see cref="EmailMessage"/>. The sender is always the configured address. Its name is the
+/// message's (<see cref="EmailMessage.SenderName"/>), else <see cref="SmtpSettings.FromName"/>, or the application name. Reply-To is the message's, else the configured
 /// one. A message with an HTML body is multipart/alternative, so a client that shows no HTML reads the text.
 /// </summary>
 internal static class MimeMessageFactory
@@ -19,9 +19,8 @@ internal static class MimeMessageFactory
         ArgumentNullException.ThrowIfNull(settings);
 
         var mime = new MimeMessage();
-        mime.From.Add(new MailboxAddress(
-            string.IsNullOrWhiteSpace(settings.FromName) ? appName : settings.FromName.Trim(),
-            settings.FromAddress!.Trim()));
+        var configured = string.IsNullOrWhiteSpace(settings.FromName) ? appName : settings.FromName.Trim();
+        mime.From.Add(new MailboxAddress(message.SenderName ?? configured, settings.FromAddress!.Trim()));
 
         var replyTo = message.ReplyTo ??
                       (string.IsNullOrWhiteSpace(settings.ReplyTo) ? null : new EmailAddress(settings.ReplyTo.Trim()));

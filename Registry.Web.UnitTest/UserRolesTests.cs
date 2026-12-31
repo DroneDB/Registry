@@ -480,7 +480,7 @@ public class UserRolesTests
     private Task<DeleteUserResultDto> DeleteExternalUser(string userName, string? successor = null)
     {
         _login.Setup(l => l.Capabilities).Returns(AuthProviderCapabilities.External);
-        var deletion = new UserDeletion(_login.Object, _users, _roles, new Mock<IOrganizationsManager>().Object, null!,
+        var deletion = new UserDeletion(_login.Object, _users, _roles, new UserBelongings(Mock.Of<IOrganizationsManager>(), null!), null!,
             MsOptions.Create(new IdentityProviderOptions { DefaultAdmin = new AdminInfo { UserName = "admin" } }),
             NullLogger<UserDeletion>.Instance);
         return deletion.DeleteUser(userName, successor);
@@ -491,7 +491,7 @@ public class UserRolesTests
     {
         await CreateUser("jane", "editor");
         _login.Setup(l => l.Capabilities).Returns(AuthProviderCapabilities.External);
-        var deletion = new UserDeletion(_login.Object, _users, _roles, new Mock<IOrganizationsManager>().Object, null!,
+        var deletion = new UserDeletion(_login.Object, _users, _roles, new UserBelongings(Mock.Of<IOrganizationsManager>(), null!), null!,
             MsOptions.Create(new IdentityProviderOptions
             {
                 DefaultAdmin = new AdminInfo { UserName = "admin" }, LdapSettings = new LdapSettings { Enabled = true }
@@ -562,7 +562,8 @@ public class UserRolesTests
         RegistryContext? registry = null)
     {
         _login.Setup(l => l.Capabilities).Returns(AuthProviderCapabilities.Local);
-        var deletion = new UserDeletion(_login.Object, _users, _roles, new Mock<IOrganizationsManager>().Object, registry!,
+        var deletion = new UserDeletion(_login.Object, _users, _roles,
+            new UserBelongings(Mock.Of<IOrganizationsManager>(), registry == null ? null! : TestBrands.Removal(registry)), registry!,
             MsOptions.Create(new IdentityProviderOptions { DefaultAdmin = new AdminInfo { UserName = "admin" } }),
             NullLogger<UserDeletion>.Instance);
         return deletion.DeleteUser(userName, successor);

@@ -342,6 +342,25 @@ public class ConfigurationCompatibilityTests
         errors.ShouldHaveSingleItem($"{string.Join(" | ", errors)}").ShouldContain(reported);
     }
 
+    // A site that may not be shown redirects to the main address, and e-mails link to it
+    [TestCase(null, "Sites:BaseDomain requires AppSettings:ExternalUrlOverride")]
+    [TestCase("https://hub.example.org", null)]
+    public void SitesUnderABaseDomain_NeedTheMainAddress(string? main, string? reported)
+    {
+        var settings = Values(Load("docker/testing/appsettings-testing.json"));
+        settings["AppSettings:Sites:Enabled"] = "true";
+        settings["AppSettings:Sites:BaseDomain"] = "example.org";
+        settings["AppSettings:ExternalUrlOverride"] = main;
+
+        var errors = RegistryOptions.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+            InstanceType.WebServer);
+
+        if (reported == null)
+            errors.ShouldBeEmpty();
+        else
+            errors.ShouldHaveSingleItem().ShouldContain(reported);
+    }
+
     [TestCase("https://example.org/reset")]
     [TestCase("http://intranet/reset")]
     [TestCase("  ")]

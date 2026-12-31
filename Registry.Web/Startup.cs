@@ -85,6 +85,9 @@ public class Startup
         if (!env.IsDevelopment())
             app.UseHsts();
 
+        // Before anything answers: a host under the base domain of the sites is a site, a redirect or nothing
+        app.UseMiddleware<SiteMiddleware>();
+
         app.UseSerilogRequestLogging(options =>
         {
             // Customize the message template
@@ -216,9 +219,14 @@ public class Startup
                 ServeUnknownFileTypes = true
             });
 
-            // Build-time .br/.gz twins of the Hub's JS/CSS
             var spaFiles = builder.ApplicationServices
                 .GetService<Microsoft.AspNetCore.SpaServices.StaticFiles.ISpaStaticFileProvider>();
+
+            // On the site of a customer, the Hub's page says the customer's name and shows their icon
+            builder.UseMiddleware<SiteShellMiddleware>(
+                new Func<Microsoft.Extensions.FileProviders.IFileProvider?>(() => spaFiles?.FileProvider));
+
+            // Build-time .br/.gz twins of the Hub's JS/CSS
             builder.UseMiddleware<PrecompressedStaticFilesMiddleware>(
                 new Func<Microsoft.Extensions.FileProviders.IFileProvider?>(() => spaFiles?.FileProvider));
 

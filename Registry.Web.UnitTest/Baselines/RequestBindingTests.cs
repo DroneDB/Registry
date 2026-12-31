@@ -58,6 +58,12 @@ public sealed class RequestBindingTests : IDisposable
         // The website, when the plan of a customer changes
         yield return new BindingCase("user-plan", typeof(UserPlanRequestDto),
             """{"plan":{"active":true,"name":"Studio","maxEditors":1,"maxViewers":null},"maxStorageMB":1048576}""");
+        // brandApi.js
+        yield return new BindingCase("hub-brand", typeof(BrandRequestDto),
+            """{"name":"Acme","accentColor":"#0f766e","version":2}""");
+        yield return new BindingCase("hub-subdomain", typeof(SubdomainRequestDto), """{"name":"acme"}""");
+        // The page of the sites of the administrators
+        yield return new BindingCase("hub-site-state", typeof(SiteStateRequestDto), """{"stopped":true}""");
         // adminApi.js
         yield return new BindingCase("hub-create-user", typeof(CreateUserRequest),
             """{"userName":"alice","email":"alice@example.com","password":"Secret123!","roles":["admin"]}""");

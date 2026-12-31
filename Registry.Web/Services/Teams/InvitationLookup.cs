@@ -11,6 +11,7 @@ using Registry.Web.Data.Models;
 using Registry.Web.Exceptions;
 using Registry.Web.Models.Configuration;
 using Registry.Web.Models.DTO;
+using Registry.Web.Services.Brands;
 using Registry.Web.Services.Ports;
 using Registry.Web.Services.Users;
 
@@ -49,10 +50,12 @@ public sealed class InvitationLookup
     private readonly SignInThrottle _throttle;
     private readonly IdentityProviderOptions _identity;
     private readonly TimeProvider _time;
+    private readonly BrandReader _brands;
 
     public InvitationLookup(RegistryContext context, IUserAuthSnapshotProvider accounts, SignInThrottle throttle,
-        IOptions<IdentityProviderOptions> identity, TimeProvider time)
+        IOptions<IdentityProviderOptions> identity, TimeProvider time, BrandReader brands)
     {
+        _brands = brands;
         _context = context;
         _accounts = accounts;
         _throttle = throttle;
@@ -110,9 +113,12 @@ public sealed class InvitationLookup
             .Select(i => new InvitedOrganizationDto(i.Organization.Name, i.Permissions))
             .ToList();
 
+        // A link whose organizations got two owners since is nobody's brand
+        var brand = pending.Owners.Count == 1 ? await _brands.OfAsync(pending.Owners[0], ct) : null;
+
         return new InvitationOpeningDto(pending.Email,
-            InvitationRules.CustomerName(organizations.Select(o => o.Name).ToList()),
-            pending.Invitations.MaxBy(i => i.CreatedAtUtc)!.InvitedBy, organizations, null, SignIn);
+            brand?.Name ?? InvitationRules.CustomerName(organizations.Select(o => o.Name).ToList()),
+            pending.Invitations.MaxBy(i => i.CreatedAtUtc)!.InvitedBy, organizations, brand, SignIn);
     }
 
     private async Task<List<OrganizationInvitation>> ReadAsync(string tokenHash, CancellationToken ct)

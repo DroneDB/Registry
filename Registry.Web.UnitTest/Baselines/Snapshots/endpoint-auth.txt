@@ -5,6 +5,13 @@
 #   gate: who passes the HTTP gate: open (manager checks), anonymous, authenticated, admin
 # Regenerate on purpose: REGISTRY_UPDATE_SNAPSHOTS=1 dotnet test Registry.Web.UnitTest --filter
 #   "FullyQualifiedName~ControllerSmokeTests.EndpointAuthorization_MatchesSnapshot"
+GET /brand -> Authorize [authenticated] @ BrandController.GetBrand
+PUT /brand -> Authorize [authenticated] @ BrandController.SetBrand
+DELETE /brand/subdomain -> Authorize [authenticated] @ BrandController.RemoveSubdomain
+PUT /brand/subdomain -> Authorize [authenticated] @ BrandController.SetSubdomain
+DELETE /brand/{kind} -> Authorize [authenticated] @ BrandController.RemoveBrandFile
+PUT /brand/{kind} -> Authorize [authenticated] @ BrandController.SetBrandFile
+GET /brands/{brandId:guid}/{kind} -> AllowAnonymous + Authorize [anonymous] @ BrandController.GetBrandFile
 ANY /hangfire/{**path} -> Authorize(Policy=Admin) [admin] @ /hangfire/{**path}
 ANY /health -> Authorize + Policy(inline: AdminOrMonitorTokenRequirement) [admin] @ Health checks
 GET /health/live -> AllowAnonymous [anonymous] @ HTTP: GET /health/live
@@ -232,6 +239,8 @@ GET /sys/processingNodes/{nodeId}/status -> Authorize [authenticated] @ Processi
 GET /sys/report -> Authorize + Authorize(Policy=Admin) [admin] @ SystemController.GetGlobalReport
 POST /sys/rescan -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.Rescan
 POST /sys/rescan-videos -> Authorize + Authorize(Policy=Admin) [admin] @ BuildMaintenanceController.RescanVideos
+GET /sys/sites -> Authorize(Policy=Admin) [admin] @ SitesController.GetSites
+PUT /sys/sites/{id} -> Authorize(Policy=Admin) [admin] @ SitesController.SetSiteState
 GET /sys/tasks -> Authorize + Authorize(Policy=Admin) [admin] @ AdminTasksController.List
 POST /sys/tasks/{id}/delete -> Authorize + Authorize(Policy=Admin) [admin] @ AdminTasksController.Delete
 PUT /sys/update-check/settings -> Authorize + Authorize(Policy=Admin) [admin] @ UpdateCheckController.PutUpdateCheckSettings

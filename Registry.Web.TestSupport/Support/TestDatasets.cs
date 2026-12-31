@@ -26,7 +26,7 @@ public static class TestDatasets
         return new DatasetsManager(
             new DatasetQueries(access, authManager, context,
                 new DatasetListState(TestCaches.Summaries(ddbManager), Activity(context)), ddbManager,
-                ports.Urls, thumbnails),
+                new RootEntrySources(ports.Urls, TestBrands.None(context)), thumbnails),
             commands,
             new DatasetMover(context, ports.Datasets, commands, ddbManager, fileSystem, listings,
                 NullLogger<DatasetMover>.Instance));

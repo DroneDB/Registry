@@ -1,6 +1,7 @@
 @*
     The frame of every HTML e-mail: an accent bar, the header with the logo (or the icon and the application name), the
-    body of the template, the footer. Mail clients drop <style> blocks and external style sheets, and Outlook lays out
+    body of the template, the footer. An e-mail with a customer's brand is a plain card with their logo (or name) above the
+    body: no bar, no line and no footer. Mail clients drop <style> blocks and external style sheets, and Outlook lays out
     only tables: every style is inline and the layout is a table. The colours come from the branding, validated as hex.
 *@
 <!DOCTYPE html>
@@ -16,11 +17,14 @@
     <tr>
         <td align="center" style="padding:24px 12px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;">
+                @if (!Branding.IsCustomer)
+                {
+                    <tr>
+                        <td height="4" bgcolor="@Branding.AccentColor" style="height:4px;line-height:4px;font-size:0;background-color:@Branding.AccentColor;border-radius:8px 8px 0 0;">&nbsp;</td>
+                    </tr>
+                }
                 <tr>
-                    <td height="4" bgcolor="@Branding.AccentColor" style="height:4px;line-height:4px;font-size:0;background-color:@Branding.AccentColor;border-radius:8px 8px 0 0;">&nbsp;</td>
-                </tr>
-                <tr>
-                    <td style="padding:20px 32px;border-bottom:1px solid #e5e7eb;font-family:@FontStack;font-size:20px;font-weight:600;color:#111827;">
+                    <td style="@(Branding.IsCustomer ? "padding:32px 32px 0;" : "padding:20px 32px;border-bottom:1px solid #e5e7eb;")font-family:@FontStack;font-size:20px;font-weight:600;color:#111827;">
                         @if (Branding.LogoUrl != null)
                         {
                             <img src="@EmailLinks.Address(Branding.LogoUrl)" alt="@Branding.AppName" height="40" style="display:block;height:40px;width:auto;border:0;">
@@ -43,19 +47,22 @@
                     </td>
                 </tr>
                 <tr>
-                    <td style="padding:32px;font-family:@FontStack;font-size:16px;line-height:1.5;color:#111827;">
+                    <td style="@(Branding.IsCustomer ? "padding:20px 32px 32px;" : "padding:32px;")font-family:@FontStack;font-size:16px;line-height:1.5;color:#111827;">
                         @ChildContent
                     </td>
                 </tr>
-                <tr>
-                    <td style="padding:16px 32px;border-top:1px solid #e5e7eb;font-family:@FontStack;font-size:13px;line-height:1.5;color:#6b7280;">
-                        Sent by @Branding.AppName
-                        @if (Branding.BaseUrl != null)
-                        {
-                            <text> &middot; </text><a href="@EmailLinks.Address(Branding.BaseUrl)" style="color:#6b7280;">@Branding.BaseUrl.Host</a>
-                        }
-                    </td>
-                </tr>
+                @if (!Branding.IsCustomer)
+                {
+                    <tr>
+                        <td style="padding:16px 32px;border-top:1px solid #e5e7eb;font-family:@FontStack;font-size:13px;line-height:1.5;color:#6b7280;">
+                            Sent by @Branding.AppName
+                            @if (Branding.BaseUrl != null)
+                            {
+                                <text> &middot; </text><a href="@EmailLinks.Address(Branding.BaseUrl)" style="color:#6b7280;">@Branding.BaseUrl.Host</a>
+                            }
+                        </td>
+                    </tr>
+                }
             </table>
         </td>
     </tr>

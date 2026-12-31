@@ -12,15 +12,17 @@ public sealed class TaskNotificationComposer : ITaskNotificationComposer
 {
     private readonly IEmailComposer _composer;
     private readonly EditableEmailTemplates _templates;
+    private readonly IBrandEmails _brands;
 
-    public TaskNotificationComposer(IEmailComposer composer, EditableEmailTemplates templates)
+    public TaskNotificationComposer(IEmailComposer composer, EditableEmailTemplates templates, IBrandEmails brands)
     {
         _composer = composer ?? throw new ArgumentNullException(nameof(composer));
         _templates = templates ?? throw new ArgumentNullException(nameof(templates));
+        _brands = brands ?? throw new ArgumentNullException(nameof(brands));
     }
 
     /// <inheritdoc />
-    public Task<EmailMessage> ComposeAsync(EmailAddress recipient, TaskNotificationModel model)
+    public async Task<EmailMessage> ComposeAsync(EmailAddress recipient, TaskNotificationModel model)
     {
         ArgumentNullException.ThrowIfNull(recipient);
         ArgumentNullException.ThrowIfNull(model);
@@ -28,6 +30,8 @@ public sealed class TaskNotificationComposer : ITaskNotificationComposer
         var template = TaskNotificationEmailTemplate.Instance;
         var text = _templates.Current(template).Parsed;
 
-        return _composer.ComposeAsync(template, new TaskNotificationEmailModel(model, text), [recipient]);
+        var branding = await _brands.OfOrganizationsAsync([model.OrgSlug]);
+
+        return await _composer.ComposeAsync(template, new TaskNotificationEmailModel(model, text), [recipient], branding);
     }
 }

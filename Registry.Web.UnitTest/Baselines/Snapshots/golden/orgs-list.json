@@ -13,6 +13,7 @@
       "owner": "golden-owner",
       "isPublic": false,
       "logoUrl": null,
+      "brandId": null,
       "datasetCount": 1,
       "lastModified": "<datetime:Z>",
       "permissions": {

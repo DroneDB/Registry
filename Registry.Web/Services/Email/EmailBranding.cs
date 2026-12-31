@@ -55,6 +55,12 @@ public sealed record EmailBranding(string AppName, Uri? BaseUrl, Uri? LogoUrl)
     /// </summary>
     public Uri? IconUrl { get; init; }
 
+    /// <summary>The name the e-mail is sent under (a customer's brand), or null for the one of the installation.</summary>
+    public string? SenderName { get; init; }
+
+    /// <summary>The brand is a customer's: the e-mail has their logo and colour, and no frame of the installation.</summary>
+    public bool IsCustomer => SenderName != null;
+
     /// <summary>The application name of <paramref name="hub"/>.</summary>
     public static string AppNameOf(HubOptions? hub) =>
         hub?.AppName is { } name && !string.IsNullOrWhiteSpace(name) ? name.Trim() : DefaultAppName;

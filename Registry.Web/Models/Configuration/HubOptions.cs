@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Registry.Web.Models.DTO;
 
 namespace Registry.Web.Models.Configuration;
 
@@ -124,6 +125,28 @@ public class HubOptions
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FaviconOptions? Favicon { get; set; }
+
+    /// <summary>
+    /// These options with the name, logos and icon of <paramref name="brand"/>, as the site of a customer shows them. The
+    /// web manifest goes: it names the installation.
+    /// </summary>
+    public HubOptions ForBrand(BrandDto brand)
+    {
+        var options = (HubOptions)MemberwiseClone();
+        options.AppName = brand.Name;
+        options.AppIcon = null;
+        options.AppLogo = brand.LogoUrl;
+        options.AppLogoDark = brand.LogoDarkUrl;
+        options.Favicon = new FaviconOptions
+        {
+            FaviconIco = brand.IconUrl ?? Favicon?.FaviconIco,
+            Favicon16 = brand.IconUrl ?? Favicon?.Favicon16,
+            Favicon32 = brand.IconUrl ?? Favicon?.Favicon32,
+            AppleTouchIcon = brand.IconUrl ?? Favicon?.AppleTouchIcon,
+            ThemeColor = brand.AccentColor
+        };
+        return options;
+    }
 
     private static string? NullWhenBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

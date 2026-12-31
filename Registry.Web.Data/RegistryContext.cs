@@ -36,6 +36,12 @@ public class RegistryContext : DbContext, IDataProtectionKeyContext
     /// <summary>The log of what was done to the people of each account.</summary>
     public DbSet<AccountActivity> AccountActivities => Set<AccountActivity>();
 
+    /// <summary>The brands of the owner accounts, with their custom subdomains.</summary>
+    public DbSet<CustomerBrand> CustomerBrands => Set<CustomerBrand>();
+
+    /// <summary>The custom subdomains that were given up and cannot be taken yet.</summary>
+    public DbSet<ReleasedSubdomain> ReleasedSubdomains => Set<ReleasedSubdomain>();
+
     public DbSet<JobIndex> JobIndices => Set<JobIndex>();
 
     /// <summary>What each host that runs jobs last said about itself.</summary>

@@ -33,12 +33,8 @@ public sealed class EmailComposer : IEmailComposer
     }
 
     /// <inheritdoc />
-    public Task<EmailMessage> ComposeAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model,
-        IReadOnlyList<EmailAddress> recipients) => ComposeAsync(emailTemplate, model, recipients, null);
-
-    /// <inheritdoc />
     public async Task<EmailMessage> ComposeAsync<TModel>(EmailTemplate<TModel> emailTemplate, TModel model,
-        IReadOnlyList<EmailAddress> recipients, EmailBranding? branding)
+        IReadOnlyList<EmailAddress> recipients, EmailBranding? branding = null)
     {
         ArgumentNullException.ThrowIfNull(emailTemplate);
         ArgumentNullException.ThrowIfNull(recipients);
@@ -48,7 +44,7 @@ public sealed class EmailComposer : IEmailComposer
         var html = await RenderAsync(emailTemplate.Body, model, branding, subject);
         var text = EmailText.Wrap(emailTemplate.Text(model, branding), branding);
 
-        return new EmailMessage(recipients, subject, text, html);
+        return new EmailMessage(recipients, subject, text, html) { SenderName = branding.SenderName };
     }
 
     private async Task<string> RenderAsync(Type body, object? model, EmailBranding branding, string subject)
